@@ -34,7 +34,7 @@ body.high-contrast .theme-color.selected {
   box-shadow: none;
   outline: 1.5px solid var(--text);
 }:root {
-  --theme: #2a5298;
+  --theme: #3b82f6;
   --theme-light: #a8c8f0;
   --theme-bg: rgba(42, 82, 152, 0.12);
   --bg: #ffffff;
@@ -776,6 +776,7 @@ body.dark .avatar-popup {
   transition: background .15s;
 }
 .gttt-cell:hover { background: var(--theme-bg); }
+.gttt-cell.blink:hover { background: var(--theme-bg); }
 .gttt-cell.x { color: var(--theme); }
 .gttt-cell.o { color: #e67e22; }
 .gttt-cell.win-cell { background: var(--theme-bg); animation: gttt-win-pop .25s ease; }
@@ -784,7 +785,30 @@ body.dark .avatar-popup {
   60% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
-.card#game-ttt-view.game-ttt-open {
+
+/* ===== 循环井字棋 ===== */
+.gttt-cell.b { color: #3b82f6; }
+.gttt-cell.r { color: #ef4444; }
+.gttt-cell .lt-sym { display: inline-block; line-height: 1; }
+.gttt-cell .lt-sym.lt-sym-blink { animation: glttt-blink 1.6s ease-in-out infinite; }
+@keyframes glttt-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .2; }
+}
+.game-lttt-status {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  text-align: center; font-size: 15px; font-weight: 700; color: var(--text);
+  max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
+.game-lttt-status.b { color: #3b82f6; }
+.game-lttt-status.r { color: #ef4444; }
+.game-lttt-tip {
+  font-size: 13px; color: var(--text-secondary);
+  text-align: center; margin: 10px 16px 0; line-height: 1.5;
+}
+.card#game-ttt-view.game-ttt-open,
+.card#game-lttt-view.game-ttt-open {
   position: absolute;
   inset: 0;
   z-index: 99;

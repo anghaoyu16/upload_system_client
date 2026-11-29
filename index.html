@@ -225,8 +225,8 @@
             <div class="card-body">
               <div class="theme-colors" id="theme-colors"></div>
               <div class="color-input-row">
-                <input type="color" id="custom-color" value="#2a5298">
-                <input type="text" id="custom-color-text" placeholder="#2a5298" maxlength="7">
+                <input type="color" id="custom-color" value="#3b82f6">
+                <input type="text" id="custom-color-text" placeholder="#3b82f6" maxlength="7">
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;padding: 8px 0;">
                 <span style="font-size:13px;">深色模式</span>
@@ -1085,6 +1085,26 @@
             </div>
               <div class="game-entry-name">井字棋</div>
             </div>
+            <div class="game-entry" id="game-lttt-entry">
+              <div class="game-entry-icon ttt">
+              <svg viewBox="0 0 60 60" width="60" height="60" fill="none">
+                <g stroke="#fff" stroke-width="2" opacity="1">
+                  <line x1="20" y1="0" x2="20" y2="60"/>
+                  <line x1="40" y1="0" x2="40" y2="60"/>
+                  <line x1="0" y1="20" x2="60" y2="20"/>
+                  <line x1="0" y1="40" x2="60" y2="40"/>
+                </g>
+                <g stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none">
+                  <path d="M6 6 L14 14 M14 6 L6 14"/>
+                  <path d="M26 6 L34 14 M34 6 L26 14" opacity=".5"/>
+                  <circle cx="50" cy="10" r="4.5"/>
+                  <path d="M26 26 L34 34 M34 26 L26 34"/>
+                  <circle cx="50" cy="30" r="4.5" opacity=".5"/>
+                </g>
+              </svg>
+            </div>
+              <div class="game-entry-name">循环井字棋</div>
+            </div>
             <div class="game-entry" id="game-mrg-entry">
               <div class="game-entry-icon mrg"><img src="icon.ico" alt="合成"></div>
               <div class="game-entry-name">合成</div>
@@ -1135,6 +1155,18 @@
             </div>
           </div>
           <div class="game-ttt-board" id="game-ttt-board"></div>
+        </div>
+
+        <div class="card" id="game-lttt-view" style="display:none;">
+          <div class="game-ttt-topbar">
+            <button class="btn btn-outline btn-sm" id="game-lttt-back" title="回到上一页"><i class="fa-solid fa-arrow-left"></i> 回到上一页</button>
+            <div class="game-lttt-status" id="game-lttt-status">你的回合</div>
+            <div class="game-ttt-topright">
+              <button class="btn btn-primary btn-sm" id="game-lttt-restart" title="重新开始"><i class="fa-solid fa-rotate-right"></i> 重新开始</button>
+            </div>
+          </div>
+          <div class="game-lttt-tip">你（蓝）✕ / AI（红）◯，每方最多 3 子在盘，落第 4 子时最早的一子消失（闪烁棋子即将消失）</div>
+          <div class="game-ttt-board" id="game-lttt-board"></div>
         </div>
 
         <div class="card" id="game-mrg-menu-view" style="display:none;">
