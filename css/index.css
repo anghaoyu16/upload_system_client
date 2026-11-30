@@ -235,6 +235,12 @@ body.splash-active #titlebar #update-reload-btn {
   height: var(--titlebar-h);
   background: transparent;
   -webkit-app-region: drag;
+
+body.demo-mode.demo-cursor-jump #titlebar,
+body.demo-mode.demo-cursor-jump #sidebar,
+body.demo-mode.demo-cursor-jump #titlebar * { -webkit-app-region: no-drag !important; }
+
+
   padding: 0 6px;
   flex-shrink: 0;
   z-index: 1000005;
@@ -941,6 +947,95 @@ body.dark .avatar-popup {
 .settings-panel { display: none; }
 .settings-panel.active { display: block; }
 
+.storage-visual {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 4px 0 18px;
+}
+.storage-donut {
+  width: 230px;
+  height: 230px;
+  overflow: visible;
+}
+.storage-donut .donut-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 15;
+}
+.storage-donut .donut-arc {
+  fill: none;
+  stroke: var(--theme);
+  stroke-width: 15;
+  stroke-linecap: round;
+  stroke-dasharray: 0 999;
+  transition: stroke-dasharray 0.6s ease;
+}
+.storage-donut .donut-app {
+  stroke: #ffb020;
+}
+.storage-donut .donut-center-size {
+  font-size: 10px;
+  font-weight: 800;
+  fill: var(--text);
+}
+.storage-donut .donut-center-txt {
+  font-size: 6px;
+  font-weight: 600;
+  fill: var(--text-secondary);
+}
+.storage-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.storage-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.storage-card-h {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.storage-card-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.storage-card-value {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+.storage-clear-btn {
+  flex-shrink: 0;
+  padding: 8px 18px;
+  font-size: 14px;
+  color: #fff;
+  background: var(--theme);
+  border: 1px solid var(--theme);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.storage-clear-btn:hover {
+  opacity: 0.85;
+}
+.storage-clear-btn:disabled,
+.storage-clear-btn.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  color: #fff;
+  background: #9ca3af;
+  border-color: #9ca3af;
+}
+
 .appearance-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -1047,6 +1142,34 @@ body.demo-mode .tree-node-item .node-name-text {
 body.demo-mode .uploader-name {
   filter: blur(6px);
   -webkit-filter: blur(6px);
+}
+
+/* 演示模式：隐藏原生指针，改用箭头图标跟随（仅窗口内），移出窗口自动恢复 */
+body.demo-mode, body.demo-mode * { cursor: none !important; }
+#demo-cursor {
+  position: fixed;
+  left: 0; top: 0;
+  display: none;
+  z-index: 2147483647;
+  pointer-events: none;
+  color: #fff;
+  font-size: var(--demo-cursor-size, 20px);
+  line-height: 1;
+  transform: translate(1px, -1px);
+  -webkit-text-stroke: calc(var(--demo-cursor-size, 20px) * 0.075) #000;
+  paint-order: stroke fill;
+}
+
+/* 演示模式 + 不使用替换指针：恢复系统原指针 */
+body.demo-mode.demo-native-cursor,
+body.demo-mode.demo-native-cursor * {
+  cursor: default !important;
+}
+
+/* 演示模式 + 指针只移到到点击位置：保留系统真实指针（双鼠标） */
+body.demo-mode.demo-cursor-jump,
+body.demo-mode.demo-cursor-jump * {
+  cursor: default !important;
 }
 
 .readonly-badge {
@@ -1813,6 +1936,31 @@ body.with-bg #sidebar::before {
   background: transparent;
 }
 body.with-bg .card { background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: var(--glass-border); }
+body.with-bg .card#game-2048-view.game-2048-open,
+body.with-bg .card#game-ttt-menu-view.game-ttt-menu-open,
+body.with-bg .card#game-ttt-view.game-ttt-open,
+body.with-bg .card#game-lttt-view.game-ttt-open,
+body.with-bg .card#game-mrg-menu-view.game-mrg-menu-open,
+body.with-bg .card#game-mrg-view.game-mrg-open {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+body.with-bg .game-2048-board,
+body.with-bg .game-2048-toolbar,
+body.with-bg .game-2048-actions,
+body.with-bg .game-ttt-board {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+body.with-bg .g2048-cell:not(.filled),
+body.with-bg .gttt-cell:not(.win-cell):not(.blink) {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-sizing: border-box;
+}
 body.with-bg #titlebar {
   background: transparent;
   text-shadow: 0 0 2px rgba(0,0,0,0.2);

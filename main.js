@@ -343,6 +343,84 @@ ipcMain.handle('get-background-info', () => {
     return meta ? meta : { url: null, type: null };
 });
 
+// ========== 储存统计与缓存清理 ==========
+function getDirSizeSync(dirPath) {
+    let size = 0;
+    const stack = [dirPath];
+    while (stack.length) {
+        const cur = stack.pop();
+        let entries;
+        try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch (e) { continue; }
+        for (const ent of entries) {
+            try {
+                const full = path.join(cur, ent.name);
+                if (ent.isDirectory()) stack.push(full);
+                else if (ent.isFile()) size += fs.statSync(full).size;
+            } catch (e) {}
+        }
+    }
+    return size;
+}
+function getDriveSpace() {
+    return new Promise((resolve) => {
+        try {
+            exec('powershell -NoProfile -Command "(Get-PSDrive -PSProvider FileSystem | Measure-Object Used -Sum).Sum; (Get-PSDrive -PSProvider FileSystem | Measure-Object Free -Sum).Sum"', { windowsHide: true, timeout: 10000 }, (err, stdout) => {
+                if (err || !stdout) { resolve(null); return; }
+                const nums = stdout.trim().split(/\r?\n/).map((s) => parseFloat(s)).filter((n) => isFinite(n));
+                if (nums.length >= 2) {
+                    const total = nums[0] + nums[1];
+                    resolve({ used: nums[0], free: nums[1], total: total, usedPct: total > 0 ? nums[0] / total : 0 });
+                } else resolve(null);
+            });
+        } catch (e) { resolve(null); }
+    });
+}
+const CACHE_DIR_NAMES = ['Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'GrShaderCache', 'ShaderCache'];
+function collectCacheDirs(root) {
+    const found = [];
+    const stack = [root];
+    while (stack.length) {
+        const cur = stack.pop();
+        let entries;
+        try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch (e) { continue; }
+        for (const ent of entries) {
+            try {
+                const full = path.join(cur, ent.name);
+                if (ent.isDirectory()) {
+                    if (CACHE_DIR_NAMES.includes(ent.name)) found.push(full);
+                    else stack.push(full);
+                }
+            } catch (e) {}
+        }
+    }
+    return found;
+}
+function getAppStorageInfo() {
+    const userData = app.getPath('userData');
+    const total = getDirSizeSync(userData);
+    let cache = 0;
+    for (const p of collectCacheDirs(userData)) {
+        if (fs.existsSync(p)) cache += getDirSizeSync(p);
+    }
+    return { total: total, cache: cache, path: userData };
+}
+function clearAppCache() {
+    const userData = app.getPath('userData');
+    let cleared = 0;
+    for (const p of collectCacheDirs(userData)) {
+        try {
+            if (fs.existsSync(p)) {
+                cleared += getDirSizeSync(p);
+                fs.rmSync(p, { recursive: true, force: true });
+            }
+        } catch (e) {}
+    }
+    return cleared;
+}
+ipcMain.handle('storage-get-disk', () => getDriveSpace());
+ipcMain.handle('storage-get-usage', () => getAppStorageInfo());
+ipcMain.handle('storage-clear-cache', () => clearAppCache());
+
 // 启动动画文件独立存储
 function saveSplashFileFromData(filePath, filename) {
     const ext = path.extname(filename);

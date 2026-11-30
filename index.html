@@ -318,6 +318,11 @@
             </div>
           </div>
           <div class="card">
+            <div class="card-header"><span><i class="fa-solid fa-palette"></i> 自定义卡片样式</span></div>
+            <div class="card-body">
+            </div>
+          </div>
+          <div class="card">
             <div class="card-header"><span><i class="fa-solid fa-film"></i> 自定义启动动画</span></div>
             <div class="card-body">
               <div class="splash-type-options" id="splash-type-options">
@@ -347,31 +352,6 @@
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><span><i class="fa-solid fa-font"></i> 字体</span></div>
-            <div class="card-body">
-              <div style="margin-bottom:8px;">
-                <button class="btn btn-outline btn-sm" id="select-font-file"><i class="fa-solid fa-folder-open"></i> 导入字体 (.ttf)</button>
-                <button class="btn btn-outline btn-sm" id="reset-font" style="margin-left:6px;"><i class="fa-solid fa-rotate-left"></i> 重置</button>
-              </div>
-              <div id="font-name" style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;display:none;"></div>
-              <div class="opacity-row">
-                <span>字体粗细</span>
-                <input type="range" id="font-weight-slider" min="100" max="900" value="400" step="100">
-                <span class="opacity-value" id="font-weight-value">400</span>
-              </div>
-              <div class="opacity-row">
-                <span>字体大小</span>
-                <input type="range" id="font-size-slider" min="80" max="200" value="80" step="5">
-                <span class="opacity-value" id="font-size-value">80%</span>
-              </div>
-              <div class="opacity-row">
-                <span>字体颜色</span>
-                <input type="color" id="font-color-picker" value="#2c3e50">
-              </div>
-              <button class="btn btn-outline btn-sm" id="reset-font-settings" style="margin-top:8px;"><i class="fa-solid fa-undo"></i> 恢复默认</button>
-            </div>
-          </div>
-          <div class="card">
             <div class="card-header"><span><i class="fa-solid fa-universal-access"></i> 无障碍</span></div>
             <div class="card-body">
               <div class="opacity-row">
@@ -398,6 +378,31 @@
                   <span class="slider"></span>
                 </label>
               </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span><i class="fa-solid fa-font"></i> 字体</span></div>
+            <div class="card-body">
+              <div style="margin-bottom:8px;">
+                <button class="btn btn-outline btn-sm" id="select-font-file"><i class="fa-solid fa-folder-open"></i> 导入字体 (.ttf)</button>
+                <button class="btn btn-outline btn-sm" id="reset-font" style="margin-left:6px;"><i class="fa-solid fa-rotate-left"></i> 重置</button>
+              </div>
+              <div id="font-name" style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;display:none;"></div>
+              <div class="opacity-row">
+                <span>字体粗细</span>
+                <input type="range" id="font-weight-slider" min="100" max="900" value="400" step="100">
+                <span class="opacity-value" id="font-weight-value">400</span>
+              </div>
+              <div class="opacity-row">
+                <span>字体大小</span>
+                <input type="range" id="font-size-slider" min="80" max="200" value="80" step="5">
+                <span class="opacity-value" id="font-size-value">80%</span>
+              </div>
+              <div class="opacity-row">
+                <span>字体颜色</span>
+                <input type="color" id="font-color-picker" value="#2c3e50">
+              </div>
+              <button class="btn btn-outline btn-sm" id="reset-font-settings" style="margin-top:8px;"><i class="fa-solid fa-undo"></i> 恢复默认</button>
             </div>
           </div>
         </div>
@@ -526,6 +531,7 @@
               <button class="settings-tab" data-tab="browser"><i class="fa-solid fa-globe"></i> 浏览器</button>
               <button class="settings-tab" data-tab="mmd"><i class="fa-solid fa-cube"></i> MMD模型</button>
               <button class="settings-tab" data-tab="developer" id="developer-tab" style="display:none;"><i class="fa-solid fa-code"></i> 开发者选项</button>
+              <button class="settings-tab" data-tab="storage"><i class="fa-solid fa-hard-drive"></i> 储存</button>
               <button class="settings-tab" data-tab="about"><i class="fa-solid fa-circle-info"></i> 关于</button>
             </div>
             <div class="settings-panels">
@@ -988,12 +994,84 @@
                 <span class="slider"></span>
               </label>
             </div>
+            <div class="settings-item" id="demo-cursor-disable-item" style="display:none;">
+              <div>
+                <div class="settings-label">不替换指针</div>
+                <div class="settings-desc">演示模式下保留系统原鼠标指针，不显示箭头图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="demo-cursor-disable-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item" id="demo-cursor-jump-item" style="display:none;">
+              <div>
+                <div class="settings-label">指针只移到到点击位置</div>
+                <div class="settings-desc">演示模式下箭头不跟随鼠标，点击时平滑移向点击位置</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="demo-cursor-jump-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item" id="demo-cursor-smooth-item" style="display:none;">
+              <div>
+                <div class="settings-label">平滑时间</div>
+                <div class="settings-desc">箭头飞向点击位置的时长，同时控制点击涟漪延迟</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input type="range" id="demo-cursor-smooth-input" min="0.1" max="1" step="0.1" value="0.1" style="flex:1;min-width:80px;max-width:120px;accent-color:var(--theme);">
+                <span id="demo-cursor-smooth-val" style="min-width:32px;text-align:center;font-size:13px;color:var(--text);">0.1s</span>
+              </div>
+            </div>
+            <div class="settings-item" id="demo-cursor-size-item" style="display:none;">
+              <div>
+                <div class="settings-label">鼠标指针大小</div>
+                <div class="settings-desc">调节演示模式的虚拟鼠标指针大小</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input type="range" id="demo-cursor-size-input" min="1" max="10" step="1" value="1" style="flex:1;min-width:80px;max-width:120px;accent-color:var(--theme);">
+                <span id="demo-cursor-size-val" style="min-width:16px;text-align:center;font-size:13px;color:var(--text);">1</span>
+              </div>
+            </div>
             <div class="settings-item">
               <div>
                 <div class="settings-label">跳转到小游戏标签页</div>
                 <div class="settings-desc">跳转到小游戏标签页（也可通过协议 anghaoyu16://games/ 触发）</div>
               </div>
               <button class="btn btn-primary" id="open-games-btn" style="padding:6px 14px;font-size:12px;">跳转</button>
+            </div>
+            </div>
+            <div class="settings-panel" id="panel-storage">
+            <div class="storage-visual">
+              <svg class="storage-donut" viewBox="0 0 120 120">
+                <circle class="donut-track" cx="60" cy="60" r="46"></circle>
+                <circle class="donut-arc" id="donut-used-arc" cx="60" cy="60" r="46" transform="rotate(-90 60 60)"></circle>
+                <circle class="donut-arc donut-app" id="donut-app-arc" cx="60" cy="60" r="46" transform="rotate(-90 60 60)"></circle>
+                <text id="donut-center-size" class="donut-center-size" x="60" y="55" text-anchor="middle">正在计算...</text>
+                <text id="donut-center-txt" class="donut-center-txt" x="60" y="72" text-anchor="middle">作业上传系统占储存--%</text>
+              </svg>
+            </div>
+            <div class="storage-cards">
+              <div class="storage-card">
+                <div class="storage-card-label">电脑总空间</div>
+                <div class="storage-card-value" id="storage-disk-text">--</div>
+              </div>
+              <div class="storage-card">
+                <div class="storage-card-label">作业上传系统占用</div>
+                <div class="storage-card-value" id="storage-app-text">正在计算</div>
+              </div>
+              <div class="storage-card storage-card-h">
+                <div>
+                  <div class="storage-card-label">缓存占用</div>
+                  <div class="storage-card-value" id="storage-cache-text">正在计算</div>
+                </div>
+                <button class="storage-clear-btn" id="storage-clear-btn">清理</button>
+              </div>
+              <div class="storage-card">
+                <div class="storage-card-label">其他资源</div>
+                <div class="storage-card-value" id="storage-other-text">正在计算</div>
+              </div>
             </div>
             </div>
             <div class="settings-panel" id="panel-about">
