@@ -43,6 +43,7 @@ body.high-contrast .theme-color.selected {
   --text: #2c3e50;
   --text-secondary: #7f8c8d;
   --border: rgba(0, 0, 0, 0.06);
+  --toast-border: rgba(0,0,0,0.05);
   --hover-bg: #e8ecf0;
   --card-shadow: 0 2px 12px rgba(0,0,0,0.06);
   --titlebar-btn-color: #1a1a1a;
@@ -66,6 +67,7 @@ body.dark {
   --text: #e2e8f0;
   --text-secondary: #a0aec0;
   --border: rgba(255, 255, 255, 0.06);
+  --toast-border: rgba(255,255,255,0.05);
   --hover-bg: #1f2937;
   --card-shadow: 0 2px 12px rgba(0,0,0,0.3);
   --titlebar-btn-color: #ffffff;
@@ -598,15 +600,15 @@ body.dark .avatar-popup {
 }
 
 .card {
-  background: var(--card-bg, var(--bg));
-  border-radius: var(--radius);
-  box-shadow: var(--card-shadow);
-  border: var(--card-border);
+  background: var(--cs-card-bg, var(--card-bg, var(--bg)));
+  border-radius: var(--card-radius, var(--radius));
+  box-shadow: var(--cs-card-shadow, var(--card-shadow));
+  border: var(--cs-card-stroke, var(--card-border));
   transition: box-shadow var(--transition), border-color var(--transition);
   overflow: hidden;
   margin: 10px;
 }
-.card:hover { box-shadow: var(--hover-shadow); }
+.card:hover { box-shadow: var(--cs-hov-shadow, var(--hover-shadow)); border-color: var(--cs-hov-stroke, var(--card-border)); }
 
 .card-header {
   display: flex;
@@ -1043,7 +1045,7 @@ body.dark .avatar-popup {
   padding: 0;
 }
 .appearance-grid .card {
-  border-radius: 12px;
+  border-radius: var(--card-radius, var(--radius));
   margin: 8px 0 8px 8px;
   height: auto;
   min-height: 0;
@@ -1278,10 +1280,11 @@ body.demo-mode.demo-cursor-jump * {
   pointer-events: all;
   min-width: 300px;
   max-width: 420px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 6px 24px rgba(0,0,0,0.12);
+  background: var(--cs-nt-bg, var(--bg));
+  border: var(--cs-nt-stroke, 1px solid var(--toast-border));
+  border-radius: var(--cs-nt-radius, var(--radius));
+  box-shadow: var(--cs-nt-shadow, 0 6px 24px rgba(0,0,0,0.12));
+  color: var(--cs-nt-text, inherit);
   padding: 14px 16px;
   display: flex;
   align-items: flex-start;
@@ -1293,12 +1296,12 @@ body.demo-mode.demo-cursor-jump * {
 }
 .toast-timer {
   position: absolute;
-  top: 0px;
+  top: -1px;
   left: 0px;
   height: 3px;
   width: calc(100%);
   background: var(--theme);
-  border-radius: 3px 3px 0 0;
+  border-radius: 0;
   transition: width 0.3s linear;
   z-index: 1;
 }
@@ -1322,6 +1325,7 @@ body.demo-mode.demo-cursor-jump * {
 
 .toast-content { flex: 1; font-size: 13px; line-height: 1.4; }
 .toast-content .toast-title { font-weight: 700; margin-bottom: 2px; }
+.toast-title { color: var(--cs-nt-text, inherit); }
 .toast-content .toast-msg { color: var(--text-secondary); word-break: break-all; }
 .toast-content .toast-count {
   display: inline-block;
@@ -1396,12 +1400,14 @@ body.demo-mode.demo-cursor-jump * {
 }
 
 .modal-content {
-  background: rgba(255,255,255,0.9);
+  background: var(--cs-dlg-bg, rgba(255,255,255,0.9));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-radius: 16px;
+  border-radius: var(--cs-dlg-radius, 16px);
   padding: 28px;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+  box-shadow: var(--cs-dlg-shadow, 0 20px 60px rgba(0,0,0,0.2));
+  border: var(--cs-dlg-stroke, none);
+  color: var(--cs-dlg-text, inherit);
   min-width: 320px;
   max-width: 500px;
   width: 90%;
@@ -1416,7 +1422,7 @@ body.demo-mode.demo-cursor-jump * {
 }
 
 body.dark .modal-content {
-  background: rgba(27,29,36,0.75);
+  background: var(--cs-dlg-bg, rgba(27,29,36,0.75));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
@@ -2091,6 +2097,39 @@ body.with-bg.no-glass .card {
 .opacity-row input[type="color"] { width: 32px; height: 24px; border: 1px solid var(--border); border-radius: 4px; padding: 0; cursor: pointer; background: none; }
 .opacity-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .opacity-row input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3px; }
+
+/* ===== 自定义卡片样式 ===== */
+.card-style-adv-layout { display: flex; gap: 8px; align-items: stretch; height: 100%; min-height: 0; }
+.card-style-adv-config { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; padding: 14px; box-sizing: border-box; }
+.card-style-section { background: var(--cs-card-bg, var(--bg-secondary)); border: var(--cs-card-stroke, 1px solid var(--border)); border-radius: var(--card-radius, var(--radius-sm)); box-shadow: var(--cs-card-shadow, none); padding: 14px; transition: box-shadow var(--transition), border-color var(--transition), background-color var(--transition); }
+.card-style-section:hover { box-shadow: var(--cs-hov-shadow, var(--hover-shadow)); border-color: var(--cs-hov-stroke, transparent); }
+.card-style-section-title { font-size: 13px; font-weight: 700; color: var(--theme); margin-bottom: 8px; }
+.card-style-adv-preview { width: 280px; flex-shrink: 0; align-self: stretch; background: var(--card-style-preview-bg, #d4d7dc); border-radius: var(--page-radius, var(--radius)); display: flex; flex-direction: column; gap: 12px; padding: 12px; box-sizing: border-box; min-height: 0; color: #333; }
+.card-style-preview-title { font-size: 13px; font-weight: 700; color: #333; margin: 0; flex-shrink: 0; }
+.card-style-preview-demo { background: var(--cs-card-bg, var(--card-bg, var(--bg))); border-radius: var(--card-radius, var(--radius)); box-shadow: var(--cs-card-shadow, var(--card-shadow)); border: var(--cs-card-stroke, var(--card-border)); padding: 16px; flex: 1; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; transition: box-shadow var(--transition), border-color var(--transition), background-color var(--transition), transform var(--transition); margin: 4px; }
+.card-style-preview-demo:hover { box-shadow: var(--cs-hov-shadow, var(--card-shadow)); border-color: var(--cs-hov-stroke, var(--cs-card-stroke, var(--card-border))); background: var(--cs-hov-bg, var(--cs-card-bg, var(--card-bg, var(--bg)))); transform: scale(var(--cs-hov-scale, 1)); }
+.card-style-adv-preview span { color: #333; }
+#card-style-preview-btn { background: var(--cs-btn-bg, var(--theme)); color: var(--cs-btn-text, #fff); border-radius: var(--cs-btn-radius, var(--radius-sm)); box-shadow: var(--cs-btn-shadow, none); border: var(--cs-btn-stroke, none); transition: box-shadow var(--transition), transform var(--transition), background-color var(--transition); }
+#card-style-preview-btn:hover { background: var(--cs-btn-hov-bg, var(--cs-btn-bg, var(--theme))); box-shadow: var(--cs-btn-hov-shadow, none); transform: translateY(var(--cs-btn-hov-lift, 0px)); }
+.card-style-preview-item-title { font-size: 14px; font-weight: 700; }
+.card-style-preview-item-desc { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.card#card-style-adv-view.game-ttt-open {
+  position: absolute; inset: 0; z-index: 99; width: auto; margin: 0; border-radius: 0;
+  display: flex !important; flex-direction: column; background: var(--bg); overflow: hidden; box-sizing: border-box;
+}
+.card#card-style-adv-view.game-ttt-open .game-ttt-topbar {
+  position: sticky; top: 0; z-index: 5; flex-shrink: 0; background: inherit;
+}
+.card#card-style-adv-view.game-ttt-open .card-style-adv-layout {
+  flex: 1; min-height: 0; padding: 0; box-sizing: border-box;
+}
+body.with-bg .card#card-style-adv-view.game-ttt-open {
+  background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: var(--glass-border);
+}
+@media (max-width: 720px) {
+  .card-style-adv-layout { flex-direction: column; }
+  .card-style-adv-preview { width: 100%; position: static; order: -1; }
+}
 
 .edit-title-row {
   display: flex;
@@ -2987,9 +3026,11 @@ body.high-contrast {
   --hover-shadow: none;
   --card-border: 1px solid var(--border);
   --border: rgba(0,0,0,1);
+  --toast-border: rgba(0,0,0,0.05);
 }
 body.dark.high-contrast {
   --border: rgba(255,255,255,1);
+  --toast-border: rgba(255,255,255,0.05);
 }
 body.high-contrast .card,
 body.high-contrast .settings-item,

@@ -317,11 +317,569 @@
 
             </div>
           </div>
-          <div class="card">
+          <div class="card" id="card-style-root">
             <div class="card-header"><span><i class="fa-solid fa-palette"></i> 自定义卡片样式</span></div>
             <div class="card-body">
+              <div style="font-size:13px;font-weight:700;color:var(--theme);margin-bottom:6px;">基础设置</div>
+              <div class="opacity-row">
+                <span>卡片圆角大小</span>
+                <input type="range" id="card-radius-slider" min="0" max="32" value="10">
+                <span class="opacity-value" id="card-radius-value">10px</span>
+              </div>
+              <div class="opacity-row">
+                <span>页面圆角大小</span>
+                <input type="range" id="page-radius-slider" min="0" max="32" value="8">
+                <span class="opacity-value" id="page-radius-value">8px</span>
+              </div>
+              <div class="opacity-row">
+                <span>卡片半透明</span>
+                <input type="range" id="card-level-opacity-slider" min="0" max="100" value="0">
+                <span class="opacity-value" id="card-level-opacity-value">0%</span>
+              </div>
+              <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="btn btn-outline btn-sm" id="card-style-adv-btn"><i class="fa-solid fa-sliders"></i> 高级设置</button>
+                <button type="button" class="btn btn-outline btn-sm" id="card-style-reset-confirm-btn"><i class="fa-solid fa-rotate-left"></i> 还原默认</button>
+              </div>
             </div>
           </div>
+          <div class="card" id="card-style-adv-view" style="display:none;">
+            <div class="game-ttt-topbar">
+              <button type="button" class="btn btn-outline btn-sm" id="card-style-adv-back" title="返回上一页"><i class="fa-solid fa-arrow-left"></i> 返回上一页</button>
+              <div class="game-ttt-status" id="card-style-adv-status">自定义卡片设计</div>
+              <div class="game-ttt-topright">
+                <button type="button" class="btn btn-outline btn-sm" id="card-style-exit-nosave"><i class="fa-solid fa-xmark"></i> 不保存并退出</button>
+                <button type="button" class="btn btn-outline btn-sm" id="card-style-exit-save"><i class="fa-solid fa-check"></i> 保存并退出</button>
+                <button type="button" class="btn btn-primary btn-sm" id="card-style-apply-style"><i class="fa-solid fa-wand-magic-sparkles"></i> 保存并应用样式</button>
+                <button type="button" class="btn btn-outline btn-sm" id="card-style-reset-btn" title="恢复默认"><i class="fa-solid fa-rotate-left"></i> 恢复默认</button>
+              </div>
+            </div>
+            <div class="card-style-adv-layout">
+              <div class="card-style-adv-config">
+                <div class="card-style-section">
+                  <div class="card-style-section-title">圆角效果</div>
+                  <div class="opacity-row">
+                    <span>卡片圆角样式</span>
+                    <input type="range" id="card-radius-adv-slider" min="0" max="32" value="10">
+                    <span class="opacity-value" id="card-radius-adv-slider-value">10px</span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>页面圆角大小</span>
+                    <input type="range" id="page-radius-adv-slider" min="0" max="32" value="8">
+                    <span class="opacity-value" id="page-radius-adv-slider-value">8px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">卡片默认样式</div>
+                  <div class="opacity-row">
+                    <span>卡片背景颜色</span>
+                    <input type="color" id="cs-def-bg" value="#ffffff">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-def-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-def-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="cs-def-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="cs-def-glow-int" min="0" max="100" value="50">
+                    <span class="opacity-value" id="cs-def-glow-int-value">50%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-def-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-def-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="cs-def-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="cs-def-shadow-size" min="0" max="64" value="16">
+                    <span class="opacity-value" id="cs-def-shadow-size-value">16px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="cs-def-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="cs-def-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="cs-def-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="cs-def-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="cs-def-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="cs-def-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-def-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-def-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="cs-def-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-def-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="cs-def-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="cs-def-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">卡片悬停样式</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">悬停动画</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-hov-anim-en" checked>
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-anim-rows" style="display:none">
+                    <span>悬停放大</span>
+                    <input type="range" id="cs-hov-scale" min="100" max="120" value="105">
+                    <span class="opacity-value" id="cs-hov-scale-value">105%</span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>卡片背景颜色</span>
+                    <input type="color" id="cs-hov-bg" value="#ffffff">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-hov-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="cs-hov-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="cs-hov-glow-int" min="0" max="100" value="60">
+                    <span class="opacity-value" id="cs-hov-glow-int-value">60%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-hov-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="cs-hov-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="cs-hov-shadow-size" min="0" max="64" value="24">
+                    <span class="opacity-value" id="cs-hov-shadow-size-value">24px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="cs-hov-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="cs-hov-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="cs-hov-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="cs-hov-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="cs-hov-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="cs-hov-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="cs-hov-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="cs-hov-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="cs-hov-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="cs-hov-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="cs-hov-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">按钮默认样式</div>
+                  <div class="opacity-row">
+                    <span>按钮背景颜色</span>
+                    <input type="color" id="btn-def-bg" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>按钮文字颜色</span>
+                    <input type="color" id="btn-def-text" value="#ffffff">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>按钮圆角大小</span>
+                    <input type="range" id="btn-def-radius" min="0" max="32" value="12">
+                    <span class="opacity-value" id="btn-def-radius-value">12px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-def-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-def-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="btn-def-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="btn-def-glow-int" min="0" max="100" value="50">
+                    <span class="opacity-value" id="btn-def-glow-int-value">50%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-def-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-def-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="btn-def-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="btn-def-shadow-size" min="0" max="64" value="12">
+                    <span class="opacity-value" id="btn-def-shadow-size-value">12px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="btn-def-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="btn-def-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="btn-def-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="btn-def-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="btn-def-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="btn-def-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-def-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-def-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="btn-def-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-def-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="btn-def-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="btn-def-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">按钮悬停样式</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">悬停动画</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-hov-anim-en" checked>
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row">
+                    <span>悬停上浮</span>
+                    <input type="range" id="btn-hov-lift" min="0" max="10" value="2">
+                    <span class="opacity-value" id="btn-hov-lift-value">2px</span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>按钮背景颜色</span>
+                    <input type="color" id="btn-hov-bg" value="#2563eb">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-hov-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="btn-hov-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="btn-hov-glow-int" min="0" max="100" value="60">
+                    <span class="opacity-value" id="btn-hov-glow-int-value">60%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-hov-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="btn-hov-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="btn-hov-shadow-size" min="0" max="64" value="16">
+                    <span class="opacity-value" id="btn-hov-shadow-size-value">16px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="btn-hov-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="btn-hov-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="btn-hov-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="btn-hov-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="btn-hov-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="btn-hov-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="btn-hov-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="btn-hov-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="btn-hov-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="btn-hov-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="btn-hov-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">对话框样式</div>
+                  <div class="opacity-row">
+                    <span>背景颜色</span>
+                    <input type="color" id="dlg-bg" value="#ffffff">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>文字颜色</span>
+                    <input type="color" id="dlg-text" value="#111827">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>对话框圆角</span>
+                    <input type="range" id="dlg-radius" min="0" max="32" value="16">
+                    <span class="opacity-value" id="dlg-radius-value">16px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="dlg-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="dlg-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="dlg-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="dlg-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="dlg-glow-int" min="0" max="100" value="50">
+                    <span class="opacity-value" id="dlg-glow-int-value">50%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="dlg-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="dlg-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="dlg-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="dlg-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="dlg-shadow-size" min="0" max="64" value="20">
+                    <span class="opacity-value" id="dlg-shadow-size-value">20px</span>
+                  </div>
+                  <div class="opacity-row" id="dlg-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="dlg-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="dlg-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="dlg-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="dlg-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="dlg-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="dlg-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="dlg-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="dlg-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="dlg-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="dlg-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="dlg-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="dlg-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="dlg-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="dlg-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                <div class="card-style-section">
+                  <div class="card-style-section-title">自定义通知弹窗样式</div>
+                  <div class="opacity-row">
+                    <span>背景颜色</span>
+                    <input type="color" id="nt-bg" value="#ffffff">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>文字颜色</span>
+                    <input type="color" id="nt-text" value="#111827">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>弹窗圆角</span>
+                    <input type="range" id="nt-radius" min="0" max="32" value="10">
+                    <span class="opacity-value" id="nt-radius-value">10px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">发光效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="nt-glow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="nt-glow-color-row" style="display:none">
+                    <span>发光颜色</span>
+                    <input type="color" id="nt-glow-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="nt-glow-int-row" style="display:none">
+                    <span>发光强度</span>
+                    <input type="range" id="nt-glow-int" min="0" max="100" value="50">
+                    <span class="opacity-value" id="nt-glow-int-value">50%</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">阴影效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="nt-shadow-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="nt-shadow-color-row" style="display:none">
+                    <span>阴影颜色</span>
+                    <input type="color" id="nt-shadow-color" value="#000000">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="nt-shadow-size-row" style="display:none">
+                    <span>阴影大小</span>
+                    <input type="range" id="nt-shadow-size" min="0" max="64" value="24">
+                    <span class="opacity-value" id="nt-shadow-size-value">24px</span>
+                  </div>
+                  <div class="opacity-row" id="nt-shadow-x-row" style="display:none">
+                    <span>水平位移</span>
+                    <input type="range" id="nt-shadow-x" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="nt-shadow-x-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="nt-shadow-y-row" style="display:none">
+                    <span>垂直位移</span>
+                    <input type="range" id="nt-shadow-y" min="-32" max="32" value="0">
+                    <span class="opacity-value" id="nt-shadow-y-value">0px</span>
+                  </div>
+                  <div class="opacity-row" id="nt-shadow-spread-row" style="display:none">
+                    <span>阴影扩散度</span>
+                    <input type="range" id="nt-shadow-spread" min="0" max="64" value="0">
+                    <span class="opacity-value" id="nt-shadow-spread-value">0px</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
+                    <span style="font-size:13px;">描边效果</span>
+                    <label class="switch">
+                      <input type="checkbox" id="nt-stroke-en">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="opacity-row" id="nt-stroke-color-row" style="display:none">
+                    <span>描边颜色</span>
+                    <input type="color" id="nt-stroke-color" value="#3b82f6">
+                    <span style="min-width:8px;"></span>
+                  </div>
+                  <div class="opacity-row" id="nt-stroke-width-row" style="display:none">
+                    <span>描边宽度</span>
+                    <input type="range" id="nt-stroke-width" min="0" max="10" value="2">
+                    <span class="opacity-value" id="nt-stroke-width-value">2px</span>
+                  </div>
+                </div>
+                </div>
+                <div class="card-style-adv-preview">
+                  <div class="card-style-preview-title">预览卡片</div>
+                  <div class="card-style-preview-demo" id="card-style-preview-demo">
+                    <div class="card-style-preview-item">
+                      <div class="card-style-preview-item-title">示例卡片</div>
+                      <div class="card-style-preview-item-desc">这是一个卡片预览内容</div>
+                    </div>
+                    <button type="button" class="btn btn-primary" id="card-style-preview-btn">预览按钮</button>
+                    <button type="button" class="btn btn-outline" id="card-style-preview-dlg-btn" style="margin-top:8px;">打开预览对话框</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           <div class="card">
             <div class="card-header"><span><i class="fa-solid fa-film"></i> 自定义启动动画</span></div>
             <div class="card-body">
@@ -1530,6 +2088,17 @@
     <div class="modal-actions">
       <button class="btn btn-outline" id="generic-dialog-cancel">取消</button>
       <button class="btn btn-primary" id="generic-dialog-confirm">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="card-style-preview-dialog">
+  <div class="modal-content" style="min-width:360px;max-width:480px;">
+    <h3>预览对话框</h3>
+    <p style="margin:0 0 16px 0;line-height:1.6;">这里是对话框样式的预览内容，将展示你配置的背景、圆角、阴影与描边效果。</p>
+    <div class="modal-actions">
+      <button class="btn btn-outline" id="card-style-preview-dialog-close">关闭</button>
+      <button class="btn btn-primary" id="card-style-preview-dialog-ok">确定</button>
     </div>
   </div>
 </div>

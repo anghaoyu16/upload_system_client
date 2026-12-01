@@ -1416,14 +1416,14 @@
         syncXxtLearningInfo(realName, unitText, data);
         toggleLearningSensitive(true);
         infoEl.querySelectorAll('.copy-btn').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.onclick = () => {
             const type = btn.dataset.copy;
             let text = '';
             if (type === 'unit') text = $('learning-unit').dataset.realValue || '';
             else if (type === 'account') text = $('learning-account').dataset.realValue || '';
             else if (type === 'password') text = $('learning-password').dataset.realValue || '';
             navigator.clipboard.writeText(text).then(() => showToast('已复制', '内容已复制到剪贴板', 'success', 2000));
-          });
+          };
         });
       } else if (infoEl) {
         $('learning-info-data-row').style.display = 'none';
@@ -5209,6 +5209,14 @@
       $('opacity-value').textContent = cardOpacity + '%';
       localStorage.setItem('cardOpacity', cardOpacity);
       applyTheme();
+      var glassSyncEl = $('card-level-opacity-slider');
+      if (glassSyncEl) {
+        glassSyncEl.value = cardOpacity;
+        var glassSyncVal = $('card-level-opacity-value');
+        if (glassSyncVal) glassSyncVal.textContent = cardOpacity + '%';
+        cardStyleSave();
+        cardStyleApply(cardStyleLoad());
+      }
     });
 
     const zoomSlider = $('zoom-slider');
@@ -5331,7 +5339,7 @@
     document.addEventListener('mousedown', function(e) {
       if (!tapFeedbackEnabled || e.button !== 0) return;
       _tapDown = true;
-      if (document.body.classList.contains('demo-cursor-jump')) {
+      if (document.body.classList.contains('demo-mode') && document.body.classList.contains('demo-cursor-jump')) {
         var tapX = e.clientX, tapY = e.clientY;
         var smoothMs = Math.round((parseFloat(document.body.dataset.demoSmooth) || 0.1) * 1000);
         setTimeout(function() {
@@ -5576,6 +5584,379 @@
       });
     }
 
+    // ===== 自定义卡片样式 - 高级设置页面开关 =====
+    var cardStyleAdvBtn = $('card-style-adv-btn');
+    var cardStyleAdvView = $('card-style-adv-view');
+    var cardStyleAdvBack = $('card-style-adv-back');
+    var cardStyleRoot = $('card-style-root');
+    var cardStylePage = $('page-appearance');
+    var cardStyleMainCard = null;
+    if (cardStylePage) {
+      for (var crp = 0; crp < cardStylePage.children.length; crp++) {
+        if (cardStylePage.children[crp] !== cardStyleAdvView) {
+          cardStyleMainCard = cardStylePage.children[crp];
+          break;
+        }
+      }
+    }
+    if (cardStyleAdvView && cardStylePage && cardStyleAdvView.parentNode !== cardStylePage) {
+      cardStylePage.appendChild(cardStyleAdvView);
+    }
+    var cardStyleDirty = false;
+    var cardStyleCfgAtOpen = null;
+    function cardStyleAdvToggle(open) {
+      if (cardStyleMainCard) cardStyleMainCard.style.display = open ? 'none' : '';
+      if (open) {
+        cardStyleAdvView.classList.add('game-ttt-open');
+        cardStyleCfgAtOpen = cardStyleLoad();
+        cardStyleDirty = false;
+      } else {
+        cardStyleAdvView.classList.remove('game-ttt-open');
+      }
+    }
+    if (cardStyleAdvBtn && cardStyleAdvView) {
+      cardStyleAdvBtn.addEventListener('click', function() { cardStyleAdvToggle(true); });
+    }
+    if (cardStyleAdvBack && cardStyleAdvView) {
+      cardStyleAdvBack.addEventListener('click', function() {
+        if (!cardStyleDirty) { cardStyleAdvToggle(false); return; }
+        cardStyleConfirmExit('退出自定义卡片设计', '是否保存并应用更改？').then(function(result) {
+          if (result === 'cancel') return;
+          if (result === 'save') {
+            cardStyleSave();
+            applyTheme();
+            cardStyleDirty = false;
+            showToast('自定义卡片样式', '已保存并应用更改', 'success', 2000);
+          } else {
+            cardStyleApplyStored();
+          }
+          cardStyleAdvToggle(false);
+        });
+      });
+    }
+    var cardStyleExitNosave = $('card-style-exit-nosave');
+    var cardStyleExitSave = $('card-style-exit-save');
+    if (cardStyleExitNosave) {
+      cardStyleExitNosave.addEventListener('click', function() {
+        cardStyleApplyStored();
+        cardStyleAdvToggle(false);
+      });
+    }
+    if (cardStyleExitSave) {
+      cardStyleExitSave.addEventListener('click', function() {
+        cardStyleSave();
+        applyTheme();
+        cardStyleDirty = false;
+        showToast('自定义卡片样式', '已保存并应用更改', 'success', 2000);
+        cardStyleAdvToggle(false);
+      });
+    }
+    var cardStyleApplyStyle = $('card-style-apply-style');
+    if (cardStyleApplyStyle) {
+      cardStyleApplyStyle.addEventListener('click', function() {
+        cardStyleSave();
+        applyTheme();
+        cardStyleCfgAtOpen = cardStyleLoad();
+        cardStyleDirty = false;
+        showToast('自定义卡片样式', '已保存并应用样式', 'success', 2000);
+      });
+    }
+    function cardStyleConfirmExit(title, message) {
+      return new Promise(function(resolve) {
+        var overlay = document.getElementById('generic-dialog');
+        var titleEl = document.getElementById('generic-dialog-title');
+        var msgEl = document.getElementById('generic-dialog-msg');
+        var inputEl = document.getElementById('generic-dialog-input');
+        var cancelEl = document.getElementById('generic-dialog-cancel');
+        var confirmEl = document.getElementById('generic-dialog-confirm');
+        if (!overlay) { resolve('save'); return; }
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        inputEl.style.display = 'none';
+        cancelEl.style.display = '';
+        confirmEl.style.display = '';
+        cancelEl.textContent = '不保存';
+        confirmEl.textContent = '保存';
+        var dismissEl = overlay.querySelector('.generic-dialog-dismiss');
+        if (!dismissEl) {
+          dismissEl = document.createElement('button');
+          dismissEl.className = 'btn btn-outline generic-dialog-dismiss';
+          confirmEl.parentNode.insertBefore(dismissEl, cancelEl);
+        }
+        dismissEl.textContent = '取消';
+        dismissEl.style.display = '';
+        overlay.classList.add('show');
+        function cleanup(result) {
+          overlay.classList.remove('show');
+          confirmEl.onclick = null;
+          cancelEl.onclick = null;
+          dismissEl.onclick = null;
+          overlay.onclick = null;
+          if (dismissEl) dismissEl.style.display = 'none';
+          resolve(result);
+        }
+        confirmEl.onclick = function() { cleanup('save'); };
+        cancelEl.onclick = function() { cleanup('nosave'); };
+        dismissEl.onclick = function() { cleanup('cancel'); };
+        overlay.onclick = function(e) { if (e.target === overlay) cleanup('cancel'); };
+      });
+    }
+    function cardStyleApplyStored() {
+      var cfg = cardStyleCfgAtOpen ? JSON.parse(JSON.stringify(cardStyleCfgAtOpen)) : cardStyleLoad();
+      localStorage.setItem('cardStyleCfg', JSON.stringify(cfg));
+      for (var k in cardStyleDefaults) cardStyleSetVal(k, cfg[k]);
+      cardStyleLabels();
+      cardStyleApply(cfg);
+      document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t4) { updateCardStyleRows(t4); });
+      cardStyleDirty = false;
+    }
+
+    // ===== 自定义卡片样式 - 开关控制子配置项显示/隐藏 =====
+    var cardStyleToggles = document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$=-en]');
+    var cardStyleRows = document.querySelectorAll('#card-style-adv-view [id]');
+    function updateCardStyleRows(tog) {
+      var base = tog.id.slice(0, -3);
+      for (var ri = 0; ri < cardStyleRows.length; ri++) {
+        var rid = cardStyleRows[ri].id;
+        if (rid.indexOf(base + '-') === 0 && /-(row|rows)$/.test(rid)) {
+          cardStyleRows[ri].style.display = tog.checked ? 'flex' : 'none';
+        }
+      }
+      if (tog.id === 'btn-hov-anim-en') {
+        var liftInput = document.getElementById('btn-hov-lift');
+        var liftRow = liftInput ? liftInput.closest('.opacity-row') : null;
+        if (liftRow) liftRow.style.display = tog.checked ? 'flex' : 'none';
+      }
+    }
+    for (var ci = 0; ci < cardStyleToggles.length; ci++) {
+      (function(tog) {
+        tog.addEventListener('change', function() { updateCardStyleRows(tog); });
+        updateCardStyleRows(tog);
+      })(cardStyleToggles[ci]);
+    }
+
+    // ===== 自定义卡片样式 - 配置持久化与应用 =====
+    var CARD_STYLE_STORAGE_KEY = 'cardStyleConfig';
+    var cardStyleDefaults = {
+      'card-radius-slider': 10, 'page-radius-slider': 8, 'card-level-opacity-slider': 0,
+      'cs-def-bg': '#ffffff',
+      'cs-def-glow-en': false, 'cs-def-glow-color': '#3b82f6', 'cs-def-glow-int': 50,
+      'cs-def-shadow-en': false, 'cs-def-shadow-color': '#000000', 'cs-def-shadow-size': 16, 'cs-def-shadow-x': 0, 'cs-def-shadow-y': 0, 'cs-def-shadow-spread': 0,
+      'cs-def-stroke-en': false, 'cs-def-stroke-color': '#3b82f6', 'cs-def-stroke-width': 2,
+      'cs-hov-anim-en': true, 'cs-hov-scale': 105, 'cs-hov-bg': '#ffffff',
+      'cs-hov-glow-en': false, 'cs-hov-glow-color': '#3b82f6', 'cs-hov-glow-int': 60,
+      'cs-hov-shadow-en': false, 'cs-hov-shadow-color': '#000000', 'cs-hov-shadow-size': 24, 'cs-hov-shadow-x': 0, 'cs-hov-shadow-y': 0, 'cs-hov-shadow-spread': 0,
+      'cs-hov-stroke-en': false, 'cs-hov-stroke-color': '#3b82f6', 'cs-hov-stroke-width': 2,
+      'btn-def-bg': '#3b82f6', 'btn-def-text': '#ffffff', 'btn-def-radius': 12,
+      'btn-def-glow-en': false, 'btn-def-glow-color': '#3b82f6', 'btn-def-glow-int': 50,
+      'btn-def-shadow-en': false, 'btn-def-shadow-color': '#000000', 'btn-def-shadow-size': 12, 'btn-def-shadow-x': 0, 'btn-def-shadow-y': 0, 'btn-def-shadow-spread': 0,
+      'btn-def-stroke-en': false, 'btn-def-stroke-color': '#3b82f6', 'btn-def-stroke-width': 2,
+      'btn-hov-anim-en': true, 'btn-hov-lift': 2, 'btn-hov-bg': '#2563eb',
+      'btn-hov-glow-en': false, 'btn-hov-glow-color': '#3b82f6', 'btn-hov-glow-int': 60,
+      'btn-hov-shadow-en': false, 'btn-hov-shadow-color': '#000000', 'btn-hov-shadow-size': 16, 'btn-hov-shadow-x': 0, 'btn-hov-shadow-y': 0, 'btn-hov-shadow-spread': 0,
+      'btn-hov-stroke-en': false, 'btn-hov-stroke-color': '#3b82f6', 'btn-hov-stroke-width': 2,
+      'dlg-bg': '#ffffff', 'dlg-text': '#111827', 'dlg-radius': 16,
+      'dlg-glow-en': false, 'dlg-glow-color': '#3b82f6', 'dlg-glow-int': 50,
+      'dlg-shadow-en': false, 'dlg-shadow-color': '#000000', 'dlg-shadow-size': 20, 'dlg-shadow-x': 0, 'dlg-shadow-y': 0, 'dlg-shadow-spread': 0,
+      'dlg-stroke-en': false, 'dlg-stroke-color': '#3b82f6', 'dlg-stroke-width': 2,
+      'nt-bg': '#ffffff', 'nt-text': '#111827', 'nt-radius': 10,
+      'nt-glow-en': false, 'nt-glow-color': '#3b82f6', 'nt-glow-int': 50,
+      'nt-shadow-en': false, 'nt-shadow-color': '#000000', 'nt-shadow-size': 24, 'nt-shadow-x': 0, 'nt-shadow-y': 0, 'nt-shadow-spread': 0,
+      'nt-stroke-en': false, 'nt-stroke-color': '#3b82f6', 'nt-stroke-width': 2
+    };
+    var cardStyleControlIds = [];
+    for (var csck in cardStyleDefaults) {
+      if (Object.prototype.hasOwnProperty.call(cardStyleDefaults, csck)) cardStyleControlIds.push(csck);
+    }
+    function csOn(cfg, id) { var v = cfg[id]; return v === true || v === 'true'; }
+    function csNum(cfg, id) { return parseInt(cfg[id]) || 0; }
+    function csColor(cfg, id) { return cfg[id] ? String(cfg[id]) : ''; }
+    function csSetVar(name, value) { document.documentElement.style.setProperty(name, value); }
+    function csReadVar(name) {
+      var v = '';
+      try { v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); } catch (e) {}
+      return v;
+    }
+    function csShadow(cfg, gEn, gCol, gInt, sEn, sCol, sSize, base) {
+      var parts = [];
+      if (csOn(cfg, gEn)) parts.push('0 0 ' + csNum(cfg, gInt) + 'px ' + csColor(cfg, gCol));
+      if (csOn(cfg, sEn)) parts.push('0 ' + csNum(cfg, sSize) + 'px ' + Math.round(csNum(cfg, sSize) * 1.5) + 'px ' + csColor(cfg, sCol));
+      if (parts.length && base) parts.push(base);
+      return parts.length ? parts.join(', ') : (base || 'none');
+    }
+    function csStroke(cfg, en, color, width, base) {
+      return csOn(cfg, en) ? ((csNum(cfg, width) || 2) + 'px solid ' + csColor(cfg, color)) : (base || '');
+    }
+    function cardStyleVal(id) {
+      var el = document.getElementById(id);
+      if (!el) return cardStyleDefaults[id];
+      return el.type === 'checkbox' ? String(el.checked) : el.value;
+    }
+    function cardStyleSetVal(id, v) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      if (el.type === 'checkbox') el.checked = (v === true || v === 'true');
+      else el.value = v;
+    }
+    function cardStyleSave() {
+      var cfg = {};
+      for (var k in cardStyleDefaults) cfg[k] = cardStyleVal(k);
+      localStorage.setItem('cardStyleCfg', JSON.stringify(cfg));
+    }
+    function cardStyleLoad() {
+      var cfg = {};
+      try { cfg = JSON.parse(localStorage.getItem('cardStyleCfg') || '{}'); } catch (e) { cfg = {}; }
+      for (var k in cardStyleDefaults) {
+        if (cfg[k] === undefined || cfg[k] === null) cfg[k] = cardStyleDefaults[k];
+      }
+      return cfg;
+    }
+    function cardStyleLabels() {
+      document.querySelectorAll('#card-style-root input[type=range], #card-style-adv-view input[type=range]').forEach(function(r) {
+        var lbl = document.getElementById(r.id + '-value') || document.getElementById(r.id.replace(/-slider$/, '-value'));
+        if (!lbl) return;
+        var pct = r.id.indexOf('glow-int') > -1 || r.id.indexOf('opacity') > -1 || r.id === 'cs-hov-scale';
+        lbl.textContent = pct ? r.value + '%' : r.value + 'px';
+      });
+    }
+    function hexA(hex, a) {
+      hex = (hex || '#000000').replace('#', '');
+      if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+      var n = parseInt(hex, 16);
+      if (isNaN(n)) return 'rgba(0,0,0,' + a + ')';
+      return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+
+    function cardStyleApply(cfg) {
+      cfg = cfg || {};
+      var rs = document.documentElement.style;
+      rs.setProperty('--card-radius', (parseInt(cfg['card-radius-slider']) || 10) + 'px');
+      rs.setProperty('--page-radius', (parseInt(cfg['page-radius-slider']) || 8) + 'px');
+      rs.setProperty('--card-glass-alpha', ((parseInt(cfg['card-level-opacity-slider']) || 0) / 100).toFixed(2));
+      var defShadow = 'var(--card-shadow)';
+      if (csOn(cfg, 'cs-def-shadow-en')) defShadow = csNum(cfg, 'cs-def-shadow-x') + 'px ' + csNum(cfg, 'cs-def-shadow-y') + 'px ' + csNum(cfg, 'cs-def-shadow-size') + 'px ' + csNum(cfg, 'cs-def-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'cs-def-shadow-color'), 0.12) + ', ' + defShadow;
+      if (csOn(cfg, 'cs-def-glow-en')) defShadow = '0 0 ' + (csNum(cfg, 'cs-def-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'cs-def-glow-color'), 0.45) + ', ' + defShadow;
+      rs.setProperty('--cs-card-shadow', defShadow);
+      rs.setProperty('--cs-card-bg', csColor(cfg, 'cs-def-bg') === '#ffffff' ? 'var(--card-bg, var(--bg))' : csColor(cfg, 'cs-def-bg'));
+      rs.setProperty('--cs-card-stroke', csOn(cfg, 'cs-def-stroke-en') ? (csNum(cfg, 'cs-def-stroke-width') + 'px solid ' + csColor(cfg, 'cs-def-stroke-color')) : 'var(--card-border)');
+      var hovShadow = 'var(--hover-shadow)';
+      if (csOn(cfg, 'cs-hov-shadow-en')) hovShadow = csNum(cfg, 'cs-hov-shadow-x') + 'px ' + csNum(cfg, 'cs-hov-shadow-y') + 'px ' + csNum(cfg, 'cs-hov-shadow-size') + 'px ' + csNum(cfg, 'cs-hov-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'cs-hov-shadow-color'), 0.15) + ', ' + hovShadow;
+      if (csOn(cfg, 'cs-hov-glow-en')) hovShadow = '0 0 ' + (csNum(cfg, 'cs-hov-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'cs-hov-glow-color'), 0.5) + ', ' + hovShadow;
+      rs.setProperty('--cs-hov-shadow', hovShadow);
+      rs.setProperty('--cs-hov-scale', csOn(cfg, 'cs-hov-anim-en') ? (csNum(cfg, 'cs-hov-scale') + '%') : '1');
+      rs.setProperty('--cs-hov-bg', csColor(cfg, 'cs-hov-bg') === '#ffffff' ? 'var(--cs-card-bg, var(--card-bg, var(--bg)))' : csColor(cfg, 'cs-hov-bg'));
+      rs.setProperty('--cs-hov-stroke', csOn(cfg, 'cs-hov-stroke-en') ? (csNum(cfg, 'cs-hov-stroke-width') + 'px solid ' + csColor(cfg, 'cs-hov-stroke-color')) : 'transparent');
+      var btnShadow = 'none';
+      if (csOn(cfg, 'btn-def-shadow-en')) btnShadow = csNum(cfg, 'btn-def-shadow-x') + 'px ' + csNum(cfg, 'btn-def-shadow-y') + 'px ' + csNum(cfg, 'btn-def-shadow-size') + 'px ' + csNum(cfg, 'btn-def-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'btn-def-shadow-color'), 0.2);
+      if (csOn(cfg, 'btn-def-glow-en')) btnShadow = '0 0 ' + (csNum(cfg, 'btn-def-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'btn-def-glow-color'), 0.5) + ', ' + btnShadow;
+      rs.setProperty('--cs-btn-bg', csColor(cfg, 'btn-def-bg'));
+      rs.setProperty('--cs-btn-text', csColor(cfg, 'btn-def-text'));
+      rs.setProperty('--cs-btn-radius', csNum(cfg, 'btn-def-radius') + 'px');
+      rs.setProperty('--cs-btn-shadow', btnShadow);
+      rs.setProperty('--cs-btn-stroke', csOn(cfg, 'btn-def-stroke-en') ? (csNum(cfg, 'btn-def-stroke-width') + 'px solid ' + csColor(cfg, 'btn-def-stroke-color')) : 'none');
+      var btnHov = 'none';
+      if (csOn(cfg, 'btn-hov-shadow-en')) btnHov = csNum(cfg, 'btn-hov-shadow-x') + 'px ' + csNum(cfg, 'btn-hov-shadow-y') + 'px ' + csNum(cfg, 'btn-hov-shadow-size') + 'px ' + csNum(cfg, 'btn-hov-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'btn-hov-shadow-color'), 0.2);
+      if (csOn(cfg, 'btn-hov-glow-en')) btnHov = '0 0 ' + (csNum(cfg, 'btn-hov-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'btn-hov-glow-color'), 0.5) + ', ' + btnHov;
+      rs.setProperty('--cs-btn-hov-lift', csOn(cfg, 'btn-hov-anim-en') ? (csNum(cfg, 'btn-hov-lift') + 'px') : '0px');
+      rs.setProperty('--cs-btn-hov-bg', csColor(cfg, 'btn-hov-bg') === '#2563eb' ? 'var(--cs-btn-bg, var(--theme))' : csColor(cfg, 'btn-hov-bg'));
+      rs.setProperty('--cs-btn-hov-shadow', btnHov);
+      rs.setProperty('--cs-btn-hov-stroke', csOn(cfg, 'btn-hov-stroke-en') ? (csNum(cfg, 'btn-hov-stroke-width') + 'px solid ' + csColor(cfg, 'btn-hov-stroke-color')) : 'none');
+      var dlgBg = csColor(cfg, 'dlg-bg');
+      if (dlgBg && dlgBg !== '#ffffff') rs.setProperty('--cs-dlg-bg', dlgBg); else rs.removeProperty('--cs-dlg-bg');
+      var dlgText = csColor(cfg, 'dlg-text');
+      if (dlgText && dlgText !== '#111827') rs.setProperty('--cs-dlg-text', dlgText); else rs.removeProperty('--cs-dlg-text');
+      rs.setProperty('--cs-dlg-radius', (parseInt(cfg['dlg-radius']) || 16) + 'px');
+      var dlgShadow = '0 20px 60px rgba(0,0,0,0.2)';
+      if (csOn(cfg, 'dlg-shadow-en')) dlgShadow = csNum(cfg, 'dlg-shadow-x') + 'px ' + csNum(cfg, 'dlg-shadow-y') + 'px ' + csNum(cfg, 'dlg-shadow-size') + 'px ' + csNum(cfg, 'dlg-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'dlg-shadow-color'), 0.25);
+      if (csOn(cfg, 'dlg-glow-en')) dlgShadow = '0 0 ' + (csNum(cfg, 'dlg-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'dlg-glow-color'), 0.4) + ', ' + dlgShadow;
+      if (csOn(cfg, 'dlg-shadow-en') || csOn(cfg, 'dlg-glow-en')) rs.setProperty('--cs-dlg-shadow', dlgShadow); else rs.removeProperty('--cs-dlg-shadow');
+      if (csOn(cfg, 'dlg-stroke-en')) rs.setProperty('--cs-dlg-stroke', csNum(cfg, 'dlg-stroke-width') + 'px solid ' + csColor(cfg, 'dlg-stroke-color')); else rs.removeProperty('--cs-dlg-stroke');
+      var ntBg = csColor(cfg, 'nt-bg');
+      if (ntBg && ntBg !== '#ffffff') rs.setProperty('--cs-nt-bg', ntBg); else rs.removeProperty('--cs-nt-bg');
+      var ntText = csColor(cfg, 'nt-text');
+      if (ntText && ntText !== '#111827') rs.setProperty('--cs-nt-text', ntText); else rs.removeProperty('--cs-nt-text');
+      rs.setProperty('--cs-nt-radius', (parseInt(cfg['nt-radius']) || 10) + 'px');
+      var ntShadow = '0 6px 24px rgba(0,0,0,0.12)';
+      if (csOn(cfg, 'nt-shadow-en')) ntShadow = csNum(cfg, 'nt-shadow-x') + 'px ' + csNum(cfg, 'nt-shadow-y') + 'px ' + csNum(cfg, 'nt-shadow-size') + 'px ' + csNum(cfg, 'nt-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'nt-shadow-color'), 0.12);
+      if (csOn(cfg, 'nt-glow-en')) ntShadow = '0 0 ' + (csNum(cfg, 'nt-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'nt-glow-color'), 0.4) + ', ' + ntShadow;
+      if (csOn(cfg, 'nt-shadow-en') || csOn(cfg, 'nt-glow-en')) rs.setProperty('--cs-nt-shadow', ntShadow); else rs.removeProperty('--cs-nt-shadow');
+      if (csOn(cfg, 'nt-stroke-en')) rs.setProperty('--cs-nt-stroke', csNum(cfg, 'nt-stroke-width') + 'px solid ' + csColor(cfg, 'nt-stroke-color')); else rs.removeProperty('--cs-nt-stroke');
+    }
+
+    document.querySelectorAll('#card-style-root input, #card-style-adv-view input').forEach(function(inp) {
+      inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', function() {
+        if (inp.type === 'checkbox' && /-en$/.test(inp.id)) updateCardStyleRows(inp);
+        if (inp.type !== 'checkbox') {
+          if (inp.id === 'card-radius-slider') { var rl = $('card-radius-adv-slider'); if (rl) rl.value = inp.value; }
+          else if (inp.id === 'card-radius-adv-slider') { var rm = $('card-radius-slider'); if (rm) rm.value = inp.value; }
+          else if (inp.id === 'page-radius-slider') { var rp = $('page-radius-adv-slider'); if (rp) rp.value = inp.value; }
+          else if (inp.id === 'page-radius-adv-slider') { var rpm = $('page-radius-slider'); if (rpm) rpm.value = inp.value; }
+          else if (inp.id === 'card-level-opacity-slider') {
+            var csg = $('opacity-slider');
+            if (csg) {
+              csg.value = inp.value;
+              cardOpacity = parseInt(inp.value);
+              var csgv = $('opacity-value');
+              if (csgv) csgv.textContent = cardOpacity + '%';
+              localStorage.setItem('cardOpacity', cardOpacity);
+              applyTheme();
+            }
+          }
+        }
+        cardStyleLabels();
+        cardStyleSave();
+        cardStyleApply(cardStyleLoad());
+        cardStyleDirty = true;
+      });
+    });
+    function doCardStyleReset() {
+      var cfg = {};
+      for (var k in cardStyleDefaults) cfg[k] = cardStyleDefaults[k];
+      localStorage.setItem('cardStyleCfg', JSON.stringify(cfg));
+      for (var k2 in cardStyleDefaults) cardStyleSetVal(k2, cfg[k2]);
+      cardStyleLabels();
+      cardStyleApply(cardStyleLoad());
+      document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t2) { updateCardStyleRows(t2); });
+      cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(cardStyleLoad()) !== JSON.stringify(cardStyleCfgAtOpen) : false;
+      showToast('自定义卡片样式', '已恢复默认设置', 'info', 2000);
+    }
+    function confirmCardStyleReset() {
+      showConfirm('还原默认样式', '确定要还原默认样式吗？').then(function(ok) { if (ok) doCardStyleReset(); });
+    }
+    var cardStyleResetBtn = $('card-style-reset-btn');
+    if (cardStyleResetBtn) cardStyleResetBtn.addEventListener('click', confirmCardStyleReset);
+    var cardStyleResetConfirmBtn = $('card-style-reset-confirm-btn');
+    if (cardStyleResetConfirmBtn) cardStyleResetConfirmBtn.addEventListener('click', confirmCardStyleReset);
+    var cardStylePreviewDlgBtn = $('card-style-preview-dlg-btn');
+    var cardStylePreviewDialog = $('card-style-preview-dialog');
+    if (cardStylePreviewDlgBtn && cardStylePreviewDialog) {
+      var closePreviewDlg = function() { cardStylePreviewDialog.classList.remove('show'); };
+      cardStylePreviewDlgBtn.addEventListener('click', function() { cardStylePreviewDialog.classList.add('show'); });
+      var pdc = $('card-style-preview-dialog-close');
+      var pdo = $('card-style-preview-dialog-ok');
+      if (pdc) pdc.addEventListener('click', closePreviewDlg);
+      if (pdo) pdo.addEventListener('click', closePreviewDlg);
+      cardStylePreviewDialog.addEventListener('click', function(e) { if (e.target === cardStylePreviewDialog) closePreviewDlg(); });
+    }
+    cardStyleLabels();
+      cardStyleApply(cardStyleLoad());
+      var cardStyleRadiusAdv = $('card-radius-adv-slider');
+      var cardStyleRadiusMain = $('card-radius-slider');
+      if (cardStyleRadiusAdv && cardStyleRadiusMain) cardStyleRadiusAdv.value = cardStyleRadiusMain.value;
+      var cardStylePageAdv = $('page-radius-adv-slider');
+      var cardStylePageMain = $('page-radius-slider');
+      if (cardStylePageAdv && cardStylePageMain) cardStylePageAdv.value = cardStylePageMain.value;
+      var cardLevelGlass = $('card-level-opacity-slider');
+      var persOpMain = $('opacity-slider');
+      if (cardLevelGlass && persOpMain) {
+        cardLevelGlass.value = persOpMain.value;
+        var cardLevelGlassVal = $('card-level-opacity-value');
+        if (cardLevelGlassVal) cardLevelGlassVal.textContent = persOpMain.value + '%';
+        cardStyleSave();
+        cardStyleApply(cardStyleLoad());
+      }
+    document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t3) { updateCardStyleRows(t3); });
+
     $('auto-start-toggle').addEventListener('change', toggleAutoStart);
 
     initLocalXxtCredsEditor();
@@ -5813,6 +6194,7 @@
       demoToggle.addEventListener('change', function() {
         localStorage.setItem('demoMode', demoToggle.checked ? 'true' : 'false');
         document.body.classList.toggle('demo-mode', demoToggle.checked);
+        if (demoToggle.checked && typeof bindDemoPointerEvents === 'function') bindDemoPointerEvents();
         if (!demoToggle.checked) demoCursor.style.display = 'none';
         if (demoCursorSizeItem) demoCursorSizeItem.style.display = demoToggle.checked ? 'flex' : 'none';
         if (demoCursorDisableItem) demoCursorDisableItem.style.display = demoToggle.checked ? 'flex' : 'none';
@@ -5898,6 +6280,10 @@
       document.body.dataset.demoJs || (document.body.dataset.demoJs = 'v-delegation');
       document.body.dataset.demoSmooth = document.body.dataset.demoSmooth || demoCursorSmooth;
       if (demoCursorSmoothItem && demoToggle.checked && demoCursorJumpEnabled) demoCursorSmoothItem.style.display = 'flex';
+      var demoPointerBound = false;
+      var bindDemoPointerEvents = function() {
+        if (demoPointerBound) return;
+        demoPointerBound = true;
       var lastMouseX = 0, lastMouseY = 0;
       document.addEventListener('pointermove', function(e) {
         lastMouseX = e.clientX;
@@ -6127,6 +6513,13 @@
         demoCursorDragging = false;
         if (!demoCursorJumpEnabled) demoCursor.style.display = 'none';
       });
+      };
+      if (demoToggle.checked) {
+        bindDemoPointerEvents();
+        console.log('[demo-init] 演示模式开启，虚拟鼠标指针逻辑已绑定');
+      } else {
+        console.log('[demo-init] 演示模式关闭，虚拟鼠标指针逻辑直接退出');
+      }
     }
 
     var openDevPanelBtn = $('open-dev-panel-btn');
