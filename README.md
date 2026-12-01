@@ -79,8 +79,8 @@
     <tr><td><kbd>Ctrl+Shift+Alt+X</kbd></td><td>启用/禁用窗口穿透点击</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+T</kbd></td><td>启用/禁用窗口置顶</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+M</kbd></td><td>切换深色/浅色主题</td><td>全局快捷键</td><td>是</td></tr>
-    <tr><td><kbd>Ctrl+Shift+Alt+</kbd>+<kbd></kbd></td><td>增大窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
-    <tr><td><kbd>Ctrl+Shift+Alt+</kbd>-<kbd></kbd></td><td>减小窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>=</kbd></td><td>增大窗口透明度（绝对值，非“+号键”）</td><td>全局快捷键</td><td>是</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>-</kbd></td><td>减小窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
   </tbody>
 </table>
 <p><em>快捷键范围说明：<b>窗口级</b>表示仅在 APP 窗口聚焦时生效；<b>全局快捷键</b>表示在任何窗口下均生效</em></p>
@@ -89,13 +89,15 @@
 
 ## 前置要求
 
-| 环境 | 版本要求 |
-|------|----------|
-| Node.js | ≥ 18 |
-| Python | ≥ 3.9 |
-| pip | 最新即可 |
+| 环境 | 版本要求 | 平台 |
+|------|----------|------|
+| Node.js | ≥ 18 | — |
+| Python | ≥ 3.9 | — |
+| pip | 最新即可 | — |
 
-> 主服务默认监听 **80** 端口，Linux 下可能需要以root身份运行，或先释放 80 端口占用。
+> **客户端与桌面分身功能仅支持 Windows 10 / 11**(依赖系统 RDP、窗口挂钩等 Windows 特性)；**服务端可运行于任意系统**（Linux 下 80 端口需 root 或先用 `sudo lsof -i:80` 确认无占用）。
+>
+> 主服务默认监听 **80** 端口，管理后台监听 **50** 端口。
 
 ---
 
@@ -118,11 +120,19 @@
 ### 第一步：克隆并安装依赖
 
 ```bash
-git clone https://github.com/wanghaoyu16/upload_system_client.git
+git clone https://github.com/anghaoyu16/upload_system_client.git
 cd upload_system_client
 
 npm install      # 安装 Electron 及前端依赖（easemob-websdk、agora-rtc-sdk-ng、three 等）
 ```
+
+> **国内网络加速**：`npm install` 卡在 Electron 二进制下载时，先设置镜像再重装：
+>
+> ```bash
+> # Windows PowerShell
+> $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
+> npm install
+> ```
 
 ### 第二步：配置服务器
 
@@ -142,12 +152,17 @@ copy config.example.json config.json   # Windows
     "http://你的公网IP:端口",
     "http://127.0.0.1"
   ],
-  "xxt_excel_filename": "班级名单.xlsx",
+  "xxt_excel_filename": "学习通名单.xlsx",
   "xxt_default_password": "你的默认密码",
+  "classuser_excel_filename": "班级名单.xlsx",
   "update_version_url": "http://你的服务器/version.json",
-  "data_dir": "./data"
+  "data_dir": "D:\\server_data"
 }
 ```
+
+> **data_dir 是全部运行数据的根目录**（作业、素材、名单、更新包、用户数据都在它下面）。建议**直接填绝对路径**（如 `D:\server_data`）；若填 `./data` 等相对路径，实际位置取决于你在哪个目录执行 `python app.py`，容易踩坑。
+
+学习通 Excel、班级名单两个文件名务必与上面两项**完全一致**（含扩展名 `.xlsx`），放置位置见 [第三步](#第三步放入学习通数据与班级名单可选)。
 
 > 字段含义见下方 [配置说明](#配置说明)。
 
@@ -170,20 +185,26 @@ copy config.example.json config.json   # Windows
     "http://你的公网IP:80",
     "http://127.0.0.1"
   ],
-  "updateHost": "192.168.1.100"
+  "updateHost": "192.168.1.100",
+  "defaultUnit": "你的单位名称",
+  "forceDeveloper": false
 }
 ```
 
 | 字段 | 说明 |
 |------|------|
-| `backends` | 客户端探测地址列表，按顺序尝试连接 |
-| `updateHost` | 版本更新服务器 IP（不带协议和路径） |
+| `backends` | 客户端探测地址列表，按顺序尝试连接。**第一项要填 127.0.0.1 以外最常用的地址**，客户端会逐个尝试直到连上 |
+| `updateHost` | 版本更新服务器 IP（不带协议和路径）。留空 `""` 则完全禁用自动更新（离线版默认） |
+| `defaultUnit` | 单位名称，显示在客户端界面（可留空） |
+| `forceDeveloper` |  **安全相关**。设为 `true` 会强制所有登录用户获得开发者（管理员）权限，**仅限单机/内网调试时开启**，部署时务必保持 `false` |
 
 ### 第三步：放入学习通数据与班级名单（可选）
 
 #### 1. 班级名单（作业统计用）
 
-“统计提交情况”功能会读取班级名单，用于按真实姓名匹配作业文件并生成统计 Excel。将班级名单放到 `server_python/file/classuser/`，文件名在 `server_python/config.json` 的 `classuser_excel_filename` 中设置。
+“统计提交情况”功能会读取班级名单，用于按真实姓名匹配作业文件并生成统计 Excel。将名单放到 **`{data_dir}/file/classuser/`**（默认即 `server_python/data/file/classuser/`，前提是 `data_dir` 填了 `D:\server_data` 之类的绝对路径则在对应位置），文件名在 `server_python/config.json` 的 `classuser_excel_filename` 中设置。
+
+> 表中所有 `data_dir` 的路径都以上一章 [第二步](#第二步配置服务器) 设置的 `data_dir` 为根，下文不再重复。
 
 | 位置 | 内容 |
 |------|------|
@@ -200,13 +221,13 @@ copy config.example.json config.json   # Windows
 | 第 3 列 | 1 | xxx | 16161600 |
 | 第 4 列 | 2 | xxx | 16161601 |
 
-> 统计按“文件名包含真实姓名”匹配，无法匹配的文件会在前端弹窗提示并跳过不计入统计。
+> **注意**：统计按“文件名包含真实姓名”进行**纯子串匹配**，“张三”会命中“张三丰”。同名/近名会产生误判，建议名单内姓名唯一。无法匹配的文件会在前端弹窗提示并跳过不计入统计。
 
 #### 2. 学习通数据（可选）
 
 如果你的场景不需要学习通，跳过此步。
 
-将班级 Excel 放到 `server_python/file/xxt/`，文件名与 `config.json` 中的 `xxt_excel_filename` 保持一致。
+将班级 Excel 放到 **`server_python/file/xxt/`**（注意：这是**唯一**不受 `data_dir` 控制的目录，固定在 `app.py` 同级目录下，与 `data_dir` 无关），文件名与 `config.json` 中的 `xxt_excel_filename` 保持一致。
 
 > **注意**：`app.py` 读取 Excel 的列位置是**硬编码**的，从第 2 行开始，最多读到第 44 行：
 
@@ -221,6 +242,12 @@ copy config.example.json config.json   # Windows
 | 学号 | 班级 | 备注 | 序号 | 学习通账号 | 姓名 | 密码 |
 |------|------|------|------|-----------|------|------|
 | 161616 | xxx班 | - | 1 | xxxxxxx | xxx | abc123 |
+
+> **Excel 限制（必读）**：
+> - 仅支持 `.xlsx`，`.xls` 无法读取
+> - 只读取**第一个工作表**
+> - 学习通 Excel 至少要到 **G 列**（第7列），否则整表加载失败
+> - 学习通数据最多读取 **第2行 ~ 第44行**
 
 ### 第四步：启动
 
@@ -237,6 +264,17 @@ npm start                          # 启动 Electron 窗口
 ```
 
 客户端启动后会自动探测 `backends` 列表中第一个可用的服务器并连接。
+
+### 局域网连接与防火墙放行
+
+服务端已监听 `0.0.0.0`，默认允许任意来源连接。通过 `http://<服务器IP>:80` 连接。若其他电脑连不上，可能是因为防火墙或路由问题。请检查以下步骤：
+
+1. 在“运行”输入 `firewall.cpl` 打开 Windows 防火墙
+2. 依次点击「高级设置 → 入站规则 → 新建规则」
+3. 规则类型：**端口** → TCP → 特定本地端口 `80,50` → 允许连接
+4. 用另一台电脑浏览器访问 `http://<服务器IP>:80` 验证；连不上先 `ipconfig` 确认 IP，再 `ping` 测网络
+
+> 每天首次使用后，可再确认一下 `netstat -ano | findstr :80` 能看到监听。
 
 ---
 
@@ -268,6 +306,14 @@ npm start                          # 启动 Electron 窗口
 
 ---
 
+## 管理后台
+
+在浏览器打开 `http://127.0.0.1:50`（本机）或 `http://<服务器IP>:50`（局域网其他电脑）。
+
+- **无登录鉴权**：直接打开即进入，默认**没有任何账号密码**。管理后台可重置用户密码、设置开发者权限，请勿将其暴露到公网
+- 开发者用户：在“用户列表”中把某个用户勾选为“开发者”，该用户在 APP 内即可获得管理作业（上交、上传、重命名、更改作业）等额外权限
+- 此 50 端口管理后台未来可能合并进 APP 的开发者面板
+
 ## 目录说明
 
 ```
@@ -280,8 +326,10 @@ npm start                          # 启动 Electron 窗口
 ├── webview-preload.js       # webview 预加载（拦截 window.open / 下载 / 考试链接）
 ├── xxt-preload.js           # 学习通登录窗口预加载（截获环信凭据）
 ├── index.html               # 主界面
+├── chaoxing.html            # 学习通集成界面
 ├── call-window.html         # 来电窗口
 ├── dev-panel.html           # 开发者控制面板
+├── rdp.html / rdp.js        # 桌面分身客户端页面与逻辑
 ├── rdp-child.ps1            # 桌面分身窗口（WinForms + MsRdpClient10）
 ├── rdp-child.cmd            # 桌面分身指令通道（主进程 ↔ PowerShell 通信）
 ├── icon_rdp.ico             # 桌面分身窗口图标
@@ -297,14 +345,14 @@ npm start                          # 启动 Electron 窗口
 │   ├── admin_app.py         # Flask 管理后台（端口 50）
 │   ├── config.example.json  # 配置模板（可提交）
 │   ├── config.json          # 你的配置（不提交）
-│   ├── data/                # 运行时数据（不提交）
-│   │   ├── file/classuser/  # 班级用户数据
+│   ├── data/                # 运行时数据根目录（由 data_dir 决定，不提交）
+│   │   ├── file/classuser/  # 班级名单（作业统计用）
 │   │   ├── file/work/       # 作业目录
 │   │   ├── file/resource/   # 素材目录
-│   │   ├── file/xxt/        # 学习通 Excel
 │   │   ├── file/app/        # 正式版更新包
 │   │   ├── file/app_beta/   # 测试版更新包
 │   │   └── userdata/        # 用户 / token / 头像 / 通知
+│   ├── file/xxt/            # 学习通 Excel（固定位置，不受 data_dir 控制）
 │   └── templates/           # 管理后台页面
 └── package.json
 ```
@@ -370,7 +418,11 @@ pip install flask openpyxl werkzeug
 | 后端 | Python Flask + openpyxl |
 | 3D 渲染 | three.js（MMD / GLTF / OBJ / VRM Loader、EffectComposer） |
 | AI 对话 | OpenAI 兼容接口（可配置 Base URL） |
-| 第三方集成 | 超星学习通（皮肤模拟 / 模拟超星学习通客户端UA） |
+| 第三方集成 | 超星学习通（皮肤模拟 / 模拟超星学习通客户端UA）、环信 IM、Agora RTC |
+
+## 需要知道的位置
+
+- **AI 接入**：OpenAI 兼容接口的 **Base URL / API Key 在客户端的「设置」界面中配置**（不是改配置文件），供“AI 辅助答题”与 MMD 对话使用
 
 > 声明：项目内置的学习通界面为高仿模拟实现，**非直接复制官方 APP**，与学习通官方无任何关联，仅供学习与研究使用。
 
@@ -385,6 +437,7 @@ pip install flask openpyxl werkzeug
 - 新增配置项请同步更新两个 `config.example.json`（根目录和 server_python/）
 - Python 服务端用 `app.py` 中的 `_server_cfg.get('key', default)` 读取配置
 - Electron 客户端通过 `preload.js` 的 `getClientConfig()` 读取根目录 `config.json`
+- 修改后端端口：改 `app.py` / `admin_app.py` 末尾的 `port=`，再同步修改两个 `config.json` 中的地址
 
 ---
 
