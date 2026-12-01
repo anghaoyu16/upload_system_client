@@ -61,6 +61,26 @@ function saveAcrylicConfig(enabled) {
 }
 let acrylicEnabled = loadAcrylicConfig();
 
+// 高性能模式配置
+const highPerfConfigPath = path.join(app.getPath('userData'), 'high-perf-config.json');
+function loadHighPerfConfig() {
+    try {
+        if (fs.existsSync(highPerfConfigPath)) {
+            return JSON.parse(fs.readFileSync(highPerfConfigPath, 'utf-8')).enabled === true;
+        }
+    } catch (e) {}
+    return false;
+}
+function saveHighPerfConfig(enabled) {
+    fs.writeFileSync(highPerfConfigPath, JSON.stringify({ enabled: !!enabled }));
+}
+let highPerformanceEnabled = loadHighPerfConfig();
+if (highPerformanceEnabled) {
+    app.commandLine.appendSwitch('enable-gpu-rasterization');
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+    app.commandLine.appendSwitch('enable-zero-copy');
+}
+
 // 窗口全透明配置
 const transparentConfigPath = path.join(app.getPath('userData'), 'transparent-config.json');
 function loadTransparentConfig() {
@@ -1332,6 +1352,16 @@ ipcMain.handle('set-window-transparent', async (event, enabled) => {
 
 ipcMain.handle('get-window-opacity', () => {
     return windowOpacity;
+});
+
+ipcMain.handle('get-high-performance', () => {
+    return highPerformanceEnabled;
+});
+
+ipcMain.handle('set-high-performance', (event, enabled) => {
+    highPerformanceEnabled = !!enabled;
+    saveHighPerfConfig(highPerformanceEnabled);
+    return highPerformanceEnabled;
 });
 
 ipcMain.handle('set-window-opacity', async (event, value) => {

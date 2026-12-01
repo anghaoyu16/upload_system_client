@@ -154,6 +154,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getWindowTransparent: () => ipcRenderer.invoke('get-window-transparent'),
     setWindowOpacity: (value) => ipcRenderer.invoke('set-window-opacity', value),
     getWindowOpacity: () => ipcRenderer.invoke('get-window-opacity'),
+    getHighPerformance: () => ipcRenderer.invoke('get-high-performance'),
+    setHighPerformance: (enabled) => ipcRenderer.invoke('set-high-performance', enabled),
     setWindowClickThrough: (enabled) => ipcRenderer.invoke('set-window-clickthrough', enabled),
     setMinSize: (minW, minH) => ipcRenderer.invoke('set-min-size', minW, minH),
     getWindowClickThrough: () => ipcRenderer.invoke('get-window-clickthrough'),

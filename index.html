@@ -57,6 +57,7 @@
     <div class="titlebar-left">
       <button class="titlebar-btn" id="btn-back" title="后退" disabled><i class="fa-solid fa-arrow-left"></i></button>
       <button class="titlebar-btn" id="btn-forward" title="前进" disabled><i class="fa-solid fa-arrow-right"></i></button>
+      <span id="fps-indicator" style="display:none;font-size:12px;color:var(--text-secondary);margin-left:10px;padding:4px 6px;white-space:nowrap;">FPS:--</span>
     </div>
     <div class="titlebar-center" id="titlebar-title"><span id="titlebar-text">作业上传系统</span> <button class="titlebar-btn" id="btn-edit-title" title="修改标题" style="width:22px;height:22px;font-size:10px;"><i class="fa-solid fa-pen"></i></button></div>
     <div class="titlebar-right">
@@ -542,8 +543,8 @@
                   </div>
                   <div class="opacity-row">
                     <span>按钮圆角大小</span>
-                    <input type="range" id="btn-def-radius" min="0" max="32" value="12">
-                    <span class="opacity-value" id="btn-def-radius-value">12px</span>
+                    <input type="range" id="btn-def-radius" min="0" max="32" value="16">
+                    <span class="opacity-value" id="btn-def-radius-value">16px</span>
                   </div>
                   <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
                     <span style="font-size:13px;">发光效果</span>
@@ -714,6 +715,11 @@
                     <span>对话框圆角</span>
                     <input type="range" id="dlg-radius" min="0" max="32" value="16">
                     <span class="opacity-value" id="dlg-radius-value">16px</span>
+                  </div>
+                  <div class="opacity-row">
+                    <span>交互按钮圆角</span>
+                    <input type="range" id="dlg-btn-radius" min="0" max="32" value="16">
+                    <span class="opacity-value" id="dlg-btn-radius-value">16px</span>
                   </div>
                   <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;">
                     <span style="font-size:13px;">发光效果</span>
@@ -1162,6 +1168,16 @@
             <div class="settings-panel" id="panel-window">
             <div class="settings-item">
               <div>
+                <div class="settings-label">使用高性能模式</div>
+                <div class="settings-desc">关闭 GPU 垂直同步与帧率限制，提升性能。修改后需要重启应用生效</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="high-performance-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
                 <div class="settings-label">全局快捷键 <input type="text" id="shortcut-input" class="shortcut-input" readonly placeholder="Ctrl+Alt+Shift+Z" style="width:160px;text-align:center;font-size:12px;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);cursor:pointer;vertical-align:middle;"></div>
                 <div class="settings-desc">显示或隐藏窗口，点击输入框并按下键盘按键开始设置快捷键</div>
               </div>
@@ -1448,6 +1464,16 @@
             </div>
             </div>
             <div class="settings-panel" id="panel-developer">
+            <div class="settings-item">
+              <div>
+                <div class="settings-label">显示帧率</div>
+                <div class="settings-desc">在标题栏前进按钮右侧实时显示当前帧率(FPS)</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-fps-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
             <div class="settings-item">
               <div>
                 <div class="settings-label">背景全透明</div>

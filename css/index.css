@@ -566,7 +566,7 @@ body.dark .avatar-popup {
   contain: paint;
   z-index: 3;
   background: var(--card-bg-secondary, var(--bg-secondary));
-  border-radius: var(--radius) 0 0 0;
+  border-radius: var(--page-radius, var(--radius)) 0 0 0;
   border-top: 2px solid var(--border);
   border-left: 2px solid var(--border);
   transition: background 0.3s, border-color 0.3s;
@@ -1482,6 +1482,7 @@ body.dark .modal-input {
   margin-top: 18px;
   justify-content: flex-end;
 }
+.modal-content .btn { border-radius: var(--cs-dlg-btn-radius, 16px); }
 
 .login-register-link {
   display: block;
