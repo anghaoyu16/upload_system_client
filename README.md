@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 支持生成Excel统计作业情况名单 | 自动选择后端IP 优先局域网 | 超多个性化配置 | 内置浏览器 | 自定义浏览器UA | 内置可模仿超星学习通皮肤 | 适配超星学习通 | Windows桌面分身 | 学习通AI 辅助答题 | MMD 模型预览 | 命令行 与大量基于electron集成的功能
+    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 支持生成Excel统计作业情况名单 | 自动选择后端IP 优先局域网 | 小游戏 | 超多个性化配置 | 内置浏览器 | 自定义浏览器UA | 内置可模仿超星学习通皮肤 | 适配超星学习通 | Windows桌面分身 | 学习通AI 辅助答题 | MMD 模型预览 | 命令行 与大量基于electron集成的功能
   </p>
 
 </div>
@@ -28,13 +28,14 @@
 
 ### 个性化
 <img src="markdown_img/a1.png" alt="个性化配置页面" width="600">
+<img src="markdown_img/a9.png" alt="个性化配置页面" width="600">
 
 ### MMD/图片 与 AI配置项
 <img src="markdown_img/a2.png" alt="MMD/图片与AI配置菜单" width="600">
 
 ### 设置
 <img src="markdown_img/a3.png" alt="设置页面" width="600">
-<img src="markdown_img/a4.png" alt="浏览器UA配置" width="600">
+<img src="markdown_img/a4.png" alt="配置" width="600">
 
 ### 模仿学习通APP主题与AI功能
 <img src="markdown_img/a5.png" alt="仿学习通APP主题" width="600">
