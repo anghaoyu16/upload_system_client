@@ -97,6 +97,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cancelDownload: () => ipcRenderer.send('cancel-download'),
     selectFile: () => ipcRenderer.invoke('select-file'),
     openFile: (filePath) => ipcRenderer.invoke('open-file', filePath),
+    gamesPickExe: () => ipcRenderer.invoke('games-pick-exe'),
+    gamesPickUrl: () => ipcRenderer.invoke('games-pick-url'),
+    gamesPickScript: () => ipcRenderer.invoke('games-pick-script'),
+    gamesLaunch: (cfg) => ipcRenderer.invoke('games-launch', cfg),
+    gamesGetIcon: (filePath) => ipcRenderer.invoke('games-get-icon', filePath),
+    gamesGetIcons: (filePath) => ipcRenderer.invoke('games-get-icons', filePath),
+    gamesPickIcon: () => ipcRenderer.invoke('games-pick-icon'),
+    gamesResolveLnk: (filePath) => ipcRenderer.invoke('games-resolve-lnk', filePath),
+    gamesLaunchExternal: (payload) => ipcRenderer.invoke('games-launch-external', payload),
 
     saveBackgroundFile: (filePath, filename) => {
         return ipcRenderer.invoke('save-background-file', filePath, filename);

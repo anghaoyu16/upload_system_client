@@ -35,6 +35,8 @@
   let chaoxingSkinEnabled = localStorage.getItem('chaoxingSkin') === '1';
   let browserGlassEnabled = localStorage.getItem('browserGlassEnabled') === 'true';
   let acrylicEnabled = localStorage.getItem('acrylicEnabled') === 'true';
+  let soundFxEnabled = localStorage.getItem('soundFxEnabled') === 'true';
+  let soundFxCtx = null;
   var justLoggedIn = false;
   var xxtLoggedIn = false;
   var pendingEasemobCreds = null;
@@ -505,6 +507,7 @@
   }
 
   function showToast(title, message, type = 'info', duration = 5000, copyable = false, action = null) {
+    playSoundFx(type === 'error' || type === 'warning' ? 'toastError' : 'toast');
     const container = $('toast-container');
     const existing = container.querySelector('.toast');
     if (existing) {
@@ -592,7 +595,100 @@
     return toast;
   }
   window.showToast = showToast;
+  window.playSoundFx = playSoundFx;
   window.switchPage = switchPage;
+
+  var soundFxMaster = null;
+  function getCtx() {
+    if (!soundFxCtx) {
+      soundFxCtx = new (window.AudioContext || window.webkitAudioContext)();
+      soundFxMaster = soundFxCtx.createGain();
+      soundFxMaster.gain.value = 1;
+      soundFxMaster.connect(soundFxCtx.destination);
+    }
+    if (soundFxCtx.state === 'suspended') soundFxCtx.resume();
+    return soundFxCtx;
+  }
+  function tone(t, opt) {
+    var c = getCtx();
+    var dur = opt.dur;
+    var osc = c.createOscillator();
+    var g = c.createGain();
+    osc.type = opt.type || 'sine';
+    osc.frequency.setValueAtTime(opt.freq, t);
+    if (opt.endFreq) osc.frequency.exponentialRampToValueAtTime(opt.endFreq, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(opt.vol, t + (opt.attack || 0.005));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(soundFxMaster);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  }
+  function noise(t, opt) {
+    var c = getCtx();
+    var dur = opt.dur;
+    var bufSize = Math.ceil(c.sampleRate * dur);
+    var buffer = c.createBuffer(1, bufSize, c.sampleRate);
+    var data = buffer.getChannelData(0);
+    for (var i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    var src = c.createBufferSource();
+    src.buffer = buffer;
+    var filter = c.createBiquadFilter();
+    filter.type = opt.type || 'bandpass';
+    filter.frequency.setValueAtTime(opt.freq, t);
+    if (opt.endFreq) filter.frequency.exponentialRampToValueAtTime(opt.endFreq, t + dur);
+    if (opt.q) filter.Q.value = opt.q;
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(opt.vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(soundFxMaster);
+    src.start(t);
+    src.stop(t + dur + 0.05);
+  }
+  function playSoundFx(type) {
+    if (!soundFxEnabled) return;
+    try {
+      var c = getCtx();
+      var t0 = c.currentTime;
+      var fns = {
+        toast: function(t) {
+          tone(t, { freq: 880,  type: 'sine', dur: 0.50, vol: 0.75, attack: 0.002 });
+          tone(t, { freq: 1320, type: 'sine', dur: 0.40, vol: 0.75, attack: 0.002 });
+        },
+        toastError: function(t) {
+          tone(t,       { freq: 196, type: 'sawtooth', dur: 0.16, vol: 1.0, attack: 0.005 });
+          tone(t + 0.18,{ freq: 147, type: 'sawtooth', dur: 0.28, vol: 1.0, attack: 0.005 });
+        },
+        dialogIn: function(t) {
+          var dur = 0.45;
+          var osc = c.createOscillator();
+          var g = c.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(120, t);
+          osc.frequency.exponentialRampToValueAtTime(900, t + dur);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(1.0, t + 0.05);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          osc.connect(g).connect(soundFxMaster);
+          osc.start(t);
+          osc.stop(t + dur + 0.05);
+          noise(t, { dur: dur, vol: 1.0, freq: 400, endFreq: 4000, type: 'bandpass', q: 1.2 });
+        },
+        dialogOut: function(t) {
+          noise(t, { dur: 0.18, vol: 0.5, freq: 2400, endFreq: 800, type: 'bandpass', q: 1.4 });
+          tone(t + 0.02, { freq: 800, endFreq: 400, type: 'sine', dur: 0.10, vol: 1.0, attack: 0.005 });
+        },
+        tttMove: function(t) {
+          tone(t, { freq: 600, endFreq: 1400, type: 'sine', dur: 0.13, vol: 0.5, attack: 0.002 });
+        }
+      };
+      var fn = fns[type];
+      if (fn) fn(t0);
+    } catch (e) {}
+  }
 
   function removeToast(toast) {
     if (toast._countdown) clearInterval(toast._countdown);
@@ -2351,6 +2447,7 @@
       function cleanup(ok) {
         document.removeEventListener('keydown', keyHandler);
         $('generic-dialog').classList.remove('show');
+        playSoundFx('dialogOut');
         resolve(ok);
       }
       $('generic-dialog-confirm').onclick = function() { cleanup(true); };
@@ -5309,6 +5406,14 @@
         else document.body.classList.remove('no-anim');
       });
     }
+    var soundFxToggle = $('sound-fx-toggle');
+    if (soundFxToggle) {
+      soundFxToggle.checked = soundFxEnabled;
+      soundFxToggle.addEventListener('change', function() {
+        soundFxEnabled = this.checked;
+        localStorage.setItem('soundFxEnabled', soundFxEnabled);
+      });
+    }
     var _tapRipple = null, _tapDown = false;
     function _ensureRipple(x, y) {
       if (!_tapRipple) {
@@ -6855,6 +6960,7 @@
 
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
+        var g2048AppV = $('games-app-view'); if (g2048AppV) g2048AppV.style.display = 'none';
         gameView.style.display = 'flex';
         gameView.classList.add('game-2048-open');
         g2048Start();
@@ -6867,6 +6973,7 @@
         gameView.style.display = 'none';
         gameView.classList.remove('game-2048-open');
         homeView.style.display = '';
+        var g2048AppB = $('games-app-view'); if (g2048AppB) g2048AppB.style.display = '';
       });
 
       var restartBtn = $('game-2048-restart');
@@ -7247,21 +7354,66 @@
       g2048RefreshSelUI();
     }
 
+    function g2048FxDel() {
+      try {
+        var c = getCtx();
+        noise(c.currentTime, { dur: 0.40, vol: 1.0, freq: 3200, endFreq: 350, q: 1.5 });
+      } catch (e) {}
+    }
+    function g2048FxAdd() {
+      try {
+        var c = getCtx();
+        var t = c.currentTime;
+        var dur = 0.45;
+        var osc = c.createOscillator();
+        var g = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(120, t);
+        osc.frequency.exponentialRampToValueAtTime(900, t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(1.0, t + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(g).connect(soundFxMaster);
+        osc.start(t);
+        osc.stop(t + dur + 0.05);
+        noise(t, { dur: dur, vol: 1.0, freq: 400, endFreq: 4000, type: 'bandpass', q: 1.2 });
+      } catch (e) {}
+    }
     function g2048DeleteTile() {
       if (!g2048Sel) return;
-      g2048Grid[g2048Sel[0]][g2048Sel[1]] = 0;
-      g2048Sel = null;
-      if (g2048CanMove()) g2048Over = false;
-      g2048SyncGodUI();
-      g2048Render();
+      var r = g2048Sel[0], c = g2048Sel[1];
+      g2048FxDel();
+      var board = $('game-2048-board');
+      var cellEl = board ? board.querySelector('.g2048-cell[data-r="' + r + '"][data-c="' + c + '"]') : null;
+      if (cellEl) {
+        cellEl.classList.add('g2048-del-anim');
+        setTimeout(function() {
+          g2048Grid[r][c] = 0;
+          g2048Sel = null;
+          if (g2048CanMove()) g2048Over = false;
+          g2048SyncGodUI();
+          g2048Render();
+        }, 220);
+      } else {
+        g2048Grid[r][c] = 0;
+        g2048Sel = null;
+        if (g2048CanMove()) g2048Over = false;
+        g2048SyncGodUI();
+        g2048Render();
+      }
     }
 
     function g2048PlaceTile() {
       if (!g2048Sel) return;
-      g2048Grid[g2048Sel[0]][g2048Sel[1]] = g2048AddVal;
+      var r = g2048Sel[0], c = g2048Sel[1];
+      g2048FxAdd();
+      g2048Grid[r][c] = g2048AddVal;
       g2048Sel = null;
       g2048SyncGodUI();
       g2048Render();
+      var board = $('game-2048-board');
+      var cellEl = board ? board.querySelector('.g2048-cell[data-r="' + r + '"][data-c="' + c + '"]') : null;
+      if (cellEl) cellEl.classList.add('g2048-add-anim');
     }
 
     function g2048SyncGodUI() {
@@ -7328,6 +7480,698 @@
     gtttInit();
     gltttInit();
     gmrgInit();
+    var appsIconCache = {};
+    var gamesConfigIdx = -1;
+
+    function gamesLibSetIcon(item, dataUrl) {
+      var iconEl = item.querySelector('.games-library-item-icon');
+      if (iconEl) iconEl.innerHTML = '<img src="' + dataUrl + '" alt="" />';
+    }
+    function gamesLibLoad() {
+      try {
+        var arr = JSON.parse(localStorage.getItem('gamesLibrary') || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    }
+    function gamesLibSave(arr) {
+      try { localStorage.setItem('gamesLibrary', JSON.stringify(arr)); } catch (e) {}
+    }
+    function gamesLibRender() {
+      var libEl = $('games-library');
+      console.log('[gamesLib] gamesLibRender 执行, libEl=', !!libEl);
+      if (!libEl) return;
+      var arr = gamesLibLoad();
+      if (!arr.length) {
+        libEl.innerHTML = '<div class="games-library-empty" id="games-library-empty" data-act="add" title="添加应用"><i class="fa-solid fa-plus"></i><span>点击添加或拖拽 .exe / .url / 脚本文件到此处</span><button type="button" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> 添加应用</button></div>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i];
+        var itType = it.type || 'exe';
+        var name = String(it.name || it.path || '未命名');
+        var nCls = name.length > 10 ? ' sm' : (name.length > 6 ? ' md' : '');
+        html += '<div class="games-library-item" data-i="' + i + '" draggable="true">';
+        html += '<div class="games-library-item-hover" data-act="launch" title="启动"><span class="gl-launch-btn"><i class="fa-solid fa-play"></i>启动</span></div>';
+        html += '<div class="games-library-item-actions">';
+        if (itType === 'exe') {
+          html += '<button type="button" class="games-library-item-btn ic-term" data-act="launch-term" title="命令行启动"><i class="fa-solid fa-terminal"></i></button>';
+          html += '<button type="button" class="games-library-item-btn ic-admin" data-act="launch-admin" title="管理员权限启动"><i class="fa-solid fa-user-shield"></i></button>';
+        }
+        html += '<button type="button" class="games-library-item-btn ic-del" data-act="del" title="删除"><i class="fa-solid fa-trash-can"></i></button>';
+        html += '<button type="button" class="games-library-item-btn ic-cfg" data-act="config" title="配置"><i class="fa-solid fa-gear"></i></button>';
+        html += '</div>';
+        var cfgIcon = (it.config && it.config.icon) || '';
+        var cachedIcon = cfgIcon || appsIconCache[it.path];
+        var fallbackIcon = itType === 'url' ? 'fa-globe' : (itType === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
+        html += '<div class="games-library-item-icon" data-act="launch">';
+        if (cachedIcon) html += '<img src="' + cachedIcon + '" alt="">';
+        else html += '<i class="fa-solid ' + fallbackIcon + '"></i>';
+        html += '</div>';
+        html += '<div class="games-library-item-name' + nCls + '" data-act="launch">' + name + '</div>';
+        html += '</div>';
+      }
+      html += '<div class="games-library-add-card" data-act="add" title="添加应用"><i class="fa-solid fa-plus"></i><span>添加应用<br>或把应用拖动到该区域</span></div>';
+      libEl.innerHTML = html;
+      var items = libEl.querySelectorAll('.games-library-item');
+      gamesLibObserveIcons(items);
+    }
+    var gamesLibIconObserver = null;
+    var gamesLibIconQueue = [];
+    var gamesLibIconLoading = 0;
+    var gamesLibIconConcurrency = 3;
+    initGamesLibrary();
+
+    function gamesLibIconNext() {
+      while (gamesLibIconLoading < gamesLibIconConcurrency && gamesLibIconQueue.length) {
+        var job = gamesLibIconQueue.shift();
+        gamesLibIconLoading++;
+        job(function() {
+          gamesLibIconLoading--;
+          gamesLibIconNext();
+        });
+      }
+    }
+    function gamesLibObserveIcons(items) {
+      var arrCur = gamesLibLoad();
+      function loadItem(item) {
+        var idx = parseInt(item.getAttribute('data-i'), 10);
+        var it = arrCur[idx] || {};
+        var p = it.path || '';
+        if (!p) return;
+        var itCfgIcon = (it.config && it.config.icon) || '';
+        if (itCfgIcon) { gamesLibSetIcon(item, itCfgIcon); return; }
+        if (appsIconCache[p]) { gamesLibSetIcon(item, appsIconCache[p]); return; }
+        if (!window.electronAPI || !electronAPI.gamesGetIcon) return;
+        gamesLibIconQueue.push(function(done) {
+          electronAPI.gamesGetIcon(p).then(function(dataUrl) {
+            if (dataUrl) {
+              appsIconCache[p] = dataUrl;
+              if (item.parentNode) gamesLibSetIcon(item, dataUrl);
+            }
+          }).catch(function() {}).then(done);
+        });
+        gamesLibIconNext();
+      }
+      for (var k = 0; k < items.length; k++) loadItem(items[k]);
+    }
+    function gamesLibLoadIcon(idx, p) {
+      if (!window.electronAPI || !electronAPI.gamesGetIcon) return;
+      electronAPI.gamesGetIcon(p).then(function(dataUrl) {
+        if (!dataUrl) return;
+        appsIconCache[p] = dataUrl;
+        var el = $('games-library');
+        var iconEl = el && el.querySelector('.games-library-item[data-i="' + idx + '"] .games-library-item-icon');
+        if (iconEl && !iconEl.querySelector('img')) {
+          iconEl.innerHTML = '<img src="' + dataUrl + '" alt="">';
+        }
+      }).catch(function() {});
+    }
+    function gamesLibAddPath(p) {
+      console.log('[gamesLib] gamesLibAddPath 调用, path=', p);
+      if (typeof p !== 'string' || !p) return;
+      var arr = gamesLibLoad();
+      for (var i = 0; i < arr.length; i++) if (arr[i].path === p) return;
+      var base = p.split(/[\\\/]/).pop();
+      arr.push({ name: base, path: p, config: {} });
+      gamesLibSave(arr);
+      gamesLibRender();
+    }
+    function gamesLibResolveAdd(p) {
+      console.log('[gamesLib] gamesLibResolveAdd 调用, path=', p);
+      if (typeof p !== 'string' || !p) return;
+      if (/\.lnk$/i.test(p)) {
+        console.log('[gamesLib] lnk 快捷方式，解析目标 exe:', p);
+        if (window.electronAPI && electronAPI.gamesResolveLnk) {
+          electronAPI.gamesResolveLnk(p).then(function(target) {
+            console.log('[gamesLib] lnk 解析结果:', p, '->', target);
+            if (target) gamesLibAddPath(target);
+          });
+        }
+        return;
+      }
+      gamesLibAddPath(p);
+    }
+    function gamesShowOptions(title, message, options) {
+      return new Promise(function(resolve) {
+        var overlay = $('generic-dialog');
+        var titleEl = $('generic-dialog-title');
+        var msgEl = $('generic-dialog-msg');
+        var inputEl = $('generic-dialog-input');
+        var cancelEl = $('generic-dialog-cancel');
+        var confirmEl = $('generic-dialog-confirm');
+        if (!overlay || !titleEl || !msgEl || !inputEl || !cancelEl || !confirmEl) { resolve(null); return; }
+        titleEl.textContent = title;
+        msgEl.textContent = message || '';
+        inputEl.style.display = 'none';
+        cancelEl.style.display = '';
+        cancelEl.textContent = '取消';
+        confirmEl.style.display = 'none';
+        var wrap = overlay.querySelector('.games-options-wrap');
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.className = 'games-options-wrap';
+          msgEl.parentNode.insertBefore(wrap, inputEl);
+        }
+        wrap.innerHTML = '';
+        wrap.style.display = 'block';
+        for (var i = 0; i < options.length; i++) {
+          (function(opt) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-outline games-options-btn';
+            b.textContent = opt.label;
+            b.title = opt.desc || '';
+            wrap.appendChild(b);
+            b.addEventListener('click', function() { cleanup(opt.value); });
+          })(options[i]);
+        }
+        overlay.classList.add('show');
+        playSoundFx('dialogIn');
+        function cleanup(v) {
+          document.removeEventListener('keydown', keyHandler);
+          overlay.classList.remove('show');
+          wrap.style.display = 'none';
+          confirmEl.style.display = '';
+          playSoundFx('dialogOut');
+          resolve(v);
+        }
+        cancelEl.onclick = function() { cleanup(null); };
+        overlay.onclick = function(e) { if (e.target === overlay) cleanup(null); };
+        var keyHandler = function(e) { if (e.key === 'Escape') { e.preventDefault(); cleanup(null); } };
+        document.addEventListener('keydown', keyHandler);
+      });
+    }
+    function gamesAddFlow() {
+      gamesShowOptions('请选择类型', '', [
+        { value: 'exe', label: '可执行程序 / 快捷方式 (.exe / .lnk)', desc: '通过启动器配置参数后运行' },
+        { value: 'url', label: '网页链接 / 快捷方式 (.url)', desc: '直接使用系统默认方式打开' },
+        { value: 'cmd', label: '命令行脚本 (.bat / .ps1 / 直接命令)', desc: '选择脚本文件或输入单行命令' }
+      ]).then(function(type) {
+        if (!type) return;
+        if (type === 'exe') {
+          if (window.electronAPI && electronAPI.gamesPickExe) {
+            electronAPI.gamesPickExe().then(function(p) {
+              if (p) gamesLibResolveAdd(p);
+            });
+          }
+          return;
+        }
+        if (type === 'url' && typeof gamesAddUrl === 'function') { gamesAddUrl(); return; }
+        if (type === 'cmd' && typeof gamesAddCmd === 'function') { gamesAddCmd(); return; }
+      });
+    }
+    function gamesLibAddUrl(v) {
+      if (typeof v !== 'string' || !v) return;
+      v = String(v).trim();
+      if (!v) return;
+      var arr = gamesLibLoad();
+      for (var i = 0; i < arr.length; i++) if (arr[i].path === v) return;
+      var isFile = /\.(url|website|lnk)$/i.test(v);
+      var name = isFile ? v.split(/[\\\/]/).pop() : String(v);
+      arr.push({ name: name, path: v, type: 'url', config: {} });
+      gamesLibSave(arr);
+      gamesLibRender();
+    }
+    function gamesAddUrl() {
+      gamesShowOptions('添加网址 / 快捷方式', '', [
+        { value: 'input', label: '输入网址', desc: '如 https://www.example.com，以默认浏览器打开' },
+        { value: 'pick', label: '选择快捷方式文件 (.url)', desc: '从本地选择 .url 网页快捷方式' }
+      ]).then(function(mode) {
+        if (!mode) return;
+        if (mode === 'pick') {
+          if (window.electronAPI && electronAPI.gamesPickUrl) {
+            electronAPI.gamesPickUrl().then(function(p) { if (p) gamesLibAddUrl(p); });
+          }
+          return;
+        }
+        showPrompt('输入网址', '请输入要添加的网址（将以系统默认方式打开）：', 'https://').then(function(v) {
+          if (!v || typeof v !== 'string') return;
+          v = String(v).trim();
+          if (v) gamesLibAddUrl(v);
+        });
+      });
+    }
+    function gamesLibAddCmd() {
+      var arr = gamesLibLoad();
+      var v = (arguments[0] !== undefined) ? arguments[0] : '';
+      if (typeof v !== 'string' || !v) return;
+      v = String(v).trim();
+      if (!v) return;
+      var isFile = !/\n/.test(v) && /\.[a-z0-9]{2,4}$/i.test(v) && !/\s/.test(v);
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i].type === 'cmd' && ((arr[i].config && arr[i].config.scriptCmd) === v || (arr[i].config && arr[i].config.scriptPath) === v)) return;
+      }
+      var entry = { name: isFile ? v.split(/[\\\/]/).pop() : '命令', path: '', type: 'cmd', config: {} };
+      if (isFile) {
+        entry.path = v;
+        entry.config.scriptPath = v;
+        entry.config.scriptCmd = '';
+      } else {
+        entry.name = v;
+        entry.config.scriptCmd = v;
+        entry.config.scriptPath = '';
+      }
+      arr.push(entry);
+      gamesLibSave(arr);
+      gamesLibRender();
+    }
+    function gamesAddCmd() {
+      gamesShowOptions('添加命令行脚本', '', [
+        { value: 'file', label: '打开文件', desc: '选择本地的 .bat / .ps1 等脚本文件' },
+        { value: 'cmd', label: '直接输入命令', desc: '输入一条单行命令，启动时直接执行' }
+      ]).then(function(mode) {
+        if (!mode) return;
+        if (mode === 'file') {
+          if (window.electronAPI && electronAPI.gamesPickScript) {
+            electronAPI.gamesPickScript().then(function(p) { if (p) gamesLibAddCmd(p); });
+          }
+          return;
+        }
+        showConfirm('安全提醒', '一些命令可能会对你的计算机有危害\n请自行判断', '继续').then(function(ok) {
+          if (!ok) return;
+          showPrompt('输入命令', '请输入要执行的单行命令：', '').then(function(v) {
+            if (!v || typeof v !== 'string') return;
+            v = String(v).trim();
+            if (v) gamesLibAddCmd(v);
+          });
+        });
+      });
+    }
+    function parseCmdLine(str) {
+      var re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+      var out = [];
+      var m;
+      while ((m = re.exec(String(str || ''))) !== null) {
+        out.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+      }
+      return out;
+    }
+    function gamesLibRemove(idx) {
+      var arr = gamesLibLoad();
+      if (idx < 0 || idx >= arr.length) return;
+      arr.splice(idx, 1);
+      gamesLibSave(arr);
+      gamesLibRender();
+    }
+    function initGamesLibrary() {
+      console.log('[gamesLib] initGamesLibrary() 执行');
+      var draggingIdx = null;
+      gamesLibRender();
+      var libEl = $('games-library');
+      var dropRoot = $('games-app-view') || libEl;
+      var cfgView = $('games-config-view');
+      var homeView = $('games-app-view');
+      var gamesHomeView = $('games-home-view');
+      if (libEl) {
+        libEl.addEventListener('click', function(e) {
+          var addBtn = e.target.closest('[data-act="add"]');
+          if (addBtn) {
+            console.log('[gamesLib] 点击[添加]');
+            gamesAddFlow();
+            return;
+          }
+          var delBtn = e.target.closest('[data-act="del"]');
+          if (delBtn) {
+            var itemDel = delBtn.closest('.games-library-item');
+            var idxDel = itemDel ? parseInt(itemDel.getAttribute('data-i'), 10) : -1;
+            if (idxDel >= 0) {
+              var dArr = gamesLibLoad();
+              var dName = dArr[idxDel] ? (dArr[idxDel].name || dArr[idxDel].path || '') : '';
+              showConfirm('确认删除', '确定要删除应用 "' + dName + '" 吗？\n此操作不可恢复！').then(function(ok) {
+                if (ok) gamesLibRemove(idxDel);
+              });
+            }
+            return;
+          }
+          var icCfg = e.target.closest('[data-act="config"]');
+          if (icCfg && cfgView && homeView) {
+            var itemCfg = icCfg.closest('.games-library-item');
+            var idxCfg = itemCfg ? parseInt(itemCfg.getAttribute('data-i'), 10) : -1;
+            gamesConfigIdx = idxCfg;
+            var cArr = gamesLibLoad();
+            if (cArr[idxCfg] && typeof cArr[idxCfg].config !== 'object') cArr[idxCfg].config = {};
+            var cIt = cArr[idxCfg] || {};
+            var cCfg = cIt.config || {};
+            var cName = cIt.name || cIt.path || '';
+            var cType = cIt.type || 'exe';
+            if (cType === 'exe' && cName.indexOf('.exe') === -1 && cName.indexOf('.') === -1) cName += '.exe';
+            var cfgLay = $('games-config-layout');
+            if (cfgLay) cfgLay.classList.toggle('games-config-center', cType === 'url');
+            var cTitle = $('games-config-title');
+            if (cTitle) cTitle.textContent = '配置 - ' + cName;
+            var prevI = $('games-cfg-icon-preview');
+            if (prevI) {
+              var cIcon = (cCfg.icon || '') || (cIt.path && appsIconCache[cIt.path]) || '';
+              if (cIcon) prevI.src = cIcon;
+              else prevI.removeAttribute('src');
+            }
+            var nameText = $('games-cfg-name-text'), nameEdit = $('games-cfg-name-edit'), nameIn = $('games-cfg-name-input');
+            if (nameText) nameText.textContent = cName;
+            if (nameEdit) nameEdit.style.display = 'none';
+            if (nameIn) nameIn.value = cIt.name || '';
+            var chkP = $('games-cfg-params');
+            var rowP = $('games-cfg-params-row');
+            var valP = $('games-cfg-params-value');
+            var chkT = $('games-cfg-terminal');
+            var chkA = $('games-cfg-admin');
+            if (chkP) chkP.checked = !!cCfg.useParams;
+            if (rowP) rowP.style.display = (chkP && chkP.checked) ? 'flex' : 'none';
+            if (valP) valP.value = (cCfg.params || '');
+            if (chkT) chkT.checked = !!cCfg.useTerminal;
+            if (chkA) chkA.checked = !!cCfg.runAsAdmin;
+            var exeGrp = $('games-cfg-exe-only');
+            var cmdGrp = $('games-cfg-cmd-only');
+            if (exeGrp) exeGrp.style.display = (cType === 'exe') ? '' : 'none';
+            if (cmdGrp) cmdGrp.style.display = (cType === 'cmd') ? '' : 'none';
+            var scPick = $('games-cfg-script-pick');
+            var scPickRow = scPick ? scPick.closest('.settings-item') : null;
+            var scCmdRow = $('games-cfg-script-cmd-row');
+            var scCmdIn = $('games-cfg-script-cmd');
+            if (cType === 'cmd') {
+              if (scPickRow) scPickRow.style.display = cCfg.scriptPath ? 'flex' : 'none';
+              if (scCmdRow) scCmdRow.style.display = cCfg.scriptPath ? 'none' : 'flex';
+              if (scCmdIn) scCmdIn.value = cCfg.scriptPath ? '' : (cCfg.scriptCmd || '');
+            }
+            homeView.style.display = 'none';
+            if (gamesHomeView) gamesHomeView.style.display = 'none';
+            cfgView.style.display = 'flex';
+            cfgView.classList.add('game-config-open');
+            return;
+          }
+          var termBtn = e.target.closest('[data-act="launch-term"]');
+          if (termBtn && window.electronAPI && electronAPI.gamesLaunch) {
+            var itemT = termBtn.closest('.games-library-item');
+            var idxT = itemT ? parseInt(itemT.getAttribute('data-i'), 10) : -1;
+            var gT = gamesLibLoad()[idxT] || {};
+            if (gT.path) {
+              var tc = gT.config || {};
+              var tA = [];
+              if (tc.useParams && tc.params) {
+                tA = parseCmdLine(tc.params);
+                if (tA.length && tA[0].toLowerCase() === gT.path.toLowerCase()) tA.shift();
+              }
+              electronAPI.gamesLaunch({ path: gT.path, args: tA, useTerminal: true, runAsAdmin: false });
+            }
+            return;
+          }
+          var adminBtn = e.target.closest('[data-act="launch-admin"]');
+          if (adminBtn && window.electronAPI && electronAPI.gamesLaunch) {
+            var itemA = adminBtn.closest('.games-library-item');
+            var idxA = itemA ? parseInt(itemA.getAttribute('data-i'), 10) : -1;
+            var gA = gamesLibLoad()[idxA] || {};
+            if (gA.path) {
+              var ac = gA.config || {};
+              var aA = [];
+              if (ac.useParams && ac.params) {
+                aA = parseCmdLine(ac.params);
+                if (aA.length && aA[0].toLowerCase() === gA.path.toLowerCase()) aA.shift();
+              }
+              electronAPI.gamesLaunch({ path: gA.path, args: aA, useTerminal: false, runAsAdmin: true });
+            }
+            return;
+          }
+          var launchEl = e.target.closest('[data-act="launch"]');
+          if (launchEl && window.electronAPI) {
+            var item = launchEl.closest('.games-library-item');
+            var idx = item ? parseInt(item.getAttribute('data-i'), 10) : -1;
+            var arr = gamesLibLoad();
+            var gIt = arr[idx] || {};
+            var itLType = gIt.type || 'exe';
+            var gcL = gIt.config || {};
+            if (itLType === 'url' && window.electronAPI && electronAPI.gamesLaunchExternal) {
+              electronAPI.gamesLaunchExternal({ type: 'url', path: gIt.path });
+              return;
+            }
+            if (itLType === 'cmd' && window.electronAPI && electronAPI.gamesLaunchExternal) {
+              electronAPI.gamesLaunchExternal({ type: 'cmd', path: gcL.scriptPath || gIt.path || '', scriptCmd: gcL.scriptCmd || '' });
+              return;
+            }
+            if (window.electronAPI && electronAPI.gamesLaunch && gIt.path) {
+              var tArgs = [];
+              if (gcL.useParams && gcL.params) {
+                tArgs = parseCmdLine(gcL.params);
+                if (tArgs.length && tArgs[0].toLowerCase() === gIt.path.toLowerCase()) tArgs.shift();
+              }
+              electronAPI.gamesLaunch({ path: gIt.path, args: tArgs, useTerminal: !!(gcL.useTerminal), runAsAdmin: !!(gcL.runAsAdmin) });
+            }
+          }
+        });
+        libEl.addEventListener('dragstart', function(e) {
+          var t = e.target.closest('.games-library-item');
+          if (!t) { draggingIdx = null; return; }
+          draggingIdx = parseInt(t.getAttribute('data-i'), 10);
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(draggingIdx));
+          t.classList.add('dragging');
+        });
+        libEl.addEventListener('dragover', function(e) {
+          var t = e.target.closest('.games-library-item');
+          if (draggingIdx == null || !t) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          libEl.querySelectorAll('.games-library-item.drop-over').forEach(function(x) { x.classList.remove('drop-over'); });
+          t.classList.add('drop-over');
+        });
+        libEl.addEventListener('dragleave', function(e) {
+          var t = e.target.closest('.games-library-item');
+          if (t) t.classList.remove('drop-over');
+        });
+        libEl.addEventListener('drop', function(e) {
+          var t = e.target.closest('.games-library-item');
+          if (draggingIdx == null || !t) return;
+          e.preventDefault();
+          e.stopPropagation();
+          libEl.querySelectorAll('.games-library-item.drop-over').forEach(function(x) { x.classList.remove('drop-over'); });
+          var toIdx = parseInt(t.getAttribute('data-i'), 10);
+          var arr = gamesLibLoad();
+          if (!(draggingIdx >= 0 && draggingIdx < arr.length && toIdx >= 0 && toIdx < arr.length) || draggingIdx === toIdx) { draggingIdx = null; return; }
+          var moved = arr.splice(draggingIdx, 1)[0];
+          arr.splice(toIdx, 0, moved);
+          gamesLibSave(arr);
+          gamesLibRender();
+          draggingIdx = null;
+        });
+        libEl.addEventListener('dragend', function() {
+          libEl.querySelectorAll('.games-library-item.dragging, .games-library-item.drop-over').forEach(function(x) { x.classList.remove('dragging', 'drop-over'); });
+          draggingIdx = null;
+        });
+        dropRoot.addEventListener('dragover', function(e) {
+          e.preventDefault();
+          libEl.classList.add('dragover');
+          var empty = libEl.querySelector('.games-library-empty');
+          if (empty) empty.classList.add('dragover');
+          var addCard = libEl.querySelector('.games-library-add-card');
+          if (addCard) addCard.classList.add('dragover');
+        });
+        dropRoot.addEventListener('dragleave', function(e) {
+          if (dropRoot === e.target) {
+            libEl.classList.remove('dragover');
+            var empty = libEl.querySelector('.games-library-empty');
+            if (empty) empty.classList.remove('dragover');
+            var addCard = libEl.querySelector('.games-library-add-card');
+            if (addCard) addCard.classList.remove('dragover');
+          }
+        });
+        dropRoot.addEventListener('drop', function(e) {
+          e.preventDefault();
+          libEl.classList.remove('dragover');
+          var empty = libEl.querySelector('.games-library-empty');
+          if (empty) empty.classList.remove('dragover');
+          var addCard = libEl.querySelector('.games-library-add-card');
+            if (addCard) addCard.classList.remove('dragover');
+          var dt = e.dataTransfer;
+          var files = dt && dt.files;
+          if ((!files || !files.length) && dt && dt.items) {
+            var fl = [];
+            for (var k = 0; k < dt.items.length; k++) {
+              if (dt.items[k].kind === 'file') {
+                var f = dt.items[k].getAsFile();
+                if (f) fl.push(f);
+              }
+            }
+            files = fl;
+          }
+          console.log('[gamesLib] drop 事件, 文件数:', files ? files.length : 0);
+          if (!files || !files.length) return;
+          for (var i = 0; i < files.length; i++) {
+            var p = '';
+            if (window.electronAPI && electronAPI.getFilePath) {
+              try { p = electronAPI.getFilePath(files[i]) || ''; } catch (err) { p = ''; }
+            }
+            if (!p) p = files[i].path || '';
+            var isExe = /\.exe$/i.test(p);
+            var isLnk = /\.lnk$/i.test(p);
+            var isUrl = /\.(url|website)$/i.test(p);
+            var isScript = /\.(bat|cmd|ps1|vbs|js|py)$/i.test(p);
+            console.log('[gamesLib] drop 第' + i + '个 path=', p, '匹配exe:', isExe, '匹配lnk:', isLnk, '匹配url:', isUrl, '匹配脚本:', isScript);
+            if (!p) continue;
+            if (isUrl) { gamesLibAddUrl(p); }
+            else if (isScript) { gamesLibAddCmd(p); }
+            else if (isExe || isLnk) { gamesLibResolveAdd(p); }
+          }
+        });
+      }
+      if (cfgView && homeView) {
+        var backBtn = $('games-config-back');
+        if (backBtn) backBtn.addEventListener('click', function() {
+          if (typeof saveName === 'function') { try { saveName(); } catch (e) {} }
+          saveCfg();
+          cfgView.style.display = 'none';
+          cfgView.classList.remove('game-config-open');
+          homeView.style.display = '';
+          if (gamesHomeView) gamesHomeView.style.display = '';
+          var pk = $('games-icon-picker');
+          if (pk) pk.style.display = 'none';
+        });
+        var chkParams = $('games-cfg-params');
+        var rowParams = $('games-cfg-params-row');
+        var valParams = $('games-cfg-params-value');
+        var saveCfg = function() {
+          var gArr = gamesLibLoad();
+          var gIt = gArr[gamesConfigIdx];
+          if (!gIt) return;
+          if (typeof gIt.config !== 'object') gIt.config = {};
+          var cfg = gIt.config;
+          var chkP2 = $('games-cfg-params');
+          var valP2 = $('games-cfg-params-value');
+          var chkT2 = $('games-cfg-terminal');
+          var chkA2 = $('games-cfg-admin');
+          cfg.useParams = !!(chkP2 && chkP2.checked);
+          cfg.params = (cfg.useParams && valP2) ? String(valP2.value || '').trim() : '';
+          cfg.useTerminal = !!(chkT2 && chkT2.checked);
+          cfg.runAsAdmin = !!(chkA2 && chkA2.checked);
+          if ((gIt.type || 'exe') === 'cmd' && !cfg.scriptPath) {
+            var scCmdV = $('games-cfg-script-cmd');
+            cfg.scriptCmd = scCmdV ? String(scCmdV.value || '').trim() : '';
+          }
+          gIt.config = cfg;
+          gamesLibSave(gArr);
+          gamesLibRender();
+        };
+        if (chkParams) chkParams.addEventListener('change', function() {
+          if (rowParams) rowParams.style.display = chkParams.checked ? 'flex' : 'none';
+          saveCfg();
+        });
+        if (valParams) valParams.addEventListener('input', function() { saveCfg(); });
+        var chkTerm = $('games-cfg-terminal');
+        if (chkTerm) chkTerm.addEventListener('change', function() { saveCfg(); });
+        var chkAdmin = $('games-cfg-admin');
+        if (chkAdmin) chkAdmin.addEventListener('change', function() { saveCfg(); });
+        var sckPick = $('games-cfg-script-pick');
+        if (sckPick && window.electronAPI && electronAPI.gamesPickScript) sckPick.addEventListener('click', function() {
+          electronAPI.gamesPickScript().then(function(p) {
+            if (!p || typeof p !== 'string') return;
+            p = String(p).trim();
+            if (!p) return;
+            var gArr = gamesLibLoad();
+            var gIt3 = gArr[gamesConfigIdx];
+            if (!gIt3) return;
+            if (typeof gIt3.config !== 'object') gIt3.config = {};
+            gIt3.config.scriptPath = p;
+            gIt3.config.scriptCmd = '';
+            var sckCmd = $('games-cfg-script-cmd');
+            if (sckCmd) sckCmd.value = '';
+            var sckRow = sckPick.closest('.settings-item');
+            var sckCmdRow = $('games-cfg-script-cmd-row');
+            if (sckRow) sckRow.style.display = 'flex';
+            if (sckCmdRow) sckCmdRow.style.display = 'none';
+            gamesLibSave(gArr);
+            gamesLibRender();
+          }).catch(function() {});
+        });
+        var sckCmd = $('games-cfg-script-cmd');
+        if (sckCmd) sckCmd.addEventListener('input', function() { saveCfg(); });
+        var btnRename = $('games-cfg-rename');
+        var nameText = $('games-cfg-name-text');
+        var nameEdit = $('games-cfg-name-edit');
+        var nameIn = $('games-cfg-name-input');
+        var nameChk = $('games-cfg-name-check');
+        if (btnRename && nameEdit && nameIn) btnRename.addEventListener('click', function() {
+          nameEdit.style.display = 'flex';
+          nameIn.focus();
+          nameIn.select();
+        });
+        var saveName = function() {
+          var v = String(nameIn.value || '').trim();
+          if (v) {
+            var gArr2 = gamesLibLoad();
+            var gIt2 = gArr2[gamesConfigIdx];
+            if (gIt2) {
+              gIt2.name = v;
+              gamesLibSave(gArr2);
+              gamesLibRender();
+              if (nameText) nameText.textContent = v;
+            }
+          }
+          if (nameEdit) nameEdit.style.display = 'none';
+        };
+        if (nameChk) nameChk.addEventListener('click', saveName);
+        if (nameIn) nameIn.addEventListener('keydown', function(e) { if (e.key === 'Enter') saveName(); });
+        var btnIcon = $('games-cfg-btn-icon');
+        var picker = $('games-icon-picker');
+        var pickerGrid = $('games-icon-picker-grid');
+        if (btnIcon && picker && pickerGrid && window.electronAPI && electronAPI.gamesGetIcons) btnIcon.addEventListener('click', function() {
+          var gArr = gamesLibLoad();
+          var gIt = gArr[gamesConfigIdx] || {};
+          if (!gIt.path) return;
+          picker.style.display = 'block';
+          pickerGrid.innerHTML = '<div class="games-icon-picker-loading">正在加载图标...</div>';
+          electronAPI.gamesGetIcons(gIt.path).then(function(list) {
+            if (!list || !list.length) {
+              pickerGrid.innerHTML = '<div class="games-icon-picker-empty">未能提取到图标</div>';
+              return;
+            }
+            var cur = (gIt.config && gIt.config.icon) || '';
+            pickerGrid.innerHTML = list.map(function(ic, ii) {
+              return '<div class="games-icon-cell' + (ic.dataUrl === cur ? ' active' : '') + '" data-ii="' + ii + '" title="' + (ic.label || '') + '"><img src="' + ic.dataUrl + '" alt=""></div>';
+            }).join('');
+            var cells = pickerGrid.querySelectorAll('.games-icon-cell');
+            for (var c = 0; c < cells.length; c++) {
+              (function(cell) {
+                cell.addEventListener('click', function() {
+                  var ii = parseInt(cell.getAttribute('data-ii'), 10);
+                  var ic = list[ii];
+                  if (!ic) return;
+                  var gArr2 = gamesLibLoad();
+                  var gIt2 = gArr2[gamesConfigIdx];
+                  if (gIt2) {
+                    if (typeof gIt2.config !== 'object') gIt2.config = {};
+                    gIt2.config.icon = ic.dataUrl;
+                    gamesLibSave(gArr2);
+                    gamesLibRender();
+                    var prevI = $('games-cfg-icon-preview');
+                    if (prevI) prevI.src = ic.dataUrl;
+                  }
+                  picker.style.display = 'none';
+                });
+              })(cells[c]);
+            }
+          }).catch(function() {
+            pickerGrid.innerHTML = '<div class="games-icon-picker-empty">图标读取失败</div>';
+          });
+        });
+        var pickerClose = $('games-icon-picker-close');
+        if (pickerClose) pickerClose.addEventListener('click', function() { picker.style.display = 'none'; });
+        var pickerFile = $('games-icon-picker-file');
+        if (pickerFile && window.electronAPI && electronAPI.gamesPickIcon) pickerFile.addEventListener('click', function() {
+          electronAPI.gamesPickIcon().then(function(res) {
+            if (!res || !res.dataUrl) return;
+            var gArr = gamesLibLoad();
+            var gIt = gArr[gamesConfigIdx];
+            if (gIt) {
+              if (typeof gIt.config !== 'object') gIt.config = {};
+              gIt.config.icon = res.dataUrl;
+              gamesLibSave(gArr);
+              gamesLibRender();
+              var prevI = $('games-cfg-icon-preview');
+              if (prevI) prevI.src = res.dataUrl;
+            }
+            picker.style.display = 'none';
+          }).catch(function() {});
+        });
+      }
+    }
 
     // ============ 井字棋 ============
     var gtttInited = false;
@@ -7363,12 +8207,14 @@
 
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
+        var gtttAppV = $('games-app-view'); if (gtttAppV) gtttAppV.style.display = 'none';
         menuView.classList.add('game-ttt-menu-open');
       });
 
       function gtttMenuBack() {
         menuView.classList.remove('game-ttt-menu-open');
         homeView.style.display = '';
+        var gtttAppB = $('games-app-view'); if (gtttAppB) gtttAppB.style.display = '';
       }
       var menuBack = $('game-ttt-menu-back');
       if (menuBack) menuBack.addEventListener('click', gtttMenuBack);
@@ -7384,6 +8230,7 @@
       if (backBtn) backBtn.addEventListener('click', function() {
         gameView.classList.remove('game-ttt-open');
         homeView.style.display = '';
+        var gtttAppB2 = $('games-app-view'); if (gtttAppB2) gtttAppB2.style.display = '';
       });
 
       var restartBtn = $('game-ttt-restart');
@@ -7420,6 +8267,7 @@
       var i = parseInt(cell.getAttribute('data-i'), 10);
       if (isNaN(i) || gtttState[i] !== '') return;
       gtttState[i] = 'X';
+      playSoundFx('tttMove');
       gtttWinLine = gtttCheckWin(gtttState, 'X');
       if (gtttWinLine || gtttIsFull()) { gtttOver = true; gtttRender(); return; }
       gtttTurn = 'O';
@@ -7432,6 +8280,7 @@
       var move = gtttDiff === 'hard' ? gtttHardMove() : gtttMediumMove();
       if (move < 0) return;
       gtttState[move] = 'O';
+      playSoundFx('tttMove');
       gtttWinLine = gtttCheckWin(gtttState, 'O');
       if (gtttWinLine || gtttIsFull()) { gtttOver = true; gtttRender(); return; }
       gtttTurn = 'X';
@@ -7548,6 +8397,7 @@
 
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
+        var gltttAppV = $('games-app-view'); if (gltttAppV) gltttAppV.style.display = 'none';
         gameView.classList.add('game-ttt-open');
         gltttReset();
         gltttRender();
@@ -7557,6 +8407,7 @@
       if (backBtn) backBtn.addEventListener('click', function() {
         gameView.classList.remove('game-ttt-open');
         homeView.style.display = '';
+        var gltttAppB = $('games-app-view'); if (gltttAppB) gltttAppB.style.display = '';
       });
 
       var restartBtn = $('game-lttt-restart');
@@ -7584,6 +8435,7 @@
         gltttState[gltttLastGone] = '';
       }
       gltttState[i] = p;
+      playSoundFx('tttMove');
       gltttOrder[p].push(i);
       gltttWinLine = gltttCheckWin(gltttState, p);
       if (gltttWinLine) { gltttOver = true; gltttRender(); return; }
@@ -7770,12 +8622,14 @@
 
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
+        var gmrgAppV = $('games-app-view'); if (gmrgAppV) gmrgAppV.style.display = 'none';
         menuView.classList.add('game-mrg-menu-open');
       });
 
       function gmrgMenuBack() {
         menuView.classList.remove('game-mrg-menu-open');
         homeView.style.display = '';
+        var gmrgAppB = $('games-app-view'); if (gmrgAppB) gmrgAppB.style.display = '';
       }
       var menuBack = $('game-mrg-menu-back');
       if (menuBack) menuBack.addEventListener('click', gmrgMenuBack);
@@ -8247,6 +9101,7 @@
       var homeView = $('games-home-view');
       if (gameView) gameView.classList.remove('game-mrg-open');
       if (homeView) homeView.style.display = '';
+      var gmrgAppE = $('games-app-view'); if (gmrgAppE) gmrgAppE.style.display = '';
     }
 
     var devPanelShortcutToggle = $('dev-panel-shortcut-toggle');

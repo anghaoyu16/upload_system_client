@@ -90,7 +90,7 @@
       <div class="sidebar-nav">
         <button class="sidebar-btn active" data-page="home" title="主页"><i class="fa-solid fa-house"></i></button>
         <button class="sidebar-btn" data-page="search" title="搜索作业"><i class="fa-solid fa-magnifying-glass"></i></button>
-        <button class="sidebar-btn" data-page="games" title="小游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
+        <button class="sidebar-btn" data-page="games" title="游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
         <button class="sidebar-btn" data-page="downloads" title="下载列表"><i class="fa-solid fa-download"></i></button>
         <button class="sidebar-btn" data-page="appearance" title="个性化"><i class="fa-solid fa-brush"></i></button>
         <button class="sidebar-btn" data-page="browser" title="浏览器"><i class="fa-solid fa-globe"></i></button>
@@ -918,6 +918,13 @@
           <div class="card">
             <div class="card-header"><span><i class="fa-solid fa-universal-access"></i> 无障碍</span></div>
             <div class="card-body">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;">
+                <label for="sound-fx-toggle" style="font-size:13px;cursor:pointer;">启用音效</label>
+                <label class="switch">
+                  <input type="checkbox" id="sound-fx-toggle">
+                  <span class="slider"></span>
+                </label>
+              </div>
               <div class="opacity-row">
                 <span>缩放比例</span>
                 <input type="range" id="zoom-slider" min="20" max="150" value="100" step="5">
@@ -1774,6 +1781,94 @@
           </div>
         </div>
 
+        <div class="card" id="games-app-view">
+          <div class="card-header"><span><i class="fa-solid fa-th-large"></i> 外部应用</span></div>
+          <div class="games-library" id="games-library">
+            <div class="games-library-empty" data-act="add" title="添加应用">
+              <i class="fa-solid fa-plus"></i>
+              <span>点击添加或拖拽 .exe 文件到此处</span>
+              <button type="button" class="btn btn-primary btn-sm" data-act="add"><i class="fa-solid fa-plus"></i> 添加应用</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="games-config-view" style="display:none;">
+          <div class="games-config-topbar">
+            <button type="button" class="btn btn-outline btn-sm" id="games-config-back" title="返回上一页"><i class="fa-solid fa-arrow-left"></i> 返回上一页</button>
+            <span class="games-config-title" id="games-config-title">外部应用配置</span>
+          </div>
+          <div class="games-config-body games-config-layout" id="games-config-layout">
+            <div class="games-config-left">
+              <div class="settings-group" id="games-cfg-exe-only">
+                <div class="settings-item">
+                  <div>
+                    <div class="settings-label">使用启动参数</div>
+                    <div class="settings-desc">启用后可填写额外启动参数</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="games-cfg-params" /><span class="slider"></span></label>
+                </div>
+                <div class="settings-item" id="games-cfg-params-row" style="display:none;">
+                  <div style="flex:1;min-width:0;">
+                    <div class="settings-label">启动参数</div>
+                    <input type="text" id="games-cfg-params-value" class="games-form-input" placeholder="默认为空" />
+                  </div>
+                </div>
+                <div class="settings-item">
+                  <div>
+                    <div class="settings-label">每次都通过命令行启动</div>
+                    <div class="settings-desc">通过 Windows Terminal 启动</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="games-cfg-terminal" /><span class="slider"></span></label>
+                </div>
+                <div class="settings-item">
+                  <div>
+                    <div class="settings-label">使用管理员权限启动</div>
+                    <div class="settings-desc">以管理员身份运行该程序</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="games-cfg-admin" /><span class="slider"></span></label>
+                </div>
+              </div>
+              <div class="settings-group" id="games-cfg-cmd-only" style="display:none;">
+                <div class="settings-item">
+                  <div style="flex:1;min-width:0;">
+                    <div class="settings-label">脚本位置</div>
+                    <div class="settings-desc">选择要运行的脚本文件（.bat / .ps1 等）</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" id="games-cfg-script-pick" title="选择脚本文件"><i class="fa-solid fa-folder-open"></i> 打开</button>
+                </div>
+                <div class="settings-item" id="games-cfg-script-cmd-row" style="display:none;">
+                  <div style="flex:1;min-width:0;">
+                    <div class="settings-label">启动脚本</div>
+                    <textarea id="games-cfg-script-cmd" class="games-form-input games-cmd-textarea" placeholder="输入要执行的命令" rows="3"></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="games-config-right">
+              <div class="games-app-preview">
+                <div class="games-app-preview-icon"><img id="games-cfg-icon-preview" alt="" /></div>
+                <div class="games-app-preview-name" id="games-cfg-name-text"></div>
+                <div class="games-app-preview-edit" id="games-cfg-name-edit" style="display:none;">
+                  <input type="text" id="games-cfg-name-input" class="games-form-input" placeholder="应用显示名称" />
+                  <button type="button" class="games-library-item-btn ic-ok" id="games-cfg-name-check" title="保存重命名"><i class="fa-solid fa-check"></i></button>
+                </div>
+                <div class="games-app-preview-actions">
+                  <button type="button" class="btn btn-outline btn-sm" id="games-cfg-rename"><i class="fa-solid fa-pen"></i> 重命名</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="games-cfg-btn-icon"><i class="fa-solid fa-image"></i> 更改图标</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="games-icon-picker" id="games-icon-picker" style="display:none;">
+            <div class="games-icon-picker-head">
+              <span>选择当前程序图标</span>
+              <button type="button" class="games-icon-picker-close" id="games-icon-picker-close" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="games-icon-picker-grid" id="games-icon-picker-grid"></div>
+            <button type="button" class="btn btn-outline btn-sm games-icon-picker-file" id="games-icon-picker-file"><i class="fa-solid fa-folder-open"></i> 使用其他图标</button>
+          </div>
+        </div>
+
         <div class="card" id="game-2048-view" style="display:none;">
           <div class="game-2048-topbar">
             <button class="btn btn-outline btn-sm" id="game-2048-back" title="返回上一页"><i class="fa-solid fa-arrow-left"></i> 返回上一页</button>
@@ -2109,7 +2204,7 @@
 <div class="modal-overlay" id="generic-dialog">
   <div class="modal-content" style="min-width:380px;max-width:480px;">
     <h3 id="generic-dialog-title">提示</h3>
-    <p id="generic-dialog-msg" style="margin:0 0 16px 0;line-height:1.6;white-space:pre-wrap;word-break:break-word;"></p>
+    <p id="generic-dialog-msg" style="margin:0 0 16px 0;line-height:1.6;white-space:pre-wrap;word-break:break-word;text-align:center;"></p>
     <input type="text" class="modal-input" id="generic-dialog-input" placeholder="" style="display:none;">
     <div class="modal-actions">
       <button class="btn btn-outline" id="generic-dialog-cancel">取消</button>

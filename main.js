@@ -3,7 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
-const { exec, spawn } = require('child_process');
+const { exec, spawn, execFile } = require('child_process');
+const crypto = require('crypto');
 
 let mainWindow = null;
 let progressWindow = null;
@@ -528,6 +529,513 @@ ipcMain.on('set-background-playback-rate', (event, rate) => {
 ipcMain.handle('open-file', async (event, filePath) => {
     const { shell } = require('electron');
     shell.showItemInFolder(filePath);
+});
+// 解析 .lnk 快捷方式的目标路径（通过 PowerShell 读取 TargetPath）
+function resolveLnkTarget(lnkPath) {
+    return new Promise((resolve) => {
+        try {
+            const psScript = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $sh=New-Object -ComObject WScript.Shell; $sc=$sh.CreateShortcut('" + String(lnkPath).replace(/'/g, "''") + "'); Write-Output $sc.TargetPath";
+            execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript], { timeout: 8000, windowsHide: true }, (err, stdout) => {
+                if (err || !stdout) {
+                    console.warn('[main] resolveLnkTarget 失败:', lnkPath, err && err.message);
+                    resolve(null);
+                    return;
+                }
+                const target = String(stdout).trim();
+                console.log('[main] resolveLnkTarget:', lnkPath, '->', target);
+                resolve(target || null);
+            });
+        } catch (e) {
+            console.warn('[main] resolveLnkTarget 异常:', e && e.message);
+            resolve(null);
+        }
+    });
+}
+// 从 exe 提取内嵌高清图标（优先 256x256 PNG 压缩图标），成功返回 dataURL，失败返回 null
+function extractExeIcon(filePath, all) {
+    let fd = null;
+    try {
+        fd = fs.openSync(filePath, 'r');
+        const readAt = (off, len) => {
+            const buf = Buffer.alloc(len);
+            let total = 0;
+            while (total < len) {
+                const n = fs.readSync(fd, buf, total, len - total, off + total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return buf;
+        };
+        const dos = readAt(0, 0x40);
+        if (dos.length < 0x40 || dos.toString('latin1', 0, 2) !== 'MZ') { console.log('[main] extractExeIcon 失败: 非MZ头', filePath); return null; }
+        const peOff = dos.readUInt32LE(0x3c);
+        const pe = readAt(peOff, 0x18);
+        if (pe.toString('latin1', 0, 4) !== 'PE\u0000\u0000') { console.log('[main] extractExeIcon 失败: 非PE头 peOff=' + peOff); return null; }
+        const numSections = pe.readUInt16LE(6);
+        const optSize = pe.readUInt16LE(20);
+        const optStart = peOff + 24;
+        const magic = readAt(optStart, 2).readUInt16LE(0);
+        const is64 = magic === 0x20b;
+        const ddStart = optStart + (is64 ? 112 : 96);
+        const resRva = readAt(ddStart + 16, 8).readUInt32LE(0);
+        if (!resRva) { console.log('[main] extractExeIcon 失败: 无资源目录 resRva=0, 节数=' + numSections + ', is64=' + is64); return null; }
+        const soc = readAt(optStart + optSize, numSections * 40);
+        const sections = [];
+        for (let i = 0; i < numSections; i++) {
+            const s = soc.subarray(i * 40, i * 40 + 40);
+            sections.push({ va: s.readUInt32LE(12), vsz: s.readUInt32LE(8), rawPtr: s.readUInt32LE(20), rawSize: s.readUInt32LE(16) });
+        }
+        const rvaToOff = (rva) => {
+            for (const sec of sections) {
+                if (rva >= sec.va && rva < sec.va + Math.max(sec.vsz, sec.rawSize)) {
+                    const off = sec.rawPtr + (rva - sec.va);
+                    return off < sec.rawPtr + sec.rawSize ? off : -1;
+                }
+            }
+            return -1;
+        };
+        const resOff = rvaToOff(resRva);
+        if (resOff < 0) { console.log('[main] extractExeIcon 失败: 资源RVA转文件偏移失败 resRva=' + resRva + ', 节数=' + sections.length); return null; }
+        const items = [];
+        const walk = (dirOff, typePath, depth) => {
+            const hdr = readAt(dirOff, 16);
+            const named = hdr.readUInt16LE(12);
+            const idCnt = hdr.readUInt16LE(14);
+            const total = Math.min(named + idCnt, 128);
+            for (let i = 0; i < total; i++) {
+                const e = readAt(dirOff + 16 + i * 8, 8);
+                const name = e.readUInt32LE(0);
+                const val = e.readUInt32LE(4);
+                if (name & 0x80000000) continue;
+                if (val & 0x80000000) {
+                    const sub = rvaToOff(resRva + (val & 0x7fffffff));
+                    if (sub >= 0 && depth < 3) walk(sub, typePath.concat([name & 0xffff]), depth + 1);
+                } else {
+                    const ddir = rvaToOff(resRva + val);
+                    if (ddir < 0) continue;
+                    const d = readAt(ddir, 8);
+                    const drva = d.readUInt32LE(0);
+                    const dsize = d.readUInt32LE(4);
+                    if (!dsize || dsize > 4 * 1024 * 1024) continue;
+                    const doff = rvaToOff(drva);
+                    if (doff < 0) continue;
+                    items.push({ typePath: typePath.concat([name & 0xffff]), buf: readAt(doff, dsize) });
+                }
+            }
+        };
+        walk(resOff, [], 0);
+        const iconsMap = new Map();
+        const groups = [];
+        for (const it of items) {
+            if (it.typePath[0] === 3 && it.typePath.length >= 2) iconsMap.set(it.typePath[1], it.buf);
+            else if (it.typePath[0] === 14 && it.typePath.length >= 2) groups.push(it.buf);
+        }
+        let best = null;
+        const tryFrame = (w, h, img) => {
+            if (!img || !(w > 0) || !(h > 0) || w > 4096 || h > 4096) return;
+            const area = w * h;
+            if (!best || area > best.area || (area === best.area && img.length > best.len)) best = { w, h, img, area, len: img.length };
+        };
+        for (const gb of groups) {
+            if (gb.length < 6) continue;
+            const count = gb.readUInt16LE(4);
+            for (let i = 0; i < count; i++) {
+                const e0 = 6 + i * 14;
+                if (e0 + 14 > gb.length) break;
+                const w = gb.readUInt8(e0) || 256;
+                const h = gb.readUInt8(e0 + 1) || 256;
+                const nID = gb.readUInt16LE(e0 + 12);
+                tryFrame(w, h, iconsMap.get(nID));
+            }
+        }
+        const frameRealSize = (buf) => {
+            if (!buf || buf.length < 24) return null;
+            if (buf.readUInt32BE(0) === 0x89504e47) {
+                const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+                return (w > 0 && h > 0 && w <= 4096 && h <= 4096) ? { w, h } : null;
+            }
+            if (buf.length > 40 && buf.readUInt32LE(0) >= 40) {
+                const w = Math.abs(buf.readInt32LE(4));
+                let h = Math.abs(buf.readInt32LE(8));
+                const bitCount = buf.readUInt16LE(14);
+                const head = buf.readUInt32LE(0) + (buf.readUInt32LE(32) || (bitCount <= 8 ? Math.pow(2, bitCount) : 0)) * 4;
+                const xorStride = Math.ceil(Math.ceil(w * bitCount / 8) / 4) * 4;
+                if (h > 1 && (h & 1) === 0 && head + xorStride * h > buf.length && head + xorStride * (h / 2) <= buf.length) h = h / 2;
+                return (w > 0 && h > 0 && w <= 4096 && h <= 4096) ? { w, h } : null;
+            }
+            return null;
+        };
+        const groupArea = best ? best.area : 0;
+        const scan = [];
+        for (const b of iconsMap.values()) {
+            const sz = frameRealSize(b);
+            if (sz) scan.push({ w: sz.w, h: sz.h, img: b });
+        }
+        scan.sort((a, b) => b.w * b.h - a.w * a.h || b.img.length - a.img.length);
+        if (scan.length && scan[0].w * scan[0].h > groupArea) best = scan[0];
+        if (!best) { if (all) return []; console.log('[main] extractExeIcon 失败: 图标组无可匹配帧, groups=' + groups.length + ', iconsMap=' + iconsMap.size); return null; }
+        const frameToDataUrl = (imgBuf, fw, fh) => {
+            const toDataUrl = (img) => {
+                if (!img || img.isEmpty()) return null;
+                return 'data:image/png;base64,' + img.toPNG().toString('base64');
+            };
+            if (!imgBuf || !imgBuf.length) return null;
+            // 类型1：PNG 压缩帧（256px 大图标常见），直接解码
+            if (imgBuf.length > 8 && imgBuf.readUInt32BE(0) === 0x89504e47) {
+                return toDataUrl(nativeImage.createFromBuffer(imgBuf));
+            }
+            // 类型2：DIB 位图帧（BITMAPINFOHEADER biSize>=40），手动解析 BGRA 像素交给 nativeImage
+            const biSize = imgBuf.readUInt32LE(0);
+            if (biSize < 40 || imgBuf.length <= biSize + 16) return null;
+            const W = Math.abs(imgBuf.readInt32LE(4));
+            const H = Math.abs(imgBuf.readInt32LE(8));
+            const bitCount = imgBuf.readUInt16LE(14);
+            let w = (W > 0 && W <= 4096) ? W : fw;
+            let h = (H > 0 && H <= 4096) ? H : fh;
+            const head = biSize + (imgBuf.readUInt32LE(32) || (bitCount <= 8 ? Math.pow(2, bitCount) : 0)) * 4;
+            const xorStride = Math.ceil(Math.ceil(w * bitCount / 8) / 4) * 4;
+            if (h > 1 && (h & 1) === 0 && head + xorStride * h > imgBuf.length && head + xorStride * (h / 2) <= imgBuf.length) h = h / 2;
+            if (!(w > 0 && h > 0 && w <= 4096 && h <= 4096)) return null;
+            const clrUsed = imgBuf.readUInt32LE(32);
+            const palCount = clrUsed || (bitCount <= 8 ? Math.pow(2, bitCount) : 0);
+            const palette = [];
+            let off = biSize;
+            for (let i = 0; i < palCount && off + 4 <= imgBuf.length; i += 1) {
+                palette.push([imgBuf[off], imgBuf[off + 1], imgBuf[off + 2], imgBuf[off + 3]]);
+                off += 4;
+            }
+            const xorStride2 = Math.ceil(Math.ceil((w * bitCount) / 8) / 4) * 4;
+            const andStride = Math.ceil(Math.ceil(w / 8) / 4) * 4;
+            const maskOff = off + xorStride2 * h;
+            const maskExists = maskOff + andStride * (h - 1) + Math.ceil(w / 8) <= imgBuf.length;
+            if (bitCount !== 32 && bitCount !== 24 && bitCount !== 8 && bitCount !== 4 && bitCount !== 1) return null;
+            const pixels = Buffer.alloc(w * h * 4);
+            for (let y = 0; y < h; y += 1) {
+                const srcRow = off + y * xorStride2;
+                const dstRow = (h - 1 - y) * w * 4;
+                for (let x = 0; x < w; x += 1) {
+                    let r = 0, g = 0, b = 0, a = 255;
+                    if (bitCount === 32) {
+                        const p = srcRow + x * 4;
+                        b = imgBuf[p]; g = imgBuf[p + 1]; r = imgBuf[p + 2]; a = imgBuf[p + 3];
+                    } else if (bitCount === 24) {
+                        const p = srcRow + x * 3;
+                        b = imgBuf[p]; g = imgBuf[p + 1]; r = imgBuf[p + 2];
+                        if (maskExists) {
+                            const mb = imgBuf[maskOff + y * andStride + Math.floor(x / 8)];
+                            if (((mb >> (7 - (x % 8))) & 1) === 1) a = 0;
+                        }
+                    } else if (bitCount === 8) {
+                        const c = palette[imgBuf[srcRow + x]] || [0, 0, 0, 255];
+                        b = c[0]; g = c[1]; r = c[2]; a = c[3];
+                        if (maskExists) {
+                            const mb = imgBuf[maskOff + y * andStride + Math.floor(x / 8)];
+                            if (((mb >> (7 - (x % 8))) & 1) === 1) a = 0;
+                        }
+                    } else if (bitCount === 4) {
+                        const v = imgBuf[srcRow + Math.floor(x / 2)];
+                        const idx = (x % 2 === 0) ? (v >> 4) & 0xf : v & 0xf;
+                        const c = palette[idx] || [0, 0, 0, 255];
+                        b = c[0]; g = c[1]; r = c[2]; a = c[3];
+                        if (maskExists) {
+                            const mb = imgBuf[maskOff + y * andStride + Math.floor(x / 8)];
+                            if (((mb >> (7 - (x % 8))) & 1) === 1) a = 0;
+                        }
+                    } else {
+                        const v = imgBuf[srcRow + Math.floor(x / 8)];
+                        const idx = (v >> (7 - (x % 8))) & 1;
+                        const c = palette[idx] || [0, 0, 0, 255];
+                        b = c[0]; g = c[1]; r = c[2]; a = c[3];
+                        if (maskExists) {
+                            const mb = imgBuf[maskOff + y * andStride + Math.floor(x / 8)];
+                            if (((mb >> (7 - (x % 8))) & 1) === 1) a = 0;
+                        }
+                    }
+                    const o = dstRow + x * 4;
+                    pixels[o] = b; pixels[o + 1] = g; pixels[o + 2] = r; pixels[o + 3] = a;
+                }
+            }
+            const img = nativeImage.createFromBitmap(pixels, { width: w, height: h });
+            if (!img.isEmpty()) {
+                return 'data:image/png;base64,' + img.toPNG().toString('base64');
+            }
+            return null;
+        };
+        if (all) {
+            const seen = new Set();
+            const out = [];
+            for (const f of scan) {
+                const key = f.w + 'x' + f.h;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const url = frameToDataUrl(f.img, f.w, f.h);
+                if (url) out.push({ dataUrl: url, w: f.w, h: f.h });
+            }
+            return out;
+        }
+        return frameToDataUrl(best.img, best.w, best.h) || null;
+    } catch (e) {
+        console.warn('[main] extractExeIcon 失败:', e && e.message);
+        return null;
+    } finally {
+        if (fd) { try { fs.closeSync(fd); } catch (e) {} }
+    }
+}
+// 外部应用库：选择 exe 或 lnk 文件（仅返回路径，不读取内容）
+ipcMain.handle('games-pick-exe', async () => {
+    console.log('[main] games-pick-exe 调用');
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择可执行程序或快捷方式',
+        properties: ['openFile'],
+        filters: [{ name: '可执行程序或快捷方式', extensions: ['exe', 'lnk'] }]
+    });
+    console.log('[main] games-pick-exe 结果:', result.canceled ? '用户取消' : result.filePaths[0]);
+    if (result.canceled || !result.filePaths.length) return null;
+    return result.filePaths[0];
+});
+// 外部应用库：选择 .url/.website/.lnk 网页快捷方式文件（仅返回路径，不读取内容）
+ipcMain.handle('games-pick-url', async () => {
+    console.log('[main] games-pick-url 调用');
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择网页快捷方式',
+        properties: ['openFile'],
+        filters: [{ name: '网页快捷方式', extensions: ['url', 'website', 'lnk'] }]
+    });
+    console.log('[main] games-pick-url 结果:', result.canceled ? '用户取消' : result.filePaths[0]);
+    if (result.canceled || !result.filePaths.length) return null;
+    return result.filePaths[0];
+});
+// 外部应用库：选择脚本文件（bat/cmd/ps1/vbs 等，仅返回路径，不读取内容）
+ipcMain.handle('games-pick-script', async () => {
+    console.log('[main] games-pick-script 调用');
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择脚本文件',
+        properties: ['openFile'],
+        filters: [{ name: '脚本文件', extensions: ['bat', 'cmd', 'ps1', 'vbs', 'js', 'py'] }]
+    });
+    console.log('[main] games-pick-script 结果:', result.canceled ? '用户取消' : result.filePaths[0]);
+    if (result.canceled || !result.filePaths.length) return null;
+    return result.filePaths[0];
+});
+// 外部应用库：统一启动 url / cmd 类型（默认方式打开链接或新窗口执行命令）
+ipcMain.handle('games-launch-external', async (event, payload) => {
+    const { shell } = require('electron');
+    const { spawn } = require('child_process');
+    const type = payload && payload.type;
+    try {
+        if (type === 'url') {
+            const target = payload.path;
+            if (!target) return { ok: false, msg: '路径无效' };
+            if (fs.existsSync(target)) {
+                const err = await shell.openPath(target);
+                if (err) return { ok: false, msg: err };
+            } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(String(target))) {
+                await shell.openExternal(String(target));
+            } else {
+                await shell.openExternal('https://' + target);
+            }
+            return { ok: true };
+        }
+        if (type === 'cmd') {
+            const cmd = (payload && payload.scriptCmd && typeof payload.scriptCmd === 'string' && String(payload.scriptCmd).trim()) ? String(payload.scriptCmd).trim()
+                : ((payload && payload.path) ? '"' + String(payload.path).replace(/"/g, '""') + '"' : '');
+            if (!cmd) return { ok: false, msg: '无命令' };
+            const wtArgs = ['-w', 'new', 'cmd', '/c', cmd];
+            const proc = spawn('wt.exe', wtArgs, { detached: false, stdio: 'inherit', windowsHide: false, windowsVerbatimArguments: true });
+            proc.on('error', (e) => { console.error('[main] games-launch-external cmd 失败:', e && e.message); });
+            proc.unref();
+            return { ok: true };
+        }
+        return { ok: false, msg: '类型无效' };
+    } catch (e) {
+        console.error('[main] games-launch-external 异常:', e && e.message);
+        return { ok: false, msg: String(e && e.message || e) };
+    }
+});
+// 外部应用库：解析 lnk 快捷方式，返回其目标 exe 路径（解析失败返回 null）
+ipcMain.handle('games-resolve-lnk', async (event, filePath) => {
+    console.log('[main] games-resolve-lnk 请求:', filePath);
+    if (typeof filePath !== 'string' || !filePath) return null;
+    if (/\.lnk$/i.test(filePath)) {
+        const target = await resolveLnkTarget(filePath);
+        if (target && /\.exe$/i.test(target)) return target;
+        return null;
+    }
+    return null;
+});
+// 外部应用库：启动 exe（支持启动参数与 Windows Terminal 启动）
+ipcMain.handle('games-launch', async (event, cfg) => {
+    const { shell, dialog } = require('electron');
+    const { spawn } = require('child_process');
+    try {
+        let filePath = '';
+        let args = [];
+        let useTerminal = false;
+        let runAsAdmin = false;
+        if (typeof cfg === 'object' && cfg) {
+            filePath = typeof cfg.path === 'string' ? cfg.path : '';
+            args = Array.isArray(cfg.args) ? cfg.args.filter(a => typeof a === 'string') : [];
+            useTerminal = !!cfg.useTerminal;
+            runAsAdmin = !!cfg.runAsAdmin;
+        } else if (typeof cfg === 'string') {
+            filePath = cfg;
+        }
+        if (!filePath) return { ok: false, msg: '路径无效' };
+        if (!fs.existsSync(filePath)) return { ok: false, msg: '文件不存在' };
+        let proc;
+        if (runAsAdmin) {
+            const esc = (s) => String(s).replace(/"/g, '""');
+            let psCmd = 'Start-Process -FilePath "' + esc(filePath) + '"';
+            if (args.length) psCmd += ' -ArgumentList ' + args.map(a => '"' + esc(a) + '"').join(',');
+            psCmd += ' -Verb RunAs';
+            const enc = Buffer.from(psCmd, 'utf16le').toString('base64');
+            proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { detached: false, stdio: 'ignore', windowsHide: false });
+        } else if (useTerminal) {
+            const cq = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+            // wt 新窗口运行 cmd /c 启动目标，等同手动 wt.exe -w new cmd /c "路径"，日志显示在 wt 窗口内
+            const wtArgs = ['-w', 'new', 'cmd', '/c', cq(filePath)].concat(args.map(a => cq(a)));
+            console.log('[launch-debug] exe         :', filePath);
+            console.log('[launch-debug] spawn args  :', JSON.stringify(wtArgs));
+            console.log('[launch-debug] full cmd    :', 'wt.exe ' + wtArgs.join(' '));
+            proc = spawn('wt.exe', wtArgs, { detached: false, stdio: 'inherit', windowsHide: false, windowsVerbatimArguments: true });
+            proc.on('exit', (code) => console.log('[launch-debug] wt exit code:', code));
+        } else if (args.length) {
+            proc = spawn(filePath, args, { cwd: path.dirname(filePath), detached: true, stdio: 'ignore', windowsHide: false });
+        } else {
+            const err = await shell.openPath(filePath);
+            if (err) return { ok: false, msg: err };
+            return { ok: true };
+        }
+        proc.on('error', (e) => {
+            dialog.showErrorBox('启动失败', String(e && e.message || e));
+        });
+        proc.unref();
+        return { ok: true };
+    } catch (e) {
+        dialog.showErrorBox('启动失败', String(e && e.message || e));
+        return { ok: false, msg: String(e && e.message || e) };
+    }
+});
+let iconCacheDir = null;
+function iconCachePath(p) {
+    if (!iconCacheDir) iconCacheDir = path.join(app.getPath('userData'), 'games-icons-cache');
+    try { if (!fs.existsSync(iconCacheDir)) fs.mkdirSync(iconCacheDir, { recursive: true }); } catch (e) {}
+    const h = crypto.createHash('md5').update(String(p)).digest('hex');
+    return path.join(iconCacheDir, h + '.txt');
+}
+// 外部应用库：读取 exe 内嵌大图标（返回 base64 dataURL，失败返回 null）
+ipcMain.handle('games-get-icon', async (event, filePath) => {
+    try {
+        if (typeof filePath !== 'string' || !filePath) return null;
+        let realPath = filePath;
+        if (/\.lnk$/i.test(filePath)) {
+            const t = await resolveLnkTarget(filePath);
+            if (t) realPath = t;
+        }
+        if (!fs.existsSync(realPath)) return null;
+        const cFile = iconCachePath(realPath);
+        if (fs.existsSync(cFile)) {
+            try {
+                const c = fs.readFileSync(cFile, 'utf8');
+                if (c && c.indexOf('data:') === 0) return c;
+            } catch (e) {}
+        }
+        let result = null;
+        if (/\.(url|website)$/i.test(realPath)) {
+            const u = await getUrlIcon(realPath);
+            if (u) result = u;
+        }
+        if (result === null && /\.[eE][xX][eE]$/.test(realPath)) {
+            const hi = extractExeIcon(realPath);
+            if (hi) result = hi;
+        }
+        if (result === null) {
+            const icon = await app.getFileIcon(realPath, { size: 'large' });
+            if (icon && !icon.isEmpty()) result = 'data:image/png;base64,' + icon.toPNG().toString('base64');
+        }
+        if (result) {
+            try { fs.writeFileSync(cFile, result); } catch (e) {}
+        }
+        return result;
+    } catch (e) {
+        console.warn('[main] games-get-icon 失败:', e && e.message);
+        return null;
+    }
+});
+// 外部应用库：提取 exe 内全部可用图标（返回 [{dataUrl,label}]，按尺寸降序）
+ipcMain.handle('games-get-icons', async (event, filePath) => {
+    try {
+        if (typeof filePath !== 'string' || !filePath) return [];
+        let realPath = filePath;
+        if (/\.lnk$/i.test(filePath)) {
+            const t = await resolveLnkTarget(filePath);
+            if (t) realPath = t;
+        }
+        if (!fs.existsSync(realPath)) return [];
+        if (/\.(url|website)$/i.test(realPath)) {
+            const u = await getUrlIcon(realPath);
+            if (u) return [{ dataUrl: u, label: '快捷方式图标' }];
+        }
+        if (/\.exe$/i.test(realPath)) {
+            const list = extractExeIcon(realPath, true);
+            if (list && list.length) {
+                return list
+                    .sort((a, b) => (b.w * b.h) - (a.w * a.h))
+                    .map(x => ({ dataUrl: x.dataUrl, label: x.w + 'x' + x.h }));
+            }
+        }
+        const icon = await app.getFileIcon(realPath, { size: 'large' });
+        if (!icon || icon.isEmpty()) return [];
+        return [{ dataUrl: 'data:image/png;base64,' + icon.toPNG().toString('base64'), label: '系统图标' }];
+    } catch (e) {
+        console.warn('[main] games-get-icons 失败:', e && e.message);
+        return [];
+    }
+});
+// 从 .url 快捷方式文件内提取图标（解析 INI 的 IconFile 字段），成功返回 dataURL，失败返回 null
+async function getUrlIcon(urlPath) {
+    try {
+        let text = '';
+        try { text = fs.readFileSync(urlPath, 'utf8'); } catch (e) { text = ''; }
+        if (!text) return null;
+        const m = text.match(/^\s*IconFile\s*=\s*(.+?)\s*$/im);
+        if (!m || !m[1]) return null;
+        let iconPath = String(m[1]).trim();
+        if (iconPath.charAt(0) === '"' && iconPath.charAt(iconPath.length - 1) === '"') iconPath = iconPath.slice(1, -1);
+        iconPath = iconPath.replace(/%([^%]+)%/g, function(_, k) { return process.env[k] || ''; });
+        if (!fs.existsSync(iconPath)) return null;
+        if (/\.exe$/i.test(iconPath)) {
+            const hi = extractExeIcon(iconPath);
+            if (hi) return hi;
+        }
+        const icon = await app.getFileIcon(iconPath, { size: 'large' });
+        if (!icon || icon.isEmpty()) return null;
+        return 'data:image/png;base64,' + icon.toPNG().toString('base64');
+    } catch (e) {
+        console.warn('[main] getUrlIcon 失败:', e && e.message);
+        return null;
+    }
+}
+// 外部应用库：选择外部图标文件（ico/png 等图片），返回 dataURL
+ipcMain.handle('games-pick-icon', async () => {
+    const { dialog } = require('electron');
+    try {
+        const result = await dialog.showOpenDialog(mainWindow, {
+            title: '选择图标文件',
+            properties: ['openFile'],
+            filters: [{ name: '图标文件', extensions: ['ico', 'png', 'jpg', 'jpeg', 'bmp', 'webp'] }]
+        });
+        if (result.canceled || !result.filePaths.length) return null;
+        const img = nativeImage.createFromPath(result.filePaths[0]);
+        if (!img || img.isEmpty()) return null;
+        return { dataUrl: 'data:image/png;base64,' + img.toPNG().toString('base64') };
+    } catch (e) {
+        console.warn('[main] games-pick-icon 失败:', e && e.message);
+        return null;
+    }
 });
 // 单实例锁（确保只有一个实例运行）
 const gotTheLock = app.requestSingleInstanceLock();
