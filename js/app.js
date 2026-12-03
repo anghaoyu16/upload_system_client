@@ -1166,6 +1166,8 @@
   }
 
   function equalizeAppearanceCards() {
+    var ag = document.querySelector('.appearance-grid');
+    if (!ag || ag.style.display === 'none' || !ag.offsetParent) return;
     var cards = document.querySelectorAll('.appearance-grid .card');
     if (!cards.length) return;
     var maxH = 0;
@@ -1991,9 +1993,9 @@
 
   function bindDragDrop(container, type) {
     if (type !== 'work' && type !== 'resource') return;
-    if (type === 'resource' && !(userInfo && (userInfo.is_developer || forceDeveloper))) return;
     if (container._dragAbort) container._dragAbort.abort();
     container._dragAbort = new AbortController();
+    if (type === 'resource' && !(userInfo && (userInfo.is_developer || forceDeveloper))) return;
     const signal = { signal: container._dragAbort.signal };
     let dragTargetDir = '';
 
@@ -2443,6 +2445,7 @@
       $('generic-dialog-input').style.display = 'none';
       $('generic-dialog-cancel').style.display = '';
       $('generic-dialog').classList.add('show');
+      playSoundFx('dialogIn');
       var keyHandler;
       function cleanup(ok) {
         document.removeEventListener('keydown', keyHandler);
@@ -2580,12 +2583,14 @@
       $('generic-dialog-input').value = defaultValue || '';
       $('generic-dialog-cancel').style.display = '';
       $('generic-dialog').classList.add('show');
+      playSoundFx('dialogIn');
       $('generic-dialog-input').focus();
       $('generic-dialog-input').select();
       var keyHandler;
       function cleanup(value) {
         document.removeEventListener('keydown', keyHandler);
         $('generic-dialog').classList.remove('show');
+        playSoundFx('dialogOut');
         resolve(value);
       }
       $('generic-dialog-confirm').onclick = function() { cleanup($('generic-dialog-input').value); };
@@ -3916,6 +3921,8 @@
   }
 
   async function init() {
+    initBrowserHomeManage();
+    initStartupTab();
     if (localStorage.getItem('skipAnim') === 'true') {
       document.body.classList.add('no-anim');
     }
@@ -4004,6 +4011,11 @@
       newTab(_pendingExternalUrl);
     }
     _networkDeferred = !!_pendingExternalUrl;
+    // 每次启动默认选项卡（外部协议启动时不切）
+    var startupTabAtLaunch = localStorage.getItem('startupTab') || 'home';
+    if (startupTabAtLaunch !== 'home' && !_pendingExternalUrl) {
+      switchPage(startupTabAtLaunch);
+    }
     // 启动动画
     var splashEl = $('splash-screen');
     var splashRingFg = $('splash-ring-fg');
@@ -4325,8 +4337,8 @@
     ensureDownloadCancelHandler();
 
     if (!_networkDeferred) {
-      $('network-overlay').classList.remove('hidden');
-      $('network-overlay').classList.add('show');
+      $('network-overlay')._shouldShow = true;
+      updateNetworkOverlayVisibility();
       updateNetworkSelector();
       startNetworkMonitor();
       startResourcePolling();
@@ -4456,8 +4468,7 @@
     initBackend().then(function() {
       if (!_networkDeferred && !activeBackend) {
         $('network-overlay')._shouldShow = true;
-        $('network-overlay').classList.remove('hidden');
-        $('network-overlay').classList.add('show');
+        updateNetworkOverlayVisibility();
       }
       refreshBackendList();
     });
@@ -5717,6 +5728,7 @@
         cardStyleDirty = false;
       } else {
         cardStyleAdvView.classList.remove('game-ttt-open');
+        requestAnimationFrame(equalizeAppearanceCards);
       }
     }
     if (cardStyleAdvBtn && cardStyleAdvView) {
@@ -5907,7 +5919,7 @@
       var cfg = {};
       for (var k in cardStyleDefaults) cfg[k] = cardStyleVal(k);
       localStorage.setItem('cardStyleCfg', JSON.stringify(cfg));
-      console.log('[卡片样式] 保存 cardStyleCfg =', JSON.stringify(cfg));
+      return cfg;
     }
     function cardStyleLoad() {
       var raw = localStorage.getItem('cardStyleCfg');
@@ -5917,16 +5929,17 @@
       for (var k in cardStyleDefaults) {
         if (cfg[k] === undefined || cfg[k] === null) cfg[k] = cardStyleDefaults[k];
       }
-      console.log('[卡片样式] 加载 cardStyleCfg =', JSON.stringify(cfg));
       return cfg;
     }
-    function cardStyleLabels() {
-      document.querySelectorAll('#card-style-root input[type=range], #card-style-adv-view input[type=range]').forEach(function(r) {
-        var lbl = document.getElementById(r.id + '-value') || document.getElementById(r.id.replace(/-slider$/, '-value'));
-        if (!lbl) return;
-        var pct = r.id.indexOf('glow-int') > -1 || r.id.indexOf('opacity') > -1 || r.id === 'cs-hov-scale';
-        lbl.textContent = pct ? r.value + '%' : r.value + 'px';
-      });
+    function cardStyleUpdateLabel(r) {
+      var lbl = document.getElementById(r.id + '-value') || document.getElementById(r.id.replace(/-slider$/, '-value'));
+      if (!lbl) return;
+      var pct = r.id.indexOf('glow-int') > -1 || r.id.indexOf('opacity') > -1 || r.id === 'cs-hov-scale';
+      lbl.textContent = pct ? r.value + '%' : r.value + 'px';
+    }
+    function cardStyleLabels(el) {
+      if (el) { cardStyleUpdateLabel(el); return; }
+      document.querySelectorAll('#card-style-root input[type=range], #card-style-adv-view input[type=range]').forEach(cardStyleUpdateLabel);
     }
     function hexA(hex, a) {
       hex = (hex || '#000000').replace('#', '');
@@ -5938,7 +5951,6 @@
 
     function cardStyleApply(cfg) {
       cfg = cfg || {};
-      console.log('[卡片样式] 应用样式 配置键数=' + Object.keys(cfg).length + ' cfg=' + JSON.stringify(cfg));
       var rs = document.documentElement.style;
       rs.setProperty('--card-radius', (parseInt(cfg['card-radius-slider']) || 10) + 'px');
       rs.setProperty('--page-radius', (parseInt(cfg['page-radius-slider']) || 8) + 'px');
@@ -6010,8 +6022,8 @@
       clearTimeout(cardStyleSaveTimer);
       cardStyleSaveTimer = setTimeout(function() {
         cardStyleSaveTimer = null;
-        cardStyleSave();
-        cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(cardStyleLoad()) !== JSON.stringify(cardStyleCfgAtOpen) : false;
+        var saved = cardStyleSave();
+        cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(saved) !== JSON.stringify(cardStyleCfgAtOpen) : false;
       }, 400);
     }
     function scheduleApplyTheme() {
@@ -6042,7 +6054,7 @@
             }
           }
         }
-        cardStyleLabels();
+        cardStyleLabels(inp);
         cardStyleDirty = true;
         cardStyleScheduleApply();
         cardStyleScheduleSave();
@@ -6050,8 +6062,9 @@
       if (inp.type === 'range') {
         inp.addEventListener('change', function() {
           clearTimeout(cardStyleSaveTimer);
-          cardStyleSave();
-          cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(cardStyleLoad()) !== JSON.stringify(cardStyleCfgAtOpen) : false;
+          var saved = cardStyleSave();
+          cardStyleLabels();
+          cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(saved) !== JSON.stringify(cardStyleCfgAtOpen) : false;
         });
       }
     });
@@ -6063,7 +6076,8 @@
       cardStyleLabels();
       cardStyleApply(cardStyleLoad());
       document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t2) { updateCardStyleRows(t2); });
-      cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(cardStyleLoad()) !== JSON.stringify(cardStyleCfgAtOpen) : false;
+      var resetSaved = cardStyleSave();
+      cardStyleDirty = cardStyleCfgAtOpen ? JSON.stringify(resetSaved) !== JSON.stringify(cardStyleCfgAtOpen) : false;
       showToast('自定义卡片样式', '已恢复默认设置', 'info', 2000);
     }
     function confirmCardStyleReset() {
@@ -6104,6 +6118,7 @@
       cardStyleSave();
       cardStyleApply(cardStyleLoad());
     }
+    cardStyleLabels();
     document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t3) { updateCardStyleRows(t3); });
 
     $('auto-start-toggle').addEventListener('change', toggleAutoStart);
@@ -9613,6 +9628,10 @@
   browserTabs = browserTabs.map(t => ({ ...t, url: (t.url && t.url !== 'about:blank') ? t.url.replaceAll('\x60', '') : '' }));
   let activeTabId = null;
   let browserHistory = JSON.parse(localStorage.getItem('browserHistory') || '[]');
+  let browserHomeHidden = JSON.parse(localStorage.getItem('browserHomeHidden') || '[]');
+  if (!Array.isArray(browserHomeHidden)) browserHomeHidden = [];
+  let browserHomeCustom = JSON.parse(localStorage.getItem('browserHomeCustom') || '[]');
+  if (!Array.isArray(browserHomeCustom)) browserHomeCustom = [];
 
   let xxtTabs = [];
   let xxtActiveTabId = null;
@@ -11478,7 +11497,280 @@
     $('browser-webview-container').style.display = 'none';
     $('browser-history').style.display = '';
     $('browser-url').value = '';
+    renderHome();
+  }
+  function renderHome() {
+    const el = $('browser-history');
+    const hiddenSet = new Set(browserHomeHidden);
+    function _homeDomain(u) {
+      try { return new URL(u).hostname.replace(/^\.www\./, ''); } catch(e) { return u || ''; }
+    }
+    const _domainMap = {};
+    browserHistory.forEach(function(h) {
+      if (hiddenSet.has(h.url)) return;
+      const dom = _homeDomain(h.url);
+      const prev = _domainMap[dom];
+      if (!prev || (h.count || 1) > (prev.count || 1)) {
+        _domainMap[dom] = h;
+      }
+    });
+    const items = Object.keys(_domainMap).map(function(k) { return _domainMap[k]; }).sort(function(a, b) { return (b.time || 0) - (a.time || 0); }).slice(0, 7);
+    const total = items.length + 1;
+    let html = '<div class="browser-home-grid" data-total="' + total + '">';
+    items.forEach(function(h) {
+      html += '<div class="browser-home-card" data-url="' + escapeHtml(h.url) + '">';
+      html += '<div class="browser-home-icon">' + (h.favicon ? '<img src="' + escapeHtml(h.favicon) + '">' : '<i class="fa-solid fa-globe"></i>') + '</div>';
+      html += '<button class="browser-home-del" data-url="' + escapeHtml(h.url) + '" title="删除"><i class="fa-solid fa-xmark"></i></button>';
+      html += '<div class="browser-home-title">' + escapeHtml(h.title || h.url) + '</div></div>';
+    });
+    html += '<div class="browser-home-card browser-home-history" data-act="history"><div class="browser-home-icon"><i class="fa-solid fa-clock-rotate-left"></i></div><div class="browser-home-title">历史记录</div></div>';
+    browserHomeCustom.forEach(function(c) {
+      html += '<div class="browser-home-card browser-home-custom" data-url="' + escapeHtml(c.url) + '">';
+      html += '<div class="browser-home-icon">' + (c.favicon ? '<img src="' + escapeHtml(c.favicon) + '">' : '<i class="fa-solid fa-globe"></i>') + '</div>';
+      html += '<button class="browser-home-del browser-home-custom-del" data-url="' + escapeHtml(c.url) + '" title="删除"><i class="fa-solid fa-xmark"></i></button>';
+      html += '<div class="browser-home-title">' + escapeHtml(c.title || c.url) + '</div></div>';
+    });
+    if (browserHomeCustom.length < 16) {
+      html += '<div class="browser-home-card browser-home-add" data-act="add-custom"><div class="browser-home-icon"><i class="fa-solid fa-plus"></i></div><div class="browser-home-title">添加</div></div>';
+    }
+    html += '</div>';
+    el.innerHTML = html;
+    el.querySelectorAll('.browser-home-card[data-url]').forEach(function(card) {
+      card.addEventListener('click', function() { browserNavigate(card.getAttribute('data-url')); });
+    });
+    const histCard = el.querySelector('.browser-home-history');
+    if (histCard) histCard.addEventListener('click', function() { showFullHistory(); });
+    const addCard = el.querySelector('.browser-home-add');
+    if (addCard) addCard.addEventListener('click', promptAddCustom);
+    el.querySelectorAll('.browser-home-custom-del').forEach(function(btn) {
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const url = btn.getAttribute('data-url');
+        showConfirm('确认删除该自定义标签页吗', '删除后将不再主页显示该标签页').then(function(ok) {
+          if (!ok) return;
+          browserHomeCustom = browserHomeCustom.filter(function(c) { return c.url !== url; });
+          localStorage.setItem('browserHomeCustom', JSON.stringify(browserHomeCustom));
+          renderHome();
+        });
+      });
+    });
+    el.querySelectorAll('.browser-home-del').forEach(function(btn) {
+      if (btn.classList.contains('browser-home-custom-del')) return;
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const url = btn.getAttribute('data-url');
+        showConfirm('确认删除该标签页吗', '删除将不再主页显示该标签页\n可在"设置"-"浏览器"-"浏览器主页标签页"中拉回').then(function(ok) {
+          if (!ok) return;
+          if (browserHomeHidden.indexOf(url) === -1) browserHomeHidden.push(url);
+          localStorage.setItem('browserHomeHidden', JSON.stringify(browserHomeHidden));
+          renderHome();
+        });
+      });
+    });
+  }
+  function promptAddCustom() {
+    showPrompt('添加自定义标签页', '输入网址 如 https://example.com', '').then(function(url) {
+      if (!url) return;
+      url = url.trim();
+      if (!url) return;
+      if (!/^https?:\/\//i.test(url)) {
+        if (url.includes('.') && !url.includes(' ')) {
+          url = (url.startsWith('localhost') ? 'http://' : 'https://') + url;
+        } else {
+          showToast('请输入正确的网址', '', 'error', 3000);
+          return;
+        }
+      }
+      if (browserHomeCustom.some(function(c) { return c.url === url; })) {
+        showToast('该网址已存在', '', 'warning', 3000);
+        return;
+      }
+      if (browserHomeCustom.length >= 16) {
+        showToast('最多添加16个自定义标签页', '', 'warning', 3000);
+        return;
+      }
+      const item = { url: url, title: url, favicon: '' };
+      browserHomeCustom.push(item);
+      localStorage.setItem('browserHomeCustom', JSON.stringify(browserHomeCustom));
+      renderHome();
+      showToast('已添加', '', 'success', 2000);
+      fetchCustomFavicon(item);
+    });
+  }
+  function fetchCustomFavicon(item) {
+    const wv = document.createElement('webview');
+    wv.setAttribute('allowpopups', '');
+    wv.setAttribute('partition', 'persist:browser');
+    wv.src = item.url;
+    wv.style.cssText = 'width:1px;height:1px;position:fixed;top:-100px;left:-100px;visibility:hidden;';
+    document.body.appendChild(wv);
+    let done = false;
+    const cleanup = function() {
+      if (done) return;
+      done = true;
+      try { if (wv.parentNode) wv.parentNode.removeChild(wv); } catch (e) {}
+    };
+    const timer = setTimeout(function() { cleanup(); }, 15000);
+    wv.addEventListener('page-favicon-updated', function(e) {
+      if (e.favicons && e.favicons.length > 0) {
+        clearTimeout(timer);
+        const fav = e.favicons.find(function(u) { return !/\.ico(\?|#|$)/i.test(u); }) || e.favicons[0];
+        if (fav) {
+          const ix = browserHomeCustom.findIndex(function(c) { return c.url === item.url; });
+          if (ix !== -1) {
+            browserHomeCustom[ix].favicon = fav;
+            localStorage.setItem('browserHomeCustom', JSON.stringify(browserHomeCustom));
+            renderHome();
+          }
+        }
+        cleanup();
+      }
+    });
+    wv.addEventListener('did-fail-load', function() { clearTimeout(timer); cleanup(); });
+  }
+
+  function showFullHistory() {
+    browserTabs.forEach(t => {
+      if (t.webview) t.webview.style.display = 'none';
+    });
+    $('browser-webview-container').style.display = 'none';
+    $('browser-history').style.display = '';
+    $('browser-url').value = '';
     renderHistory();
+  }
+
+  function renderHomeManageList() {
+    const list = $('browser-home-manage-list');
+    if (!list) return;
+    const hidden = browserHomeHidden;
+    if (!hidden.length) {
+      list.innerHTML = '<div class="browser-home-manage-empty">暂无隐藏的标签页</div>';
+      return;
+    }
+    let html = '';
+    hidden.forEach(function(url) {
+      const h = browserHistory.find(function(x) { return x.url === url; });
+      html += '<div class="browser-home-manage-item">';
+      html += '<div class="browser-home-manage-icon">' + (h && h.favicon ? '<img src="' + escapeHtml(h.favicon) + '">' : '<i class="fa-solid fa-globe"></i>') + '</div>';
+      html += '<div class="browser-home-manage-title">' + escapeHtml((h && h.title) || url) + '</div>';
+      html += '<button class="browser-home-manage-restore" data-url="' + escapeHtml(url) + '">拉回</button>';
+      html += '</div>';
+    });
+    list.innerHTML = html;
+    list.querySelectorAll('.browser-home-manage-restore').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        const url = btn.getAttribute('data-url');
+        const ix = browserHomeHidden.indexOf(url);
+        if (ix !== -1) browserHomeHidden.splice(ix, 1);
+        localStorage.setItem('browserHomeHidden', JSON.stringify(browserHomeHidden));
+        renderHomeManageList();
+        renderHome();
+      });
+    });
+  }
+  function initBrowserHomeManage() {
+    const btn = $('browser-home-manage-btn');
+    const wrap = $('browser-home-manage-wrap');
+    if (!btn || !wrap) return;
+    btn.addEventListener('click', function() {
+      renderHomeManageList();
+      if (wrap.classList.contains('show')) { wrap.classList.remove('show'); return; }
+      const r = btn.getBoundingClientRect();
+      const w = wrap.offsetWidth || 380;
+      const h = wrap.offsetHeight || 420;
+      let left = r.left;
+      if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+      let top = r.bottom + 8;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+      wrap.style.left = left + 'px';
+      wrap.style.top = top + 'px';
+      wrap.classList.add('show');
+    });
+    const closeBtn = $('browser-home-manage-close');
+    if (closeBtn) closeBtn.addEventListener('click', function() { wrap.classList.remove('show'); });
+    document.addEventListener('click', function(e) {
+      if (!wrap.classList.contains('show')) return;
+      if (!wrap.contains(e.target) && !btn.contains(e.target)) {
+        wrap.classList.remove('show');
+      }
+    });
+  }
+
+  // ========== 每次启动时的默认选项卡 ==========
+  var startupTabOptions = [
+    { page: 'home', name: '主页', icon: 'fa-house' },
+    { page: 'search', name: '搜索作业', icon: 'fa-magnifying-glass' },
+    { page: 'games', name: '游戏', icon: 'fa-gamepad' },
+    { page: 'downloads', name: '下载列表', icon: 'fa-download' },
+    { page: 'appearance', name: '个性化', icon: 'fa-brush' },
+    { page: 'browser', name: '浏览器', icon: 'fa-globe' },
+    { page: 'announcements', name: '公告', icon: 'fa-bullhorn' },
+    { page: 'xxt', name: '学习通', icon: 'fa-graduation-cap' },
+    { page: 'python', name: 'Python', icon: 'fa-brands fa-python' },
+    { page: 'mmd', name: 'MMD模型', icon: 'fa-cubes' },
+    { page: 'desktop-clone', name: '桌面分身', icon: 'fa-clone' },
+    { page: 'settings', name: '设置', icon: 'fa-gear' }
+  ];
+  function startupTabName(p) {
+    var i, f;
+    for (i = 0; i < startupTabOptions.length; i++) {
+      f = startupTabOptions[i];
+      if (f.page === p) return f.name;
+    }
+    return '主页';
+  }
+  function renderStartupTabList() {
+    const list = $('startup-tab-list');
+    if (!list) return;
+    const cur = localStorage.getItem('startupTab') || 'home';
+    let html = '';
+    startupTabOptions.forEach(function(t) {
+      const on = t.page === cur;
+      html += '<div class="browser-home-manage-item' + (on ? ' startup-tab-on' : '') + '" data-page="' + t.page + '" style="cursor:pointer;">';
+      html += '<div class="browser-home-manage-icon"><i class="fa-solid ' + t.icon + '"></i></div>';
+      html += '<div class="browser-home-manage-title">' + t.name + '</div>';
+      html += on ? '<i class="fa-solid fa-check" style="color:var(--theme);"></i>' : '';
+      html += '</div>';
+    });
+    list.innerHTML = html;
+    list.querySelectorAll('.browser-home-manage-item').forEach(function(item) {
+      item.addEventListener('click', function() {
+        const page = item.getAttribute('data-page');
+        localStorage.setItem('startupTab', page);
+        const curEl = $('startup-tab-current');
+        if (curEl) curEl.textContent = startupTabName(page);
+        $('startup-tab-wrap').classList.remove('show');
+        renderStartupTabList();
+        showToast('默认选项卡已变更', '下次启动时将打开' + startupTabName(page), 'success');
+      });
+    });
+  }
+  function initStartupTab() {
+    const btn = $('startup-tab-btn');
+    const wrap = $('startup-tab-wrap');
+    if (!btn || !wrap) return;
+    const curEl = $('startup-tab-current');
+    if (curEl) curEl.textContent = startupTabName(localStorage.getItem('startupTab') || 'home');
+    btn.addEventListener('click', function() {
+      renderStartupTabList();
+      if (wrap.classList.contains('show')) { wrap.classList.remove('show'); return; }
+      const r = btn.getBoundingClientRect();
+      const w = wrap.offsetWidth || 380;
+      const h = wrap.offsetHeight || 420;
+      let left = r.left;
+      if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+      let top = r.bottom + 8;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+      wrap.style.left = left + 'px';
+      wrap.style.top = top + 'px';
+      wrap.classList.add('show');
+    });
+    const closeBtn = $('startup-tab-close');
+    if (closeBtn) closeBtn.addEventListener('click', function() { wrap.classList.remove('show'); });
+    document.addEventListener('click', function(e) {
+      if (!wrap.classList.contains('show')) return;
+      if (!wrap.contains(e.target) && !btn.contains(e.target)) wrap.classList.remove('show');
+    });
   }
 
   function browserNavigate(input) {
@@ -12378,8 +12670,19 @@
   function addHistory(title, url) {
     if (!url || url === 'about:blank') return;
     const tab = browserTabs.find(t => t.id === activeTabId);
-    browserHistory = browserHistory.filter(h => h.url !== url);
-    browserHistory.unshift({ title, url, favicon: tab ? tab.favicon || '' : '', time: Date.now() });
+    var idx = browserHistory.findIndex(h => h.url === url);
+    var record;
+    if (idx !== -1) {
+      record = browserHistory[idx];
+      record.count = (record.count || 1) + 1;
+      record.title = title;
+      if (tab && tab.favicon) record.favicon = tab.favicon;
+      record.time = Date.now();
+      browserHistory.splice(idx, 1);
+    } else {
+      record = { title: title, url: url, favicon: tab ? tab.favicon || '' : '', time: Date.now(), count: 1 };
+    }
+    browserHistory.unshift(record);
     if (browserHistory.length > 50) browserHistory = browserHistory.slice(0, 50);
     localStorage.setItem('browserHistory', JSON.stringify(browserHistory));
   }

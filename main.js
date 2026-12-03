@@ -2332,9 +2332,7 @@ if (process.argv.includes('--hidden')) {
             } catch (e) { autoStartEnabled = false; }
         }
         app.setLoginItemSettings({
-            openAtLogin: autoStartEnabled,
-            openAsHidden: true,
-            args: ['--hidden']
+            openAtLogin: autoStartEnabled
         });
         if (!fs.existsSync(autoStartConfigPath)) {
             fs.writeFileSync(autoStartConfigPath, JSON.stringify({ enabled: false }));
@@ -2462,9 +2460,7 @@ if (process.argv.includes('--hidden')) {
             const configPath = path.join(app.getPath('userData'), 'auto-start.json');
             fs.writeFileSync(configPath, JSON.stringify({ enabled: !!enable }));
             app.setLoginItemSettings({
-                openAtLogin: !!enable,
-                openAsHidden: true,
-                args: ['--hidden']
+                openAtLogin: !!enable
             });
         });
 

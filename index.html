@@ -1119,6 +1119,16 @@
             </div>
             <div class="settings-item">
               <div>
+                <div class="settings-label">每次启动时的默认选项卡</div>
+                <div class="settings-desc">启动完成后默认打开的页面</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="startup-tab-current" style="font-size:13px;color:var(--text);">主页</span>
+                <button class="btn btn-outline btn-sm" id="startup-tab-btn"><i class="fa-solid fa-sliders"></i> 更改</button>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div>
                 <div class="settings-label">检查更新</div>
                 <div class="settings-desc">通过选定的后端地址检测新版本</div>
               </div>
@@ -1405,6 +1415,13 @@
                 <input type="checkbox" id="browser-hide-shortcut-toggle" checked>
                 <span class="slider"></span>
               </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-table-cells-large"></i> 浏览器主页标签页</div>
+                <div class="settings-desc">管理已从浏览器主页隐藏的标签页，可重新拉回主页显示</div>
+              </div>
+              <button class="btn btn-outline btn-sm btn-browser-home-manage" id="browser-home-manage-btn"><i class="fa-solid fa-sliders"></i> 管理</button>
             </div>
             <div class="settings-item">
               <div>
@@ -2253,6 +2270,20 @@
 </div>
 
 <div id="toast-container"></div>
+<div class="browser-home-manage-wrap" id="browser-home-manage-wrap">
+  <div class="browser-home-manage-header">
+    <span>已隐藏的标签页</span>
+    <button class="browser-home-manage-close" id="browser-home-manage-close"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+  <div class="browser-home-manage-list" id="browser-home-manage-list"></div>
+</div>
+<div class="browser-home-manage-wrap" id="startup-tab-wrap">
+  <div class="browser-home-manage-header">
+    <span>默认选项卡</span>
+    <button class="browser-home-manage-close" id="startup-tab-close"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+  <div class="browser-home-manage-list" id="startup-tab-list"></div>
+</div>
 
 <video class="overlay-bg" id="bg-video" style="display:none;" loop playsinline></video>
 <img class="overlay-bg" id="bg-image" style="display:none;">
