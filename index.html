@@ -1189,6 +1189,13 @@
               </div>
               <button class="btn btn-outline btn-sm" id="register-image-viewer-btn">设为默认文件查看器</button>
             </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-video"></i> 设为默认视频播放器</div>
+                <div class="settings-desc">注册为 mp4/webm/mkv/mov/avi/wmv/flv/m4v/3gp/ogv 等视频格式的默认打开程序</div>
+              </div>
+              <button class="btn btn-outline btn-sm" id="register-video-player-btn">设为默认视频播放器</button>
+            </div>
             </div>
             <div class="settings-panel" id="panel-window">
             <div class="settings-item">
@@ -2033,6 +2040,60 @@
         </div>
       </div>
 
+      <div class="page" id="page-video-player">
+        <div class="video-player-container">
+          <div class="video-player-toolbar">
+            <div class="video-player-toolbar-actions">
+              <button class="btn btn-outline btn-sm" id="video-player-submit" title="提交到作业"><i class="fa-solid fa-upload"></i> 提交到作业</button>
+              <button class="btn btn-outline btn-sm" id="video-player-save" title="另存为"><i class="fa-solid fa-floppy-disk"></i> 另存为</button>
+              <button class="btn btn-outline btn-sm" id="video-player-close" title="关闭"><i class="fa-solid fa-xmark"></i> 关闭</button>
+            </div>
+          </div>
+          <div class="video-player-screen" id="video-player-body">
+            <video id="video-player-video" playsinline preload="auto"></video>
+            <div class="video-player-status-mask" id="video-player-status-mask"><i class="fa-solid fa-play"></i></div>
+            <div class="video-player-forward-hint" id="video-player-forward-hint"><i class="fa-solid fa-forward"></i><span>2.0倍 快进中</span></div>
+            <div id="video-player-placeholder">等待打开视频文件...</div>
+          </div>
+          <div class="video-player-controls" id="video-player-controls">
+            <input type="range" class="video-player-progress" id="video-player-progress" min="0" max="100" value="0" step="any" title="播放进度">
+            <div class="video-player-controls-row">
+              <div class="video-player-controls-left">
+                <button class="video-player-btn" id="video-player-play" title="播放/暂停"><i class="fa-solid fa-play"></i></button>
+                <span class="video-player-time"><span id="video-player-time-current">0:00</span> / <span id="video-player-time-total">0:00</span></span>
+              </div>
+              <div class="video-player-controls-right">
+                <label class="vp-auto-hide-wrap" title="自动隐藏播放页面">
+                  <span class="vp-auto-hide-label">自动隐藏播放页面</span>
+                  <button class="vp-toggle-switch" id="video-player-auto-hide"></button>
+                </label>
+                <div class="video-player-popup-wrap">
+                  <button class="video-player-btn" id="video-player-rate" title="播放速度"><i class="fa-solid fa-gauge-high"></i><span id="video-player-rate-text">1x</span></button>
+                  <div class="video-player-popup" id="video-player-rate-popup">
+                    <button class="vp-rate-option" data-rate="0.5">0.5x</button>
+                    <button class="vp-rate-option" data-rate="0.75">0.75x</button>
+                    <button class="vp-rate-option" data-rate="1">1x</button>
+                    <button class="vp-rate-option" data-rate="1.25">1.25x</button>
+                    <button class="vp-rate-option" data-rate="1.5">1.5x</button>
+                    <button class="vp-rate-option" data-rate="2">2x</button>
+                  </div>
+                </div>
+                <div class="video-player-popup-wrap">
+                  <span class="vp-hotkey">V</span>
+                  <button class="video-player-btn" id="video-player-volume" title="音量"><i class="fa-solid fa-volume-high"></i></button>
+                  <div class="video-player-popup" id="video-player-volume-popup">
+                    <i class="fa-solid fa-volume-low"></i>
+                    <input type="range" id="video-player-volume-slider" min="0" max="1" step="0.05" value="1" title="音量">
+                  </div>
+                </div>
+                <span class="vp-hotkey">H</span>
+                <button class="video-player-btn" id="video-player-fullscreen" title="全屏"><i class="fa-solid fa-expand"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="page" id="page-log">
         <div class="card" style="flex:1;display:flex;flex-direction:column;">
           <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
@@ -2277,7 +2338,7 @@
     <div id="folder-picker-tree" style="max-height:360px;overflow-y:auto;padding:8px 0;">加载中...</div>
     <div class="modal-actions">
       <button class="btn btn-outline" id="folder-picker-cancel">取消</button>
-      <button class="btn btn-primary" id="folder-picker-confirm" disabled>确定</button>
+      <button class="btn btn-primary" id="folder-picker-confirm">确定</button>
     </div>
   </div>
 </div>

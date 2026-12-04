@@ -1038,7 +1038,8 @@ ipcMain.handle('games-pick-icon', async () => {
     }
 });
 // ======== 文件查看器：图片扩展名匹配辅助 ========
-const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const VIDEO_FILE_RE = /\.(mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
 function findImageFileArgument(args) {
     if (!args) return null;
     const parts = [];
@@ -1138,7 +1139,11 @@ if (!gotTheLock) {
                 if (mainWindow.isMinimized()) mainWindow.restore();
                 if (!mainWindow.isVisible()) mainWindow.show();
                 mainWindow.focus();
-                mainWindow.webContents.send('file-viewer-open', imageFile);
+                if (VIDEO_FILE_RE.test(imageFile)) {
+                    mainWindow.webContents.send('video-viewer-open', imageFile);
+                } else {
+                    mainWindow.webContents.send('file-viewer-open', imageFile);
+                }
             }
             return;
         }
@@ -1946,6 +1951,70 @@ ipcMain.handle('register-image-file-viewer', async () => {
     }
 });
 
+// ======== 文件播放器：注册视频格式关联（HKCU, 无需管理员） ========
+ipcMain.handle('register-video-file-viewer', async () => {
+    const exePath = process.execPath;
+    const exeName = path.basename(exePath, '.exe');
+    const appName = '作业上传系统';
+    const progId = 'UploadSystemVideoViewer';
+    const capPath = 'Software\\Clients\\StartMenuInternet\\' + appName + '\\Capabilities';
+    const extensions = ['mp4', 'webm', 'mkv', 'mov', 'avi', 'wmv', 'flv', 'm4v', '3gp', 'ogv'];
+    const errors = [];
+
+    const runReg = (cmd) => new Promise((resolve) => {
+        console.log('[Main] REG:', cmd);
+        exec(cmd, (err, stdout, stderr) => {
+            if (err) {
+                console.error('[Main] REG FAIL:', cmd, err.message);
+                errors.push(cmd + ' -> ' + err.message);
+            } else {
+                console.log('[Main] REG OK:', cmd);
+            }
+            resolve();
+        });
+    });
+
+    try {
+        const regCmds = [];
+        regCmds.push(`reg add "HKCU\\Software\\RegisteredApplications" /v "${appName}" /d "${capPath}" /f`);
+        regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationName" /d "${appName}" /f`);
+        regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationIcon" /d "${exePath}" /f`);
+        for (const ext of extensions) {
+            regCmds.push(`reg add "HKCU\\${capPath}\\FileAssociations" /v ".${ext}" /d "${progId}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
+        }
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 视频播放器" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 视频播放器" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${exePath}" /f`);
+
+        for (const cmd of regCmds) {
+            await runReg(cmd);
+        }
+
+        // 通知系统刷新文件关联缓存
+        try {
+            await new Promise((resolve) => {
+                const psCmd = "Add-Type -Namespace NS -Name SH -MemberDefinition '[DllImport(\"shell32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);'; [NS.SH]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)";
+                execFile('powershell', ['-NoProfile', '-Command', psCmd], (err) => {
+                    if (err) console.warn('[Main] SHChangeNotify 失败:', err.message);
+                    else console.log('[Main] SHChangeNotify OK');
+                    resolve();
+                });
+            });
+        } catch (e) { console.warn('[Main] SHChangeNotify 异常:', e && e.message); }
+
+        console.log('[Main] Video player registration complete, errors:', errors.length);
+        return { success: errors.length === 0, errors, extensions };
+    } catch (e) {
+        console.error('[Main] Failed:', e);
+        errors.push(e.message);
+        return { success: false, errors, extensions };
+    }
+});
+
 ipcMain.handle('register-custom-protocol', async () => {
     try {
         app.setAsDefaultProtocolClient('anghaoyu16');
@@ -2230,7 +2299,11 @@ if (process.argv.includes('--hidden')) {
             const imageFile = findImageFileArgument(process.argv);
             if (imageFile && mainWindow) {
                 mainWindow.webContents.once('did-finish-load', () => {
-                    mainWindow.webContents.send('file-viewer-open', imageFile);
+                    if (VIDEO_FILE_RE.test(imageFile)) {
+                        mainWindow.webContents.send('video-viewer-open', imageFile);
+                    } else {
+                        mainWindow.webContents.send('file-viewer-open', imageFile);
+                    }
                 });
             }
         }
@@ -3270,6 +3343,23 @@ if (process.argv.includes('--hidden')) {
                 title: '另存图片为',
                 defaultPath: path.join(app.getPath('pictures'), '图片副本' + ext),
                 filters: [{ name: '图片', extensions: [ext.replace('.', '') || 'png'] }, { name: '所有文件', extensions: ['*'] }]
+            });
+            if (result.canceled || !result.filePath) return { canceled: true };
+            try {
+                fs.copyFileSync(srcPath, result.filePath);
+                return { success: true, filePath: result.filePath };
+            } catch (e) {
+                return { error: '保存失败: ' + e.message };
+            }
+        });
+
+        ipcMain.handle('save-video-as', async (event, srcPath) => {
+            if (!srcPath || !fs.existsSync(srcPath)) return { error: '视频文件不存在' };
+            const ext = path.extname(srcPath) || '.mp4';
+            const result = await dialog.showSaveDialog(mainWindow, {
+                title: '另存视频为',
+                defaultPath: path.join(app.getPath('videos'), path.basename(srcPath)),
+                filters: [{ name: '视频', extensions: [ext.replace('.', '') || 'mp4'] }, { name: '所有文件', extensions: ['*'] }]
             });
             if (result.canceled || !result.filePath) return { canceled: true };
             try {
