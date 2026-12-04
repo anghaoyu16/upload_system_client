@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 支持生成Excel统计作业情况名单 | 自动选择后端IP 优先局域网 | 小游戏 | 超多个性化配置 | 内置浏览器 | 自定义浏览器UA | 内置可模仿超星学习通皮肤 | 适配超星学习通 | Windows桌面分身 | 学习通AI 辅助答题 | MMD 模型预览 | 命令行 与大量基于electron集成的功能
+    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 自动生成Excel作业提交名单 | 元素可自定义样式 | 自动选择IP优先局域网 | 超多个性化配置 | 快捷启动应用或脚本 | 内置多个文件查看器 | 内置浏览器 | 自定义浏览器UA | 内置高仿学习通皮肤 | 适配超星学习通 | Windows桌面分身 | AI辅助学习通答题 | AI聊天 | MMD 模型预览 | 内置小游戏 | 命令行 与大量基于electron集成的功能
   </p>
 
 </div>
@@ -22,13 +22,16 @@
 ### 首页
 <img src="markdown_img/home.png" alt="默认主题首页" width="600">
 
-### 桌面分身
-<img src="markdown_img/a7.png" alt="桌面分身" width="600">
-<img src="markdown_img/a8.png" alt="桌面分身1" width="600">
-
 ### 个性化
 <img src="markdown_img/a1.png" alt="个性化配置页面" width="600">
 <img src="markdown_img/a9.png" alt="个性化配置页面" width="600">
+
+### 浏览器
+<img src="markdown_img/browser.png" alt="浏览器页面" width="600">
+
+### 小游戏与应用启动器
+<img src="markdown_img/game.png" alt="小游戏与应用启动器" width="600">
+> 外部应用 不是应用内置的，需要**手动**添加(直接拖快捷方式或者exe到该APP游戏页面即可)
 
 ### MMD/图片 与 AI配置项
 <img src="markdown_img/a2.png" alt="MMD/图片与AI配置菜单" width="600">
@@ -40,23 +43,37 @@
 ### 模仿学习通APP主题与AI功能
 <img src="markdown_img/a5.png" alt="仿学习通APP主题" width="600">
 
+### 文件查看器
+图片查看器
+<img src="markdown_img/a10.png" alt="图片查看器" width="600">
+
+视频播放器
+<img src="markdown_img/vp.png" alt="视频播放器" width="600">
+
+### 桌面分身
+<img src="markdown_img/a7.png" alt="桌面分身" width="600">
+<img src="markdown_img/a8.png" alt="桌面分身1" width="600">
+
 ### Python 编辑器
 <img src="markdown_img/a6.png" alt="Python 编辑器" width="600">
 
-
+> 如果你的页面中缺少标签页，请到"设置"-"窗口"-找到对应的标签页并开启即可
 ---
 
 ## 功能特性
 
-- **作业与素材管理**：目录树管理、权限管理、压缩包批量下载、代交作业、统计提交情况(跳过班级名单，递归识别各层级作业文件夹并自动生成Excel，支持导出)
+- **作业与素材管理**：目录树管理、权限管理、压缩包批量下载、代交作业、统计提交情况(递归识别各层级作业文件夹并自动生成Excel，支持导出)
 - **多后端自动切换**：按 `backends` 配置自动探测可用服务器，优先局域网，失败后自动回退公网
+- **搜索作业**：可以搜索他人作业作为参考(当然你可以在后端删除这个接口())
+- **游戏与应用启动器**：内置多个小游戏 支持启动游戏、应用、可执行程序/脚本、快捷方式 等
 - **AI 辅助答题**：基于 OpenAI 兼容接口的智能对话，可调用页面工具（MMD / 内置浏览器 / 学习通）
 - **学习通集成**：独立登录、免登录浏览、环信即时聊天、窗口抖动提示
 - **内置浏览器**：自定义 User-Agent、透明背景
 - **MMD 模型预览**：支持 PMX、PMD、GLB、GLTF、OBJ、VRM，可配置描边、光晕、贴图与动画
-- **Python 编辑器与 REPL**：内置 Python 运行环境
-- **个性化**：主题色、深色模式、自定义背景与启动动画、毛玻璃、点击穿透
+- **Python 编辑器与 REPL**：使用系统环境变量python(所以你需要先去[python官网](https://www.python.org/)下载安装python)
+- **个性化**：主题色、深色模式、自定义背景与启动动画、毛玻璃、自定义卡片样式
 - **桌面分身**：基于系统原生 RDP 的独立子窗口，支持 F7 全局快捷键全屏
+- **文件查看器**：支持设置系统默认 视频播放器 与 图片查看器，快速提交作业截图
 - **彩蛋**：anghaoyu16://dance 与 anghaoyu16://windows
 
 ## 所有快捷键列表
@@ -87,11 +104,11 @@
 
 ---
 
-## 前置要求
+## 服务器后端前置要求
 
 | 环境 | 版本要求 | 平台 |
 |------|----------|------|
-| Node.js | ≥ 18 | — |
+| Node.js(更改配置构建app需要) | ≥ 18 | — |
 | Python | ≥ 3.9 | — |
 | pip | 最新即可 | — |
 
