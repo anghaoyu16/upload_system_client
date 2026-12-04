@@ -3947,6 +3947,13 @@
     }
     if (API && API.onOpenNewTab) {
     }
+    if (API && API.onOpenImageFile) {
+      API.onOpenImageFile(function(filePath) {
+        if (!filePath) return;
+        console.log('[App] Image file received:', filePath);
+        openFileViewer(filePath);
+      });
+    }
     if (API && API.onProtocolUrl) {
       API.onProtocolUrl(function(url) {
         console.log('[App] Protocol URL received:', url);
@@ -4010,10 +4017,23 @@
       // 直接创建标签页 → newTab 内部调用 switchPage('browser')，同时更新页面和侧边栏
       newTab(_pendingExternalUrl);
     }
+    // 图片文件启动：在隐藏的"文件查看器"标签页中打开
+    var _pendingImageFile = null;
+    if (window.electronAPI && window.electronAPI.getPendingImageFile) {
+      _pendingImageFile = await window.electronAPI.getPendingImageFile();
+    }
+    if (_pendingImageFile) {
+      console.log('[Init] 图片文件启动, 打开文件查看器:', _pendingImageFile);
+      var splashElFile = document.getElementById('splash-screen');
+      if (splashElFile) { splashElFile.style.display = 'none'; splashElFile.classList.add('fade-out'); }
+      document.body.classList.remove('splash-active');
+      if (API && API.setEscHideEnabled) API.setEscHideEnabled(true);
+      openFileViewer(_pendingImageFile);
+    }
     _networkDeferred = !!_pendingExternalUrl;
-    // 每次启动默认选项卡（外部协议启动时不切）
+    // 每次启动默认选项卡（外部协议/文件启动时不切）
     var startupTabAtLaunch = localStorage.getItem('startupTab') || 'home';
-    if (startupTabAtLaunch !== 'home' && !_pendingExternalUrl) {
+    if (startupTabAtLaunch !== 'home' && !_pendingExternalUrl && !_pendingImageFile) {
       switchPage(startupTabAtLaunch);
     }
     // 启动动画
@@ -9405,6 +9425,24 @@
       });
     }
 
+    // 注册为图片/视频/音频查看器
+    var registerImageViewerBtn = $('register-image-viewer-btn');
+    if (registerImageViewerBtn) {
+      registerImageViewerBtn.addEventListener('click', async () => {
+        if (!window.electronAPI) return showToast('错误', 'API 不可用', 'error');
+        showToast('正在注册到打开方式，请稍后', '', 'info', 5000);
+        var result = await window.electronAPI.registerImageFileViewer();
+        if (result && result.success) {
+          window.electronAPI.openExternal('ms-settings:defaultapps');
+          showToast('请选择默认应用', '在打开的设置页面中找到"作业上传系统"并设为默认文件查看器', 'info', 8000);
+        } else {
+          var errMsg = (result && result.errors && result.errors.length) ? result.errors.join('; ') : '未知错误';
+          showToast('注册失败', errMsg, 'error', 8000);
+          console.error('[App] registerImageFileViewer errors:', result && result.errors);
+        }
+      });
+    }
+
     $('global-shortcut-toggle').addEventListener('change', () => {
       const enabled = $('global-shortcut-toggle').checked;
       localStorage.setItem('globalShortcutEnabled', enabled);
@@ -11407,6 +11445,156 @@
     }
   }
   window.newTab = newTab;
+
+  // ====== 文件查看器（隐藏标签页） ======
+  var fileViewerZoom = 100;
+  var fileViewerCurrentPath = null;
+  var fileViewerPanX = 0, fileViewerPanY = 0;
+  var fileViewerDragging = false, fileViewerDragStartX = 0, fileViewerDragStartY = 0, fileViewerDragOrgX = 0, fileViewerDragOrgY = 0;
+  function applyFileViewerTransform() {
+    var img = $('file-viewer-img');
+    if (img) img.style.transform = 'translate(' + fileViewerPanX + 'px,' + fileViewerPanY + 'px) scale(' + (fileViewerZoom / 100) + ')';
+    var pct = $('fv-zoom-percent');
+    if (pct) pct.textContent = fileViewerZoom + '%';
+  }
+  function updateFileViewerZoom() {
+    applyFileViewerTransform();
+  }
+  function fileToFileUrl(filePath) {
+    if (window.electronAPI && window.electronAPI.fileUrlFromPath) {
+      return window.electronAPI.fileUrlFromPath(filePath);
+    }
+    var p = filePath.replace(/\\/g, '/');
+    var encoded = encodeURI(p).replace(/#/g, '%23');
+    return 'file:///' + encoded;
+  }
+  function openFileViewer(filePath) {
+    if (!filePath) return;
+    console.log('[FileViewer] 打开图片:', filePath);
+    fileViewerCurrentPath = filePath;
+    var img = $('file-viewer-img');
+    var placeholder = $('file-viewer-placeholder');
+    if (!img) return;
+    if (placeholder) placeholder.style.display = 'none';
+    img.style.display = 'block';
+    fileViewerZoom = 100;
+    fileViewerPanX = 0;
+    fileViewerPanY = 0;
+    applyFileViewerTransform();
+    img.onload = function() {
+      img.style.display = 'block';
+      if (placeholder) placeholder.style.display = 'none';
+      fileViewerPanX = 0;
+      fileViewerPanY = 0;
+      applyFileViewerTransform();
+    };
+    img.onerror = function() {
+      img.style.display = 'none';
+      if (placeholder) {
+        placeholder.style.display = '';
+        placeholder.textContent = '无法加载图片: ' + filePath;
+      }
+      if (API && API.setTitle) API.setTitle('文件查看器');
+    };
+    img.removeAttribute('src');
+    if (window.electronAPI && window.electronAPI.readImageFile) {
+      window.electronAPI.readImageFile(filePath).then(function(res) {
+        if (res && res.success) img.src = res.dataUrl;
+        else if (img.onerror) img.onerror();
+      }).catch(function() { if (img.onerror) img.onerror(); });
+    } else {
+      img.src = fileToFileUrl(filePath);
+    }
+    if (API && API.setTitle) API.setTitle('文件查看器');
+    switchPage('file-viewer');
+  }
+  window.openFileViewer = openFileViewer;
+  var fvZoomOut = $('fv-zoom-out');
+  if (fvZoomOut) fvZoomOut.addEventListener('click', function() {
+    var newZoom = Math.max(5, fileViewerZoom - 25);
+    var ratio = newZoom / fileViewerZoom;
+    fileViewerZoom = newZoom;
+    fileViewerPanX *= ratio;
+    fileViewerPanY *= ratio;
+    updateFileViewerZoom();
+  });
+  var fvZoomReset = $('fv-zoom-reset');
+  if (fvZoomReset) fvZoomReset.addEventListener('click', function() {
+    fileViewerZoom = 100;
+    updateFileViewerZoom();
+  });
+  var fvZoomIn = $('fv-zoom-in');
+  if (fvZoomIn) fvZoomIn.addEventListener('click', function() {
+    var newZoom = Math.min(1500, fileViewerZoom + 25);
+    var ratio = newZoom / fileViewerZoom;
+    fileViewerZoom = newZoom;
+    fileViewerPanX *= ratio;
+    fileViewerPanY *= ratio;
+    updateFileViewerZoom();
+  });
+  var fvSaveBtn = $('file-viewer-save');
+  if (fvSaveBtn) fvSaveBtn.addEventListener('click', function() {
+    if (!window.electronAPI || !window.electronAPI.saveImageAs) return showToast('错误', 'API 不可用', 'error');
+    if (!fileViewerCurrentPath) return showToast('提示', '暂无图片可保存', 'info');
+    showToast('正在保存...', '', 'info', 3000);
+    window.electronAPI.saveImageAs(fileViewerCurrentPath).then(function(result) {
+      if (result && result.success) showToast('已另存为', result.filePath, 'success', 5000);
+      else if (result && result.canceled) {}
+      else showToast('保存失败', (result && result.error) || '未知错误', 'error', 5000);
+    });
+  });
+  var fvSubmitBtn = $('file-viewer-submit');
+  if (fvSubmitBtn) fvSubmitBtn.addEventListener('click', function() {
+    // 提交到作业：待后续对话实现
+  });
+  var fvCloseBtn = $('file-viewer-close');
+  if (fvCloseBtn) {
+    fvCloseBtn.addEventListener('click', function() {
+      if (API && API.setTitle) API.setTitle('作业上传系统');
+      switchPage('home');
+    });
+  }
+  var fvBody = $('file-viewer-body');
+  if (fvBody) {
+    fvBody.addEventListener('wheel', function(e) {
+      e.preventDefault();
+      var rect = fvBody.getBoundingClientRect();
+      var cx = rect.left + rect.width / 2;
+      var cy = rect.top + rect.height / 2;
+      var factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      var newZoom = Math.round(Math.max(5, Math.min(1500, fileViewerZoom * factor)));
+      var ratio = newZoom / fileViewerZoom;
+      fileViewerPanX = (e.clientX - cx) - ((e.clientX - cx) - fileViewerPanX) * ratio;
+      fileViewerPanY = (e.clientY - cy) - ((e.clientY - cy) - fileViewerPanY) * ratio;
+      fileViewerZoom = newZoom;
+      updateFileViewerZoom();
+    }, { passive: false });
+    fvBody.addEventListener('mousedown', function(e) {
+      fileViewerDragging = true;
+      fileViewerDragStartX = e.clientX;
+      fileViewerDragStartY = e.clientY;
+      fileViewerDragOrgX = fileViewerPanX;
+      fileViewerDragOrgY = fileViewerPanY;
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function(e) {
+      if (!fileViewerDragging) return;
+      fileViewerPanX = fileViewerDragOrgX + (e.clientX - fileViewerDragStartX);
+      fileViewerPanY = fileViewerDragOrgY + (e.clientY - fileViewerDragStartY);
+      applyFileViewerTransform();
+    });
+    document.addEventListener('mouseup', function() {
+      fileViewerDragging = false;
+    });
+    fvBody.addEventListener('dblclick', function(e) {
+      if (e.target && e.target.id === 'file-viewer-img') {
+        fileViewerZoom = 100;
+        fileViewerPanX = 0;
+        fileViewerPanY = 0;
+        applyFileViewerTransform();
+      }
+    });
+  }
 
   function closeTab(id, e) {
     e.stopPropagation();

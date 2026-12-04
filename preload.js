@@ -223,6 +223,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isDefaultBrowser: () => ipcRenderer.invoke('is-default-browser'),
     registerCustomProtocol: () => ipcRenderer.invoke('register-custom-protocol'),
     getPendingExternalUrl: () => ipcRenderer.invoke('get-pending-external-url'),
+    getPendingImageFile: () => ipcRenderer.invoke('get-pending-image-file'),
+    onOpenImageFile: (callback) => ipcRenderer.on('file-viewer-open', (event, filePath) => callback(filePath)),
+    saveImageAs: (filePath) => ipcRenderer.invoke('save-image-as', filePath),
+    readImageFile: (filePath) => ipcRenderer.invoke('read-image-file', filePath),
+    fileUrlFromPath: (filePath) => {
+        try { return require('url').pathToFileURL(filePath).href; } catch (e) { return null; }
+    },
+    registerImageFileViewer: () => ipcRenderer.invoke('register-image-file-viewer'),
     onProtocolUrl: (callback) => {
         ipcRenderer.on('protocol-url', (event, url) => callback(url));
     },

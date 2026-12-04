@@ -1037,6 +1037,67 @@ ipcMain.handle('games-pick-icon', async () => {
         return null;
     }
 });
+// ======== 文件查看器：图片扩展名匹配辅助 ========
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+function findImageFileArgument(args) {
+    if (!args) return null;
+    const parts = [];
+    const seen = new Set();
+    for (const raw of args) {
+        let arg = (raw || '').trim();
+        if (arg.startsWith('"') && arg.endsWith('"')) arg = arg.slice(1, -1);
+        if (!arg || seen.has(arg)) continue;
+        seen.add(arg);
+        if (arg.startsWith('--') || arg.startsWith('-')) continue;
+        if (IMAGE_FILE_RE.test(arg) && fs.existsSync(arg)) {
+            console.log('[Main] image found direct:', arg);
+            return arg;
+        }
+        // 排除可执行文件自身，避免其路径参与后续组合
+        if (/\.exe$/i.test(arg)) continue;
+        parts.push(arg);
+    }
+    if (parts.length === 0) {
+        console.log('[Main] image no valid arg part');
+        return null;
+    }
+    if (parts.length === 1) {
+        if (IMAGE_FILE_RE.test(parts[0])) {
+            console.log('[Main] image found single:', parts[0]);
+            return parts[0];
+        }
+        console.log('[Main] image parts not resolvable:', JSON.stringify(parts));
+        return null;
+    }
+    // 中文路径可能被拆成多段，且目录名可能含空格被再次拆分，
+    // 逐层生成“反斜杠/空格”两种段间分隔组合并校验文件存在
+    let cur = [parts[0]];
+    for (let i = 1; i < parts.length; i++) {
+        const next = [];
+        for (const c of cur) {
+            next.push(c + '\\' + parts[i]);
+            next.push(c + ' ' + parts[i]);
+        }
+        cur = next;
+    }
+    if (cur.length === 0) { cur = [parts.join('\\')]; }
+    for (const c of cur) {
+        const norm = path.normalize(c);
+        if (IMAGE_FILE_RE.test(norm) && fs.existsSync(norm)) {
+            console.log('[Main] image found combined:', norm);
+            return norm;
+        }
+    }
+    // 全部组合均不存在时，优先返回完整反斜杠候选供上层尝试，并保留诊断日志
+    const defaultCand = path.normalize(parts.join('\\'));
+    if (IMAGE_FILE_RE.test(defaultCand)) {
+        console.log('[Main] image candidate combined but file missing:', defaultCand);
+        return defaultCand;
+    }
+    console.log('[Main] image parts not resolvable:', JSON.stringify(parts));
+    return null;
+}
+
 // 单实例锁（确保只有一个实例运行）
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -1044,6 +1105,7 @@ if (!gotTheLock) {
 } else {
     // 第二个实例启动时激活主窗口
     app.on('second-instance', (event, commandLine, workingDirectory) => {
+        console.log('[Main] second-instance args:', JSON.stringify(commandLine));
         // 检查是否通过私有协议 anghaoyu16:// 启动
         const protoUrl = commandLine.find(arg => arg.startsWith('anghaoyu16://'));
         if (protoUrl) {
@@ -1065,6 +1127,18 @@ if (!gotTheLock) {
                 if (!mainWindow.isVisible()) mainWindow.show();
                 mainWindow.focus();
                 mainWindow.webContents.send('open-new-tab', externalUrl);
+            }
+            return;
+        }
+        // 检查命令行中是否有图片文件路径（来自文件关联"打开方式"）
+        const imageFile = findImageFileArgument(commandLine);
+        if (imageFile) {
+            console.log('[Main] second-instance image file:', imageFile);
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                if (mainWindow.isMinimized()) mainWindow.restore();
+                if (!mainWindow.isVisible()) mainWindow.show();
+                mainWindow.focus();
+                mainWindow.webContents.send('file-viewer-open', imageFile);
             }
             return;
         }
@@ -1804,6 +1878,74 @@ ipcMain.handle('get-pending-external-url', () => {
     return url || null;
 });
 
+ipcMain.handle('get-pending-image-file', () => {
+    return findImageFileArgument(process.argv);
+});
+
+// ======== 文件查看器：注册图片格式关联（HKCU, 无需管理员） ========
+ipcMain.handle('register-image-file-viewer', async () => {
+    const exePath = process.execPath;
+    const exeName = path.basename(exePath, '.exe');
+    const appName = '作业上传系统';
+    const progId = 'UploadSystemImageViewer';
+    const capPath = 'Software\\Clients\\StartMenuInternet\\' + appName + '\\Capabilities';
+    const extensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
+    const errors = [];
+
+    const runReg = (cmd) => new Promise((resolve) => {
+        console.log('[Main] REG:', cmd);
+        exec(cmd, (err, stdout, stderr) => {
+            if (err) {
+                console.error('[Main] REG FAIL:', cmd, err.message);
+                errors.push(cmd + ' -> ' + err.message);
+            } else {
+                console.log('[Main] REG OK:', cmd);
+            }
+            resolve();
+        });
+    });
+
+    try {
+        const regCmds = [];
+        regCmds.push(`reg add "HKCU\\Software\\RegisteredApplications" /v "${appName}" /d "${capPath}" /f`);
+        regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationName" /d "${appName}" /f`);
+        regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationIcon" /d "${exePath}" /f`);
+        for (const ext of extensions) {
+            regCmds.push(`reg add "HKCU\\${capPath}\\FileAssociations" /v ".${ext}" /d "${progId}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
+        }
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 图片查看器" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 图片查看器" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${exePath}" /f`);
+
+        for (const cmd of regCmds) {
+            await runReg(cmd);
+        }
+
+        // 通知系统刷新文件关联缓存，使“设置→默认应用”界面立即可见新注册的图片类型
+        try {
+            await new Promise((resolve) => {
+                const psCmd = "Add-Type -Namespace NS -Name SH -MemberDefinition '[DllImport(\"shell32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);'; [NS.SH]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)";
+                execFile('powershell', ['-NoProfile', '-Command', psCmd], (err) => {
+                    if (err) console.warn('[Main] SHChangeNotify 失败:', err.message);
+                    else console.log('[Main] SHChangeNotify OK');
+                    resolve();
+                });
+            });
+        } catch (e) { console.warn('[Main] SHChangeNotify 异常:', e && e.message); }
+
+        console.log('[Main] Image viewer registration complete, errors:', errors.length);
+        return { success: errors.length === 0, errors, extensions };
+    } catch (e) {
+        console.error('[Main] Failed:', e);
+        errors.push(e.message);
+        return { success: false, errors, extensions };
+    }
+});
+
 ipcMain.handle('register-custom-protocol', async () => {
     try {
         app.setAsDefaultProtocolClient('anghaoyu16');
@@ -2083,6 +2225,12 @@ if (process.argv.includes('--hidden')) {
             if (externalUrl && mainWindow) {
                 mainWindow.webContents.once('did-finish-load', () => {
                     mainWindow.webContents.send('open-new-tab', externalUrl);
+                });
+            }
+            const imageFile = findImageFileArgument(process.argv);
+            if (imageFile && mainWindow) {
+                mainWindow.webContents.once('did-finish-load', () => {
+                    mainWindow.webContents.send('file-viewer-open', imageFile);
                 });
             }
         }
@@ -3100,6 +3248,36 @@ if (process.argv.includes('--hidden')) {
 
         ipcMain.handle('is-python-running', async () => {
             return pythonRunProc !== null || pythonReplProc !== null;
+        });
+
+        ipcMain.handle('read-image-file', async (event, srcPath) => {
+            if (!srcPath || !fs.existsSync(srcPath)) return { error: '图片文件不存在' };
+            try {
+                const ext = (path.extname(srcPath) || '.png').toLowerCase();
+                const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.bmp': 'image/bmp', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+                const mime = mimeMap[ext] || 'application/octet-stream';
+                const data = fs.readFileSync(srcPath);
+                return { success: true, dataUrl: 'data:' + mime + ';base64,' + data.toString('base64') };
+            } catch (e) {
+                return { error: '读取失败: ' + e.message };
+            }
+        });
+
+        ipcMain.handle('save-image-as', async (event, srcPath) => {
+            if (!srcPath || !fs.existsSync(srcPath)) return { error: '图片文件不存在' };
+            const ext = path.extname(srcPath) || '.png';
+            const result = await dialog.showSaveDialog(mainWindow, {
+                title: '另存图片为',
+                defaultPath: path.join(app.getPath('pictures'), '图片副本' + ext),
+                filters: [{ name: '图片', extensions: [ext.replace('.', '') || 'png'] }, { name: '所有文件', extensions: ['*'] }]
+            });
+            if (result.canceled || !result.filePath) return { canceled: true };
+            try {
+                fs.copyFileSync(srcPath, result.filePath);
+                return { success: true, filePath: result.filePath };
+            } catch (e) {
+                return { error: '保存失败: ' + e.message };
+            }
         });
 
         ipcMain.handle('save-python-file', async (event, { content, defaultPath }) => {

@@ -1753,11 +1753,11 @@ body.dark .modal-input {
 
 #network-overlay {
   position: fixed;
-  top: var(--titlebar-h);
-  left: var(--sidebar-w);
+  top: calc(var(--titlebar-h) + 2px);
+  left: calc(var(--sidebar-w) + 2px);
   right: 0;
   bottom: 0;
-  border-top-left-radius: var(--radius);
+  border-top-left-radius: var(--page-radius);
   background: rgba(0, 0, 0, 0.5);
   z-index: 20800;
   display: flex;
@@ -3454,6 +3454,80 @@ body.with-bg .rdp-container {
 }
 .rdp-placeholder-text {
   font-size: 15px;
+}
+
+/* ===== 文件查看器 (File Viewer) ===== */
+#page-file-viewer.active { display: flex; flex-direction: column; }
+#page-file-viewer { padding: 0; }
+.file-viewer-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  background: var(--glass-bg, #fff);
+}
+.file-viewer-toolbar {
+  background: #1f1f1f;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  border-bottom: 1px solid #141414;
+  flex-shrink: 0;
+  min-height: 38px;
+  position: relative;
+  z-index: 10;
+}
+.file-viewer-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.file-viewer-zoom-pct {
+  color: #fff;
+  font-size: 13px;
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.file-viewer-toolbar .btn-outline {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.file-viewer-toolbar .btn-outline:hover {
+  border-color: var(--theme);
+  color: var(--theme);
+}
+.file-viewer-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.file-viewer-screen {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  background: #2a2a2a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.file-viewer-screen #file-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center;
+  transition: transform .15s ease;
+}
+.file-viewer-screen #file-viewer-placeholder {
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-align: center;
+  padding: 16px;
 }
 
 @keyframes shimmer {

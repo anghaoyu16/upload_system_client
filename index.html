@@ -97,8 +97,9 @@
         <button class="sidebar-btn" data-page="announcements" title="公告"><i class="fa-solid fa-bullhorn"></i></button>
         <button class="sidebar-btn" data-page="xxt" title="学习通"><i class="fa-solid fa-graduation-cap"></i></button>
         <button class="sidebar-btn" data-page="python" title="Python"><i class="fa-brands fa-python"></i></button>
-        <button class="sidebar-btn" data-page="mmd" title="MMD模型"><i class="fa-solid fa-cube"></i></button>
+        <button class="sidebar-btn" data-page="mmd" title="MMD模型"><i class="fa-solid fa-cubes"></i></button>
         <button class="sidebar-btn" style="display:none" data-page="log" title="日志输出"><i class="fa-solid fa-terminal"></i></button>
+        <button class="sidebar-btn" style="display:none" data-page="file-viewer" title="文件查看器"><i class="fa-solid fa-image"></i></button>
         <button class="sidebar-btn" data-page="desktop-clone" title="桌面分身"><i class="fa-solid fa-clone"></i></button>
         <button class="sidebar-btn" data-page="settings" title="设置"><i class="fa-solid fa-gear"></i></button>
       </div>
@@ -1181,6 +1182,13 @@
               </div>
               <button class="btn btn-outline btn-sm" id="set-default-browser-btn">设为默认浏览器</button>
             </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-image"></i> 设为默认文件查看器</div>
+                <div class="settings-desc">注册为 png/jpg/jpeg/gif/webp/bmp 等图片格式的默认打开程序</div>
+              </div>
+              <button class="btn btn-outline btn-sm" id="register-image-viewer-btn">设为默认文件查看器</button>
+            </div>
             </div>
             <div class="settings-panel" id="panel-window">
             <div class="settings-item">
@@ -1999,6 +2007,28 @@
                 <button class="btn btn-primary" id="btn-rdp-start"><i class="fa-solid fa-play"></i> 连接服务</button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-file-viewer">
+        <div class="file-viewer-container">
+          <div class="file-viewer-toolbar">
+            <div class="file-viewer-zoom">
+              <button class="btn btn-outline btn-sm" id="fv-zoom-out" title="缩小"><i class="fa-solid fa-minus"></i> 缩小</button>
+              <button class="btn btn-outline btn-sm" id="fv-zoom-reset" title="1:1">1:1</button>
+              <button class="btn btn-outline btn-sm" id="fv-zoom-in" title="放大"><i class="fa-solid fa-plus"></i> 放大</button>
+              <span class="file-viewer-zoom-pct" id="fv-zoom-percent">100%</span>
+            </div>
+            <div class="file-viewer-toolbar-actions">
+              <button class="btn btn-outline btn-sm" id="file-viewer-submit" title="提交到作业"><i class="fa-solid fa-upload"></i> 提交到作业</button>
+              <button class="btn btn-outline btn-sm" id="file-viewer-save" title="另存为"><i class="fa-solid fa-floppy-disk"></i> 另存为</button>
+              <button class="btn btn-outline btn-sm" id="file-viewer-close" title="关闭"><i class="fa-solid fa-xmark"></i> 关闭</button>
+            </div>
+          </div>
+          <div class="file-viewer-screen" id="file-viewer-body">
+            <img id="file-viewer-img" alt="">
+            <div id="file-viewer-placeholder">等待打开图片文件...</div>
           </div>
         </div>
       </div>
