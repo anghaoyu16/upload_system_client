@@ -22,37 +22,55 @@
 ### 首页
 <img src="markdown_img/home.png" alt="默认主题首页" width="600">
 
+<br>
+
 ### 个性化
 <img src="markdown_img/a1.png" alt="个性化配置页面" width="600">
 <img src="markdown_img/a9.png" alt="个性化配置页面" width="600">
 
+<br>
+
 ### 浏览器
 <img src="markdown_img/browser.png" alt="浏览器页面" width="600">
+
+<br>
 
 ### 小游戏与应用启动器
 <img src="markdown_img/game.png" alt="小游戏与应用启动器" width="600">
 > 外部应用 不是应用内置的，需要**手动**添加(直接拖快捷方式或者exe到该APP游戏页面即可)
 
+<br>
+
 ### MMD/图片 与 AI配置项
 <img src="markdown_img/a2.png" alt="MMD/图片与AI配置菜单" width="600">
+
+<br>
 
 ### 设置
 <img src="markdown_img/a3.png" alt="设置页面" width="600">
 <img src="markdown_img/a4.png" alt="配置" width="600">
 
+<br>
+
 ### 模仿学习通APP主题与AI功能
 <img src="markdown_img/a5.png" alt="仿学习通APP主题" width="600">
 
+<br>
+
 ### 文件查看器
-图片查看器
+###### 图片查看器
 <img src="markdown_img/a10.png" alt="图片查看器" width="600">
 
-视频播放器
+###### 视频播放器
 <img src="markdown_img/vp.png" alt="视频播放器" width="600">
+
+<br>
 
 ### 桌面分身
 <img src="markdown_img/a7.png" alt="桌面分身" width="600">
 <img src="markdown_img/a8.png" alt="桌面分身1" width="600">
+
+<br>
 
 ### Python 编辑器
 <img src="markdown_img/a6.png" alt="Python 编辑器" width="600">
