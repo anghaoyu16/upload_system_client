@@ -2243,6 +2243,7 @@ body.with-bg #page-settings .card {
 }
 body.with-bg .avatar-popup { background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 body.with-bg .toast { background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+body.with-bg .toast:hover { background: var(--cs-nt-bg, var(--bg)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* 有背景时：主页文件操作按钮 / 文件大小 / 上传标签 半透明 */
 body.with-bg .tree-node-item .upload-btn,

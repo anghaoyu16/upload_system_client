@@ -506,6 +506,31 @@
     $('login-modal').classList.remove('show');
   }
 
+  function clearToastTimer(toast) {
+    if (toast._timeout) clearTimeout(toast._timeout);
+    if (toast._countdown) clearInterval(toast._countdown);
+    if (toast._raf) cancelAnimationFrame(toast._raf);
+    toast._timeout = toast._countdown = toast._raf = null;
+  }
+  function pauseToastTimer(toast) {
+    clearToastTimer(toast);
+    var bar = toast.querySelector('.toast-timer');
+    if (bar) { bar.style.transition = 'width 0.1s linear'; bar.style.width = '100%'; setTimeout(function() { bar.style.transition = ''; }, 120); }
+  }
+  function startToastTimer(toast) {
+    if (!toast._duration) return;
+    var barMs = toast._duration - 300;
+    var startToastT = Date.now();
+    var bar = toast.querySelector('.toast-timer');
+    if (bar) bar.style.width = '100%';
+    toast._countdown = setInterval(function() {
+      var el = Date.now() - startToastT;
+      var rem = barMs - el;
+      if (rem <= 0) { clearInterval(toast._countdown); if (bar) bar.style.width = '0%'; return; }
+      if (bar) bar.style.width = (rem / barMs) * 100 + '%';
+    }, 50);
+    toast._timeout = setTimeout(function() { removeToast(toast); }, toast._duration);
+  }
   function showToast(title, message, type = 'info', duration = 5000, copyable = true, action = null) {
     playSoundFx(type === 'error' || type === 'warning' ? 'toastError' : 'toast');
     const container = $('toast-container');
@@ -526,24 +551,7 @@
             span.textContent = '×2';
             t.querySelector('.toast-content').appendChild(span);
           }
-          if (duration > 0) {
-            clearTimeout(t._timeout);
-            if (t._countdown) clearInterval(t._countdown);
-            if (t._raf) cancelAnimationFrame(t._raf);
-            var barMs = duration - 300;
-            var startTime2 = Date.now();
-            var timerBar2 = t.querySelector('.toast-timer');
-            if (timerBar2) { timerBar2.style.transition = 'none'; timerBar2.style.width = '100%'; setTimeout(function() { timerBar2.style.transition = ''; }, 100); }
-            t._raf = requestAnimationFrame(function tick() {
-              var elapsed2 = Date.now() - startTime2;
-              var remaining2 = barMs - elapsed2;
-              if (remaining2 <= 0) { if (timerBar2) timerBar2.style.width = '0%'; return; }
-              var pct2 = (remaining2 / barMs) * 100;
-              if (timerBar2) timerBar2.style.width = pct2 + '%';
-              t._raf = requestAnimationFrame(tick);
-            });
-            t._timeout = setTimeout(function() { removeToast(t); }, duration);
-          }
+          if (duration > 0) { t._duration = duration; clearToastTimer(t); startToastTimer(t); }
           return t;
         }
       }
@@ -574,24 +582,10 @@
       });
     }
     toast.querySelector('.toast-close').addEventListener('click', () => removeToast(toast));
-    if (duration > 0) {
-      var barMs = duration - 300;
-      var startTime = Date.now();
-      var timerBar = toast.querySelector('.toast-timer');
-      if (timerBar) timerBar.style.width = '100%';
-      toast._countdown = setInterval(function() {
-        var elapsed = Date.now() - startTime;
-        var remaining = barMs - elapsed;
-        if (remaining <= 0) {
-          clearInterval(toast._countdown);
-          if (timerBar) timerBar.style.width = '0%';
-          return;
-        }
-        var pct = (remaining / barMs) * 100;
-        if (timerBar) timerBar.style.width = pct + '%';
-      }, 50);
-      toast._timeout = setTimeout(function() { removeToast(toast); }, duration);
-    }
+    if (duration > 0) toast._duration = duration;
+    startToastTimer(toast);
+    toast.addEventListener('mouseenter', function() { pauseToastTimer(toast); });
+    toast.addEventListener('mouseleave', function() { startToastTimer(toast); });
     return toast;
   }
   window.showToast = showToast;
@@ -2497,6 +2491,7 @@
           }
           html += '<i class="fa-solid fa-folder" style="margin-right:6px;font-size:0.85rem;flex-shrink:0;"></i>';
           html += '<span class="fp-name">' + escapeHtml(child.name || '') + '</span>';
+          if (child.readonly) html += '<span class="readonly-badge">只读</span>';
           html += '</div></div>';
           if (hasKids) {
             html += '<div class="fp-children" id="' + nodeId + '" style="' + (expanded ? '' : 'display:none;') + '">';
@@ -2572,11 +2567,30 @@
         resolve(value);
       }
 
+      function findNodeByPath(node, target) {
+        if (!node) return null;
+        if (node.path === target) return node;
+        if (node.children) {
+          for (var i = 0; i < node.children.length; i++) {
+            var hit = findNodeByPath(node.children[i], target);
+            if (hit) return hit;
+          }
+        }
+        return null;
+      }
+
       $('folder-picker-confirm').onclick = function() {
         if (!selectedPath) return;
         if (type === 'work' && isShallowPath(selectedPath)) {
           showToast('提示', '该目录为作业根目录\n请展开子文件夹以继续上传', 'warning');
           return;
+        }
+        if (type === 'work' && !options.allowReadonly) {
+          var pickedNode = findNodeByPath(treeData, selectedPath);
+          if (pickedNode && pickedNode.readonly) {
+            showToast('提示', '该目录为只读权限\n请检查你要上传的作业是否是这个目录', 'warning');
+            return;
+          }
         }
         cleanup(selectedPath);
       };
@@ -2658,7 +2672,7 @@
 
   async function handleMove(path, type) {
     const fileName = path.split('/').pop() || '';
-    const targetPath = await showFolderPicker(type, path);
+    const targetPath = await showFolderPicker(type, path, { allowReadonly: true });
     if (!targetPath) return;
     setGlobalProgress(true);
     try {

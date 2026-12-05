@@ -551,6 +551,8 @@ def upload_file():
             return "目标文件夹不存在", 404
         if not is_safe_path(RESOURCE_BASE, target_dir):
             return "无权访问", 403
+        if get_folder_permission(target_rel_path) == 'ro':
+            return "该文件夹为只读权限，无法上传", 403
         if 'file' not in request.files:
             return "未选中文件", 400
         file = request.files['file']
