@@ -1813,6 +1813,63 @@
           </div>
         </div>
 
+        <div class="card" id="games-launcher-view">
+          <div class="card-header">
+            <span><i class="fa-solid fa-rocket"></i> Minecraft 启动器</span>
+            <button type="button" class="btn btn-outline btn-sm" id="games-launcher-full-btn"><i class="fa-solid fa-up-right-from-square"></i> 在新页面打开完整启动器</button>
+          </div>
+          <div class="minecraft-launcher-main">
+            <div class="mc-launcher-main">
+              <div class="mc-folder-panel" id="mc-folder-panel">
+                <div class="mc-folder-list" id="mc-folder-list"></div>
+                <div class="mc-folder-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="mc-folder-create"><i class="fa-solid fa-folder-plus"></i> 创建文件夹</button>
+                  <button type="button" class="btn btn-sm" id="mc-folder-select"><i class="fa-solid fa-folder-open"></i> 选择文件夹</button>
+                </div>
+              </div>
+              <div class="mc-instance-panel" id="mc-instance-panel"></div>
+            </div>
+            <div class="mc-account-card">
+              <div class="mc-account-tabs">
+                <button type="button" class="mc-account-tab active" data-id="offline">离线</button>
+                <button type="button" class="mc-account-tab" data-id="microsoft">正版</button>
+              </div>
+              <div class="mc-account-body">
+                <div class="mc-account-offline" id="mc-account-offline">
+                  <div class="mc-avatar-box">
+                    <img id="mc-offline-avatar" class="mc-offline-avatar" src="https://mc-heads.net/avatar/steve/64" alt="默认头像">
+                  </div>
+                  <div class="mc-name-row">
+                    <input class="mc-name-input" id="mc-offline-name" type="text" maxlength="16" placeholder="输入玩家名" autocomplete="off" readonly>
+                    <button type="button" class="mc-name-edit" id="mc-name-edit" title="修改玩家名"><i class="fa-solid fa-pen"></i></button>
+                  </div>
+                </div>
+                <div class="mc-account-microsoft" id="mc-account-microsoft" style="display:none;">
+                  <div class="mc-ms-profile" id="mc-ms-profile" style="display:none;">
+                    <div class="mc-avatar-box">
+                      <img id="mc-ms-avatar" class="mc-offline-avatar" src="https://mc-heads.net/avatar/steve/64" alt="玩家头像">
+                    </div>
+                    <div class="mc-name-row">
+                      <span class="mc-ms-name" id="mc-ms-name">未登录</span>
+                      <button type="button" class="mc-name-edit" id="mc-ms-logout-btn" title="退出登录"><i class="fa-solid fa-right-from-bracket"></i></button>
+                    </div>
+                  </div>
+                  <button type="button" class="mc-ms-login-btn" id="mc-ms-login-btn">
+                    <i class="fa-brands fa-microsoft"></i> 登录 Microsoft 账户
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="games-launcher-full-view" style="display:none;">
+          <div class="games-launcher-full-topbar">
+            <button type="button" class="games-launcher-full-back" id="games-launcher-full-back" title="返回"><i class="fa-solid fa-arrow-left"></i></button>
+          </div>
+          <div class="games-launcher-full-body" id="games-launcher-full-body"></div>
+        </div>
+
         <div class="card" id="games-app-view">
           <div class="card-header"><span><i class="fa-solid fa-th-large"></i> 外部应用</span></div>
           <div class="games-library" id="games-library">
@@ -2356,6 +2413,17 @@
     <div class="modal-actions">
       <button class="btn btn-outline" id="copy-hw-cancel">取消</button>
       <button class="btn btn-primary" id="copy-hw-confirm">确认复制该作业</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="mc-device-code-modal">
+  <div class="modal-content" style="min-width:380px;max-width:460px;">
+    <h3><i class="fa-brands fa-microsoft"></i> Microsoft 设备登录</h3>
+    <p style="margin:8px 0 4px 0;line-height:1.6;text-align:center;">请在打开的登录页面中输入以下验证码</p>
+    <div id="mc-device-code" style="font-size:30px;font-weight:700;letter-spacing:8px;text-align:center;padding:14px 0;margin:10px 0 4px 0;font-family:Consolas,monospace;"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" id="mc-device-cancel">取消登录</button>
     </div>
   </div>
 </div>

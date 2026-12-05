@@ -7032,6 +7032,7 @@
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
         var g2048AppV = $('games-app-view'); if (g2048AppV) g2048AppV.style.display = 'none';
+        gamesSetLauncherVisible(false);
         gameView.style.display = 'flex';
         gameView.classList.add('game-2048-open');
         g2048Start();
@@ -7045,6 +7046,7 @@
         gameView.classList.remove('game-2048-open');
         homeView.style.display = '';
         var g2048AppB = $('games-app-view'); if (g2048AppB) g2048AppB.style.display = '';
+        gamesSetLauncherVisible(true);
       });
 
       var restartBtn = $('game-2048-restart');
@@ -7845,8 +7847,354 @@
       gamesLibSave(arr);
       gamesLibRender();
     }
+    function gamesSetLauncherVisible(show) {
+      var lv = $('games-launcher-view');
+      if (lv) lv.style.display = show ? '' : 'none';
+    }
+    var mcLauncherInitDone = false;
+    var mcOfflineName = localStorage.getItem('mcOfflineName') || '';
+    function updateMinecraftAvatar(name) {
+      var avatar = $('mc-offline-avatar');
+      if (!avatar) return;
+      var v = (typeof name === 'string' ? name : mcOfflineName) || '';
+      avatar.onerror = function(){ avatar.onerror = null; avatar.src = 'https://mc-heads.net/avatar/steve/64'; };
+      if (!v.trim()) { avatar.src = 'https://mc-heads.net/avatar/steve/64'; return; }
+      avatar.src = 'https://mc-heads.net/avatar/' + encodeURIComponent(v.trim()) + '/64';
+    }
+    function mcMsSkinAvatar(imgEl, skinUrl) {
+      if (!imgEl) return;
+      if (!skinUrl) { imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; return; }
+      var im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = function(){
+        try {
+          var c = document.createElement('canvas');
+          c.width = 96; c.height = 96;
+          var g = c.getContext('2d');
+          g.imageSmoothingEnabled = false;
+          g.drawImage(im, 8, 8, 8, 8, 4, 4, 88, 88);
+          g.drawImage(im, 40, 8, 8, 8, 0, 0, 96, 96);
+          imgEl.onerror = null;
+          imgEl.src = c.toDataURL('image/png');
+        } catch(e){ imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; }
+      };
+      im.onerror = function(){ imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; };
+      im.src = skinUrl;
+    }
+    var mcNameEditing = false;
+    function mcFitInputWidth() {
+      var input = $('mc-offline-name');
+      if (!input) return;
+      var text = input.value || input.placeholder;
+      var span = document.createElement('span');
+      span.style.cssText = 'visibility:hidden;position:absolute;white-space:nowrap;';
+      span.style.font = getComputedStyle(input).font;
+      span.textContent = text;
+      document.body.appendChild(span);
+      var w = span.offsetWidth;
+      document.body.removeChild(span);
+      input.style.width = Math.max(Math.ceil(w) + 12, 50) + 'px';
+    }
+    function mcNameShowMode() {
+      mcNameEditing = false;
+      var edit = $('mc-name-edit');
+      if (edit) { edit.setAttribute('title', '修改玩家名'); edit.innerHTML = '<i class="fa-solid fa-pen"></i>'; }
+      var input = $('mc-offline-name');
+      if (input) {
+        input.classList.remove('editing');
+        input.readOnly = true;
+        input.value = mcOfflineName;
+        input.placeholder = mcOfflineName ? '' : '未设置';
+        mcFitInputWidth();
+      }
+    }
+    function mcNameEditMode() {
+      mcNameEditing = true;
+      var edit = $('mc-name-edit');
+      if (edit) { edit.setAttribute('title', '保存'); edit.innerHTML = '<i class="fa-solid fa-check"></i>'; }
+      var input = $('mc-offline-name');
+      if (input) {
+        input.placeholder = '输入玩家名';
+        input.classList.add('editing');
+        input.readOnly = false;
+        input.style.width = '';
+        input.value = mcOfflineName;
+        input.focus();
+        input.select();
+      }
+    }
+    function mcNameSave() {
+      var input = $('mc-offline-name');
+      var v = input ? (input.value || '').trim().slice(0, 16) : '';
+      if (v) localStorage.setItem('mcOfflineName', v);
+      mcOfflineName = v;
+      updateMinecraftAvatar(mcOfflineName);
+      mcNameShowMode();
+    }
+    function initMinecraftLauncher() {
+      if (mcLauncherInitDone) return;
+      mcLauncherInitDone = true;
+      mcOfflineName = localStorage.getItem('mcOfflineName') || '';
+      var tabs = document.querySelectorAll('.mc-account-tab');
+      function applyMcTab(id){
+        Array.prototype.forEach.call(tabs, function(x){ x.classList.toggle('active', x.getAttribute('data-id') === id); });
+        var off = $('mc-account-offline');
+        var ms = $('mc-account-microsoft');
+        if (off) off.style.display = id === 'offline' ? '' : 'none';
+        if (ms) ms.style.display = id === 'microsoft' ? '' : 'none';
+      }
+      var savedTab = 'offline';
+      try { savedTab = localStorage.getItem('mcAccountTab') || 'offline'; } catch(e){}
+      applyMcTab(savedTab);
+      Array.prototype.forEach.call(tabs, function(t){
+        t.addEventListener('click', function(){
+          var id = t.getAttribute('data-id');
+          applyMcTab(id);
+          try { localStorage.setItem('mcAccountTab', id); } catch(e){}
+        });
+      });
+      var editBtn = $('mc-name-edit');
+      if (editBtn) editBtn.addEventListener('click', function(){ if (mcNameEditing) mcNameSave(); else mcNameEditMode(); });
+      var msBtn = $('mc-ms-login-btn');
+      if (msBtn) msBtn.addEventListener('click', function(){
+        var dlg = $('mc-device-code-modal');
+        if (dlg) dlg.classList.remove('show');
+        showToast('提示', '正在准备登录，请稍后', 'info', 3000, true);
+        if (window.electronAPI && window.electronAPI.openMcLoginWindow) {
+          window.electronAPI.openMcLoginWindow();
+        }
+      });
+      if (window.electronAPI && window.electronAPI.mcLoginCode) {
+        window.electronAPI.mcLoginCode(function(info){
+          var codeEl = $('mc-device-code');
+          if (codeEl && info && info.userCode) codeEl.textContent = info.userCode;
+          var dlg = $('mc-device-code-modal');
+          if (dlg) dlg.classList.add('show');
+        });
+      }
+      var mcCancelBtn = $('mc-device-cancel');
+      if (mcCancelBtn) mcCancelBtn.addEventListener('click', function(){
+        var dlg = $('mc-device-code-modal');
+        if (dlg) dlg.classList.remove('show');
+        if (window.electronAPI && window.electronAPI.mcLoginCancel) {
+          window.electronAPI.mcLoginCancel();
+        }
+      });
+      if (window.electronAPI && window.electronAPI.mcMsLoginSuccess) {
+        window.electronAPI.mcMsLoginSuccess(function(player){
+          var dlg = $('mc-device-code-modal');
+          if (dlg) dlg.classList.remove('show');
+          if (!player || !player.username) return;
+          var pn = $('mc-ms-name'); if (pn) pn.textContent = player.username;
+          var pa = $('mc-ms-avatar'); if (pa) mcMsSkinAvatar(pa, player.avatar);
+          var pp = $('mc-ms-profile'); if (pp) pp.style.display = '';
+          var pb = $('mc-ms-login-btn'); if (pb) pb.style.display = 'none';
+          try { localStorage.setItem('mcMsProfile', JSON.stringify(player)); } catch(e){}
+          showToast('成功', '已登录 Microsoft 账户：' + player.username, 'success', 4000, false);
+        });
+        window.electronAPI.mcMsLoginError(function(msg){
+          var dlg = $('mc-device-code-modal');
+          if (dlg) dlg.classList.remove('show');
+          showToast('登录失败', msg || 'Microsoft 登录流程出错', 'error', 6000, true);
+        });
+      }
+      var logoutBtn = $('mc-ms-logout-btn');
+      if (logoutBtn) logoutBtn.addEventListener('click', function(){
+        try { localStorage.removeItem('mcMsProfile'); } catch(e){}
+        var loName = $('mc-ms-name'); if (loName) loName.textContent = '未登录';
+        var loAv = $('mc-ms-avatar'); if (loAv) { loAv.onerror = null; loAv.src = 'https://mc-heads.net/avatar/steve/64'; }
+        var loProf = $('mc-ms-profile'); if (loProf) loProf.style.display = 'none';
+        var loBtn = $('mc-ms-login-btn'); if (loBtn) loBtn.style.display = '';
+        showToast('提示', '已退出 Microsoft 账户', 'info', 3000, false);
+      });
+      try {
+        var savedMc = JSON.parse(localStorage.getItem('mcMsProfile') || 'null');
+        if (savedMc && savedMc.username) {
+          var sn = $('mc-ms-name'); if (sn) sn.textContent = savedMc.username;
+          var sa = $('mc-ms-avatar'); if (sa) mcMsSkinAvatar(sa, savedMc.avatar);
+          var sp = $('mc-ms-profile'); if (sp) sp.style.display = '';
+          var sb = $('mc-ms-login-btn'); if (sb) sb.style.display = 'none';
+        }
+      } catch(e){}
+      var input = $('mc-offline-name');
+      if (input) {
+        input.addEventListener('keydown', function(e){
+          if (e.key === 'Enter') { mcNameSave(); }
+          else if (e.key === 'Escape') { mcOfflineName = localStorage.getItem('mcOfflineName') || ''; updateMinecraftAvatar(mcOfflineName); mcNameShowMode(); }
+        });
+      }
+      var mcFolderList = [];
+      try { mcFolderList = JSON.parse(localStorage.getItem('mcFolderList') || '[]') || []; } catch(e){ mcFolderList = []; }
+      var mcActiveFolder = '';
+      try { mcActiveFolder = localStorage.getItem('mcActiveFolder') || ''; } catch(e){}
+      function saveMcFolderList(){ try { localStorage.setItem('mcFolderList', JSON.stringify(mcFolderList)); } catch(e){} }
+      function mcFolderTitle(p){ var s = (p||'').split(/[\\/]/); return s[s.length-1] || p || ''; }
+      function renderMcInstanceTitle(panel, title, content){
+        if (!panel) return;
+        var html = '<div class="mc-instance-title">' + title + '</div>' +
+          '<div class="mc-instance-path">' + mcActiveFolder + '</div>';
+        if (content) html += '<div class="mc-instance-empty" data-r="1">' + content + '</div>';
+        panel.innerHTML = html;
+      }
+      function renderMcInstancePanel(){
+        var panel = $('mc-instance-panel');
+        if (!panel) return;
+        if (!mcActiveFolder || !mcFolderList.length) {
+          panel.innerHTML = '<div class="mc-instance-empty">请先选择文件夹以查看实例</div>';
+          return;
+        }
+        var it = null;
+        for (var i = 0; i < mcFolderList.length; i++) {
+          if (mcFolderList[i].path === mcActiveFolder) { it = mcFolderList[i]; break; }
+        }
+        var title = it ? (it.name || mcFolderTitle(it.path)) : mcFolderTitle(mcActiveFolder);
+        if (window.electronAPI && window.electronAPI.mcReadInstances) {
+          renderMcInstanceTitle(panel, title, '正在读取实例...');
+          window.electronAPI.mcReadInstances(mcActiveFolder).then(function(list){
+            if (!panel.isConnected) return;
+            if (!list || !list.length) {
+              renderMcInstanceTitle(panel, title, '未找到实例，请在 versions 目录下放置版本配置');
+              return;
+            }
+            var html = '';
+            for (var i = 0; i < list.length; i++) {
+              var v = list[i];
+              html += '<div class="mc-instance-item"><span class="mc-instance-item-name">' + (v.id || '') + '</span>' +
+                '<span class="mc-instance-item-type">' + (v.type || '') + '</span></div>';
+            }
+            renderMcInstanceTitle(panel, title, '<div class="mc-instance-list">' + html + '</div>');
+          }).catch(function(){
+            if (!panel.isConnected) return;
+            renderMcInstanceTitle(panel, title, '读取实例失败');
+          });
+        } else {
+          renderMcInstanceTitle(panel, title, '无法读取实例：环境不支持');
+        }
+      }
+      function renderMcFolderList(){
+        var list = $('mc-folder-list');
+        if (!list) return;
+        if (!mcFolderList.length) {
+          list.innerHTML = '<div class="mc-folder-tip">请先选择文件夹或创建新.minecraft文件夹</div>';
+          renderMcInstancePanel();
+          return;
+        }
+        var html = '';
+        for (var i = 0; i < mcFolderList.length; i++) {
+          var it = mcFolderList[i];
+          var active = it.path === mcActiveFolder ? ' active' : '';
+          html += '<div class="mc-folder-item' + active + '" data-i="' + i + '">' +
+            '<i class="fa-solid fa-check mc-folder-item-check"></i>' +
+            '<div class="mc-folder-item-body"><div class="mc-folder-item-top">' +
+            '<span class="mc-folder-item-name" title="' + (it.path||'') + '">' + (it.name || mcFolderTitle(it.path)) + '</span>' +
+            '<button type="button" class="mc-folder-item-btn" data-i="' + i + '" data-act="rename" title="重命名"><i class="fa-solid fa-pen"></i></button>' +
+            '<button type="button" class="mc-folder-item-btn del" data-i="' + i + '" data-act="del" title="删除"><i class="fa-solid fa-trash-can"></i></button>' +
+            '</div><div class="mc-folder-item-path">' + (it.path||'') + '</div></div></div>';
+        }
+        list.innerHTML = html;
+        Array.prototype.forEach.call(list.querySelectorAll('.mc-folder-item'), function(item){
+          item.addEventListener('click', function(){
+            var i = parseInt(item.getAttribute('data-i'), 10);
+            var it = mcFolderList[i];
+            if (!it) return;
+            mcActiveFolder = it.path;
+            try { localStorage.setItem('mcActiveFolder', mcActiveFolder); } catch(e){}
+            renderMcFolderList();
+            renderMcInstancePanel();
+          });
+        });
+        Array.prototype.forEach.call(list.querySelectorAll('.mc-folder-item-btn'), function(btn){
+          btn.addEventListener('click', function(e){
+            e.stopPropagation();
+            var i = parseInt(btn.getAttribute('data-i'), 10);
+            var it = mcFolderList[i];
+            if (!it) return;
+            if (btn.getAttribute('data-act') === 'rename') {
+              showPrompt('重命名文件夹', '仅修改应用内显示名称，不会重命名真实文件夹', it.name || mcFolderTitle(it.path)).then(function(v){
+                if (v === null || v === undefined) return;
+                v = (v||'').trim();
+                if (!v) return;
+                it.name = v;
+                saveMcFolderList();
+                renderMcFolderList();
+              });
+            } else {
+              showConfirm('删除文件夹', '确定要从应用列表中移除 "' + (it.name || mcFolderTitle(it.path)) + '" 吗？\n\n仅会删除应用内的记录，不会删除真实文件夹。\n如需删除真实文件夹，请手动在文件资源管理器中删除。', '删除').then(function(ok){
+                if (!ok) return;
+                mcFolderList.splice(i, 1);
+                if (mcActiveFolder === it.path) { mcActiveFolder = ''; try { localStorage.setItem('mcActiveFolder', ''); } catch(e){} }
+                saveMcFolderList();
+                renderMcFolderList();
+                renderMcInstancePanel();
+              });
+            }
+          });
+        });
+      }
+      function mcAddFolder(p){
+        if (!p) return;
+        for (var i = 0; i < mcFolderList.length; i++) {
+          if (mcFolderList[i].path === p) { showToast('提示', '该文件夹已在列表中', 'info', 3000, true); return; }
+        }
+        mcFolderList.push({ path: p, name: '' });
+        saveMcFolderList();
+        renderMcFolderList();
+      }
+      var folderCreateBtn = $('mc-folder-create');
+      if (folderCreateBtn) folderCreateBtn.addEventListener('click', function(){
+        if (window.electronAPI && window.electronAPI.mcCreateFolder) {
+          window.electronAPI.mcCreateFolder().then(function(p){ if (p) mcAddFolder(p); });
+        }
+      });
+      var folderSelectBtn = $('mc-folder-select');
+      if (folderSelectBtn) folderSelectBtn.addEventListener('click', function(){
+        if (window.electronAPI && window.electronAPI.mcPickFolder) {
+          window.electronAPI.mcPickFolder().then(function(p){ if (p) mcAddFolder(p); });
+        }
+      });
+      renderMcFolderList();
+      renderMcInstancePanel();
+      updateMinecraftAvatar(mcOfflineName);
+      mcNameShowMode();
+      var mcFullBtn = $('games-launcher-full-btn');
+      var mcFullView = $('games-launcher-full-view');
+      var mcFullBody = $('games-launcher-full-body');
+      var mcFullBack = $('games-launcher-full-back');
+      var mcLauncherHost = null;
+      var mcLauncherEl = null;
+      function mcFullOpen(){
+        if (!mcLauncherEl) mcLauncherEl = document.querySelector('#games-launcher-view .minecraft-launcher-main');
+        if (!mcLauncherEl || !mcLauncherEl.parentNode) return;
+        mcLauncherHost = mcLauncherEl.parentNode;
+        mcFullBody.appendChild(mcLauncherEl);
+        var gh = $('games-home-view');
+        if (gh) gh.style.display = 'none';
+        var ga = $('games-app-view');
+        if (ga) ga.style.display = 'none';
+        mcFullView.style.display = '';
+        mcFullView.classList.add('games-launcher-full-open');
+        if (typeof gamesSetLauncherVisible === 'function') gamesSetLauncherVisible(false);
+      }
+      function mcFullClose(){
+        if (!mcLauncherEl || !mcLauncherHost) return;
+        mcLauncherHost.appendChild(mcLauncherEl);
+        mcFullView.classList.remove('games-launcher-full-open');
+        mcFullView.style.display = 'none';
+        mcFullBody.innerHTML = '';
+        var gh = $('games-home-view');
+        if (gh) gh.style.display = '';
+        var ga = $('games-app-view');
+        if (ga) ga.style.display = '';
+        if (typeof gamesSetLauncherVisible === 'function') gamesSetLauncherVisible(true);
+        renderMcFolderList();
+        renderMcInstancePanel();
+      }
+      if (mcFullBtn) mcFullBtn.addEventListener('click', mcFullOpen);
+      if (mcFullBack) mcFullBack.addEventListener('click', mcFullClose);
+    }
     function initGamesLibrary() {
       console.log('[gamesLib] initGamesLibrary() 执行');
+      initMinecraftLauncher();
       var draggingIdx = null;
       gamesLibRender();
       var libEl = $('games-library');
@@ -7926,6 +8274,7 @@
             }
             homeView.style.display = 'none';
             if (gamesHomeView) gamesHomeView.style.display = 'none';
+            gamesSetLauncherVisible(false);
             cfgView.style.display = 'flex';
             cfgView.classList.add('game-config-open');
             return;
@@ -8092,6 +8441,7 @@
           cfgView.classList.remove('game-config-open');
           homeView.style.display = '';
           if (gamesHomeView) gamesHomeView.style.display = '';
+          gamesSetLauncherVisible(true);
           var pk = $('games-icon-picker');
           if (pk) pk.style.display = 'none';
         });
@@ -8279,6 +8629,7 @@
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
         var gtttAppV = $('games-app-view'); if (gtttAppV) gtttAppV.style.display = 'none';
+        gamesSetLauncherVisible(false);
         menuView.classList.add('game-ttt-menu-open');
       });
 
@@ -8286,6 +8637,7 @@
         menuView.classList.remove('game-ttt-menu-open');
         homeView.style.display = '';
         var gtttAppB = $('games-app-view'); if (gtttAppB) gtttAppB.style.display = '';
+        gamesSetLauncherVisible(true);
       }
       var menuBack = $('game-ttt-menu-back');
       if (menuBack) menuBack.addEventListener('click', gtttMenuBack);
@@ -8302,6 +8654,7 @@
         gameView.classList.remove('game-ttt-open');
         homeView.style.display = '';
         var gtttAppB2 = $('games-app-view'); if (gtttAppB2) gtttAppB2.style.display = '';
+        gamesSetLauncherVisible(true);
       });
 
       var restartBtn = $('game-ttt-restart');
@@ -8469,6 +8822,7 @@
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
         var gltttAppV = $('games-app-view'); if (gltttAppV) gltttAppV.style.display = 'none';
+        gamesSetLauncherVisible(false);
         gameView.classList.add('game-ttt-open');
         gltttReset();
         gltttRender();
@@ -8479,6 +8833,7 @@
         gameView.classList.remove('game-ttt-open');
         homeView.style.display = '';
         var gltttAppB = $('games-app-view'); if (gltttAppB) gltttAppB.style.display = '';
+        gamesSetLauncherVisible(true);
       });
 
       var restartBtn = $('game-lttt-restart');
@@ -8694,6 +9049,7 @@
       entry.addEventListener('click', function() {
         homeView.style.display = 'none';
         var gmrgAppV = $('games-app-view'); if (gmrgAppV) gmrgAppV.style.display = 'none';
+        gamesSetLauncherVisible(false);
         menuView.classList.add('game-mrg-menu-open');
       });
 
@@ -8701,6 +9057,7 @@
         menuView.classList.remove('game-mrg-menu-open');
         homeView.style.display = '';
         var gmrgAppB = $('games-app-view'); if (gmrgAppB) gmrgAppB.style.display = '';
+        gamesSetLauncherVisible(true);
       }
       var menuBack = $('game-mrg-menu-back');
       if (menuBack) menuBack.addEventListener('click', gmrgMenuBack);
@@ -9173,6 +9530,7 @@
       if (gameView) gameView.classList.remove('game-mrg-open');
       if (homeView) homeView.style.display = '';
       var gmrgAppE = $('games-app-view'); if (gmrgAppE) gmrgAppE.style.display = '';
+      gamesSetLauncherVisible(true);
     }
 
     var devPanelShortcutToggle = $('dev-panel-shortcut-toggle');

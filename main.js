@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, session, protocol, safeStorage, shell, screen, clipboard, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, session, protocol, safeStorage, shell, screen, clipboard, webContents, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -1808,6 +1808,247 @@ ipcMain.handle('open-external', (event, url) => {
     }
     return false;
 });
+
+// ======== Minecraft 正版登录（授权码 + PKCE 流程） ========
+const MC_MS_CLIENT_ID = 'c7104738-eff0-4fc9-a4ad-59e2c72ec691';
+const MC_MS_REDIRECT_URI = 'https://login.live.com/oauth20_desktop.srf';
+const MC_MS_AUTHORIZE_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize';
+const MC_MS_TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
+const MC_MS_SCOPE = 'XboxLive.signin offline_access';
+let mcLoginWindow = null;
+let mcLoginCancel = false;
+let mcAuthFlow = null;
+ipcMain.handle('mc-open-login-window', () => {
+    mcMsStartAuthFlow();
+    return true;
+});
+ipcMain.handle('mc-pick-folder', async () => {
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择 .minecraft 文件夹',
+        properties: ['openDirectory']
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    return result.filePaths[0];
+});
+ipcMain.handle('mc-create-folder', async () => {
+    const { dialog } = require('electron');
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择 .minecraft 文件夹的创建位置',
+        properties: ['openDirectory', 'createDirectory']
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    var target = path.join(result.filePaths[0], '.minecraft');
+    try {
+        fs.mkdirSync(target, { recursive: true });
+        return target;
+    } catch (e) {
+        console.warn('[main] 创建 .minecraft 失败:', e && e.message);
+        return null;
+    }
+});
+
+ipcMain.handle('mc-read-instances', async (event, folderPath) => {
+    if (!folderPath || typeof folderPath !== 'string') return [];
+    var versionsRoot = path.join(folderPath, 'versions');
+    if (!fs.existsSync(versionsRoot)) return [];
+    var list = [];
+    var dirs = [];
+    try { dirs = fs.readdirSync(versionsRoot, { withFileTypes: true }); } catch (e) { return []; }
+    for (var i = 0; i < dirs.length; i++) {
+        var d = dirs[i];
+        if (!d.isDirectory()) continue;
+        var verId = d.name;
+        var jsonPath = path.join(versionsRoot, verId, verId + '.json');
+        if (!fs.existsSync(jsonPath)) continue;
+        try {
+            var cfg = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+            list.push({
+                id: cfg.id || verId,
+                type: cfg.type || 'release',
+                mainClass: cfg.mainClass || '',
+                assets: cfg.assets || '',
+                releaseTime: cfg.releaseTime || ''
+            });
+        } catch (e) {}
+    }
+    return list;
+});
+
+ipcMain.handle('mc-login-cancel', () => {
+    mcLoginCancel = true;
+    if (mcAuthFlow) { mcAuthFlow.reject(new Error('用户取消了登录')); mcAuthFlow = null; }
+    if (mcLoginWindow && !mcLoginWindow.isDestroyed()) mcLoginWindow.close();
+    return true;
+});
+
+function mcMsB64url(data) {
+    return Buffer.from(data).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function mcMsExtractAuthCode(url) {
+    if (!url || typeof url !== 'string' || url.indexOf('login.live.com/oauth20_desktop.srf') === -1) return null;
+    try {
+        const u = new URL(url);
+        return {
+            code: u.searchParams.get('code'),
+            state: u.searchParams.get('state'),
+            error: u.searchParams.get('error'),
+            error_description: u.searchParams.get('error_description')
+        };
+    } catch (e) { return null; }
+}
+
+// ======== Minecraft 正版登录 - 授权码流程与令牌交换 ========
+async function mcMsStartAuthFlow() {
+    try {
+        const verifier = crypto.randomBytes(32).toString('base64url');
+        const challenge = mcMsB64url(crypto.createHash('sha256').update(verifier).digest());
+        const state = crypto.randomBytes(16).toString('hex');
+        const query = [
+            'client_id=' + MC_MS_CLIENT_ID,
+            'response_type=code',
+            'redirect_uri=' + encodeURIComponent(MC_MS_REDIRECT_URI),
+            'response_mode=query',
+            'scope=' + encodeURIComponent(MC_MS_SCOPE),
+            'code_challenge=' + challenge,
+            'code_challenge_method=S256',
+            'state=' + state,
+            'prompt=select_account'
+        ].join('&');
+        const authorizeUrl = MC_MS_AUTHORIZE_URL + '?' + query;
+        mcLoginCancel = false;
+        if (!mcLoginWindow || mcLoginWindow.isDestroyed()) {
+            mcLoginWindow = new BrowserWindow({
+                width: 720,
+                height: 640,
+                title: 'Microsoft 账户验证',
+                backgroundColor: '#ffffff',
+                autoHideMenuBar: true,
+                webPreferences: { contextIsolation: true, nodeIntegration: false }
+            });
+            mcLoginWindow.webContents.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+            mcLoginWindow.webContents.setWindowOpenHandler(({ url }) => {
+                shell.openExternal(url);
+                return { action: 'deny' };
+            });
+            mcLoginWindow.on('closed', () => { mcLoginWindow = null; });
+        } else {
+            mcLoginWindow.focus();
+        }
+        const code = await new Promise((resolve, reject) => {
+            mcAuthFlow = { reject };
+            const onRedirect = (event, url) => {
+                const auth = mcMsExtractAuthCode(url);
+                if (!auth) return;
+                if (mcAuthFlow) mcAuthFlow = null;
+                if (event && event.preventDefault) event.preventDefault();
+                if (auth.error) {
+                    reject(new Error(auth.error_description || auth.error || '授权失败'));
+                } else if (auth.code) {
+                    if (auth.state && auth.state !== state) {
+                        reject(new Error('state 校验失败，请重试'));
+                    } else {
+                        resolve(auth.code);
+                    }
+                } else {
+                    reject(new Error('授权回调缺少授权码'));
+                }
+                if (mcLoginWindow && !mcLoginWindow.isDestroyed()) mcLoginWindow.close();
+            };
+            mcLoginWindow.webContents.on('will-redirect', onRedirect);
+            mcLoginWindow.webContents.on('did-redirect-navigation', onRedirect);
+            mcLoginWindow.on('closed', () => {
+                if (mcAuthFlow) { mcAuthFlow.reject(new Error('登录窗口已关闭')); mcAuthFlow = null; }
+            });
+            mcLoginWindow.loadURL(authorizeUrl);
+        });
+        const msAccessToken = await mcMsExchangeAuthCode(code, verifier);
+        const player = await mcMsTokenToPlayer(msAccessToken);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('mc-login-success', player);
+        }
+    } catch (err) {
+        console.error('[MC] 授权码登录失败:', err);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('mc-login-error', String(err && err.message || err));
+        }
+    }
+}
+
+async function mcMsExchangeAuthCode(code, verifier) {
+    const res = await net.fetch(MC_MS_TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            client_id: MC_MS_CLIENT_ID,
+            code: code,
+            code_verifier: verifier,
+            grant_type: 'authorization_code',
+            redirect_uri: MC_MS_REDIRECT_URI,
+            scope: MC_MS_SCOPE
+        }).toString()
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!json.access_token) {
+        throw new Error('令牌交换失败 (HTTP ' + res.status + (json.error_description ? ': ' + json.error_description : '') + ')');
+    }
+    return json.access_token;
+}
+
+async function mcMsTokenToPlayer(msAccessToken) {
+    const xboxRes = await net.fetch('https://user.auth.xboxlive.com/user/authenticate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+            Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: 'd=' + msAccessToken },
+            RelyingParty: 'http://auth.xboxlive.com',
+            TokenType: 'JWT'
+        })
+    });
+    const xboxJson = await xboxRes.json();
+    if (!xboxJson.Token) throw new Error('Xbox Live 认证失败');
+
+    const xstsRes = await net.fetch('https://xsts.auth.xboxlive.com/xsts/authorize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+            Properties: { SandboxId: 'RETAIL', UserTokens: [xboxJson.Token] },
+            RelyingParty: 'rp://api.minecraftservices.com/',
+            TokenType: 'JWT'
+        })
+    });
+    const xstsJson = await xstsRes.json();
+    if (!xstsJson.Token || !xstsJson.DisplayClaims || !xstsJson.DisplayClaims.xui || !xstsJson.DisplayClaims.xui[0]) {
+        throw new Error('XSTS 授权失败');
+    }
+    const userHash = xstsJson.DisplayClaims.xui[0].uhs;
+    if (!userHash) throw new Error('XSTS 授权失败（缺少用户标识）');
+
+    const mcRes = await net.fetch('https://api.minecraftservices.com/authentication/login_with_xbox', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ identityToken: 'XBL3.0 x=' + userHash + ';' + xstsJson.Token })
+    });
+    const mcJson = await mcRes.json();
+    if (!mcJson.access_token) throw new Error('Minecraft 认证失败');
+
+    let profile = { name: mcJson.username, id: '', avatar: 'https://mc-heads.net/avatar/steve/64' };
+    try {
+        const profileRes = await net.fetch('https://api.minecraftservices.com/minecraft/profile', {
+            headers: { 'Authorization': 'Bearer ' + mcJson.access_token }
+        });
+        if (profileRes.status === 200) {
+            const p = await profileRes.json();
+            if (p && p.name) {
+                profile.name = p.name;
+                profile.id = p.id || '';
+                if (p.skins && p.skins.length && p.skins[0].url) profile.avatar = p.skins[0].url;
+            }
+        }
+    } catch (e) { /* 未购买游戏时无档案，使用登录用户名 */ }
+    profile.username = profile.name;
+    return profile;
+}
 
 ipcMain.handle('get-acrylic-enabled', () => {
     return acrylicEnabled;
