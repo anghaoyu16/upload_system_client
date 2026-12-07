@@ -7853,38 +7853,120 @@
     }
     var mcLauncherInitDone = false;
     var mcOfflineName = localStorage.getItem('mcOfflineName') || '';
-    function updateMinecraftAvatar(name) {
-      var avatar = $('mc-offline-avatar');
-      if (!avatar) return;
-      var v = (typeof name === 'string' ? name : mcOfflineName) || '';
-      avatar.onerror = function(){ avatar.onerror = null; avatar.src = 'https://mc-heads.net/avatar/steve/64'; };
-      if (!v.trim()) { avatar.src = 'https://mc-heads.net/avatar/steve/64'; return; }
-      avatar.src = 'https://mc-heads.net/avatar/' + encodeURIComponent(v.trim()) + '/64';
+    function mcEls(id){ return document.querySelectorAll('#' + id); }
+    function mcSkinToAvatar(imgEl, skinUrl) {
+      if (!imgEl) return;
+      if (!skinUrl) { imgEl.onerror = function(){ imgEl.onerror = null; }; return; }
+      var base = String(skinUrl).replace(/^http:\/\//i, 'https://');
+      var key = 'mcSkin_' + encodeURIComponent(base);
+      try {
+        var headCache = localStorage.getItem(key);
+        if (headCache) { imgEl.onerror = null; imgEl.src = headCache; return; }
+      } catch(e){}
+      var tries = 0;
+      function attempt() {
+        tries++;
+        var im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = function(){
+          try {
+            var c = document.createElement('canvas');
+            c.width = 96; c.height = 96;
+            var g = c.getContext('2d');
+            g.imageSmoothingEnabled = false;
+            g.drawImage(im, 8, 8, 8, 8, 4, 4, 88, 88);
+            g.drawImage(im, 40, 8, 8, 8, 0, 0, 96, 96);
+            imgEl.onerror = null;
+            var dv = c.toDataURL('image/png');
+            try { localStorage.setItem(key, dv); } catch(e){}
+            imgEl.src = dv;
+          } catch(e){ if (tries < 3) { setTimeout(attempt, 250); } else { imgEl.onerror = null; } }
+        };
+        im.onerror = function(){ if (tries < 3) { setTimeout(attempt, 250); } else { imgEl.onerror = null; } };
+        im.src = base;
+      }
+      attempt();
+    }
+    function mcOfficialSkinUrl(name, cb) {
+      var done = function(url){ if (cb) cb(url || ''); };
+      var parse = function(d){
+        var v = d && d.properties && d.properties[0] && d.properties[0].value;
+        if (!v) return done(null);
+        try {
+          var tx = JSON.parse(atob(v));
+          done((tx.textures && tx.textures.SKIN && tx.textures.SKIN.url) || null);
+        } catch(e){ done(null); }
+      };
+      if (!name) {
+        fetch('https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5')
+          .then(function(r){ return r.status === 200 ? r.json() : null; })
+          .then(parse)
+          .catch(function(){ done(null); });
+        return;
+      }
+      fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name))
+        .then(function(r){ return r.status === 200 ? r.json() : null; })
+        .then(function(b){
+          if (!b || !b.id) return done(null);
+          return fetch('https://sessionserver.mojang.com/session/minecraft/profile/' + b.id)
+            .then(function(r){ return r.status === 200 ? r.json() : null; })
+            .then(parse);
+        })
+        .catch(function(){ done(null); });
+    }
+    function mcHeadsAvatarUrl(name) {
+      var n = (typeof name === 'string' ? name : '').trim() || 'steve';
+      return 'https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/64';
+    }
+    function mcLoadHeadsAvatar(imgEl, name) {
+      if (!imgEl) return;
+      var n = (typeof name === 'string' ? name : '').trim() || 'steve';
+      var key = 'mcHead_' + n;
+      try {
+        var headCache = localStorage.getItem(key);
+        if (headCache) { imgEl.onerror = null; imgEl.src = headCache; return; }
+      } catch(e){}
+      var url = mcHeadsAvatarUrl(n);
+      var tries = 0;
+      function attempt(){
+        tries++;
+        var im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = function(){
+          try {
+            var c = document.createElement('canvas');
+            c.width = im.naturalWidth || 64; c.height = im.naturalHeight || 64;
+            var g = c.getContext('2d');
+            g.drawImage(im, 0, 0);
+            var dv = c.toDataURL('image/png');
+            try { localStorage.setItem(key, dv); } catch(e){}
+            imgEl.onerror = null;
+            imgEl.src = dv;
+          } catch(e){ if (tries < 3) { setTimeout(attempt, 300); } else { imgEl.onerror = null; } }
+        };
+        im.onerror = function(){
+          if (tries < 3) { setTimeout(attempt, 300); }
+          else { imgEl.onerror = null; }
+        };
+        im.src = url;
+      }
+      attempt();
+    }
+    function updateMinecraftAvatar() {
+      var avatars = mcEls('mc-offline-avatar');
+      if (!avatars.length) return;
+      Array.prototype.forEach.call(avatars, function(avatar){ mcLoadHeadsAvatar(avatar, 'steve'); });
     }
     function mcMsSkinAvatar(imgEl, skinUrl) {
       if (!imgEl) return;
-      if (!skinUrl) { imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; return; }
-      var im = new Image();
-      im.crossOrigin = 'anonymous';
-      im.onload = function(){
-        try {
-          var c = document.createElement('canvas');
-          c.width = 96; c.height = 96;
-          var g = c.getContext('2d');
-          g.imageSmoothingEnabled = false;
-          g.drawImage(im, 8, 8, 8, 8, 4, 4, 88, 88);
-          g.drawImage(im, 40, 8, 8, 8, 0, 0, 96, 96);
-          imgEl.onerror = null;
-          imgEl.src = c.toDataURL('image/png');
-        } catch(e){ imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; }
-      };
-      im.onerror = function(){ imgEl.onerror = null; imgEl.src = 'https://mc-heads.net/avatar/steve/64'; };
-      im.src = skinUrl;
+      if (!skinUrl) { mcOfficialSkinUrl('', function(u){ mcSkinToAvatar(imgEl, u); }); return; }
+      mcSkinToAvatar(imgEl, skinUrl);
     }
     var mcNameEditing = false;
     function mcFitInputWidth() {
-      var input = $('mc-offline-name');
-      if (!input) return;
+      var inputs = mcEls('mc-offline-name');
+      if (!inputs.length) return;
+      var input = inputs[0];
       var text = input.value || input.placeholder;
       var span = document.createElement('span');
       span.style.cssText = 'visibility:hidden;position:absolute;white-space:nowrap;';
@@ -7893,38 +7975,41 @@
       document.body.appendChild(span);
       var w = span.offsetWidth;
       document.body.removeChild(span);
-      input.style.width = Math.max(Math.ceil(w) + 12, 50) + 'px';
+      var nw = Math.max(Math.ceil(w) + 12, 50) + 'px';
+      Array.prototype.forEach.call(inputs, function(it){ it.style.width = nw; });
     }
     function mcNameShowMode() {
       mcNameEditing = false;
-      var edit = $('mc-name-edit');
-      if (edit) { edit.setAttribute('title', '修改玩家名'); edit.innerHTML = '<i class="fa-solid fa-pen"></i>'; }
-      var input = $('mc-offline-name');
-      if (input) {
+      Array.prototype.forEach.call(mcEls('mc-name-edit'), function(edit){
+        edit.setAttribute('title', '修改玩家名'); edit.innerHTML = '<i class="fa-solid fa-pen"></i>';
+      });
+      Array.prototype.forEach.call(mcEls('mc-offline-name'), function(input){
         input.classList.remove('editing');
         input.readOnly = true;
         input.value = mcOfflineName;
         input.placeholder = mcOfflineName ? '' : '未设置';
-        mcFitInputWidth();
-      }
+      });
+      mcFitInputWidth();
     }
     function mcNameEditMode() {
       mcNameEditing = true;
-      var edit = $('mc-name-edit');
-      if (edit) { edit.setAttribute('title', '保存'); edit.innerHTML = '<i class="fa-solid fa-check"></i>'; }
-      var input = $('mc-offline-name');
-      if (input) {
+      Array.prototype.forEach.call(mcEls('mc-name-edit'), function(edit){
+        edit.setAttribute('title', '保存'); edit.innerHTML = '<i class="fa-solid fa-check"></i>';
+      });
+      var inputs = mcEls('mc-offline-name');
+      Array.prototype.forEach.call(inputs, function(input){
         input.placeholder = '输入玩家名';
         input.classList.add('editing');
         input.readOnly = false;
         input.style.width = '';
         input.value = mcOfflineName;
-        input.focus();
-        input.select();
-      }
+      });
+      if (inputs.length) { inputs[0].focus(); inputs[0].select(); }
     }
     function mcNameSave() {
-      var input = $('mc-offline-name');
+      var inputs = mcEls('mc-offline-name');
+      var active = document.activeElement;
+      var input = active && active.classList && active.classList.contains('editing') ? active : inputs[0];
       var v = input ? (input.value || '').trim().slice(0, 16) : '';
       if (v) localStorage.setItem('mcOfflineName', v);
       mcOfflineName = v;
@@ -7938,10 +8023,16 @@
       var tabs = document.querySelectorAll('.mc-account-tab');
       function applyMcTab(id){
         Array.prototype.forEach.call(tabs, function(x){ x.classList.toggle('active', x.getAttribute('data-id') === id); });
-        var off = $('mc-account-offline');
-        var ms = $('mc-account-microsoft');
-        if (off) off.style.display = id === 'offline' ? '' : 'none';
-        if (ms) ms.style.display = id === 'microsoft' ? '' : 'none';
+        Array.prototype.forEach.call(mcEls('mc-account-offline'), function(off){ off.style.display = id === 'offline' ? '' : 'none'; });
+        Array.prototype.forEach.call(mcEls('mc-account-microsoft'), function(ms){ ms.style.display = id === 'microsoft' ? '' : 'none'; });
+        if (id === 'offline') {
+          updateMinecraftAvatar(mcOfflineName);
+        } else if (id === 'microsoft') {
+          try {
+            var nowMc = JSON.parse(localStorage.getItem('mcMsProfile') || 'null');
+            Array.prototype.forEach.call(mcEls('mc-ms-avatar'), function(x){ mcMsSkinAvatar(x, nowMc && nowMc.avatar ? nowMc.avatar : ''); });
+          } catch(e2){}
+        }
       }
       var savedTab = 'offline';
       try { savedTab = localStorage.getItem('mcAccountTab') || 'offline'; } catch(e){}
@@ -7953,16 +8044,18 @@
           try { localStorage.setItem('mcAccountTab', id); } catch(e){}
         });
       });
-      var editBtn = $('mc-name-edit');
-      if (editBtn) editBtn.addEventListener('click', function(){ if (mcNameEditing) mcNameSave(); else mcNameEditMode(); });
-      var msBtn = $('mc-ms-login-btn');
-      if (msBtn) msBtn.addEventListener('click', function(){
-        var dlg = $('mc-device-code-modal');
-        if (dlg) dlg.classList.remove('show');
-        showToast('提示', '正在准备登录，请稍后', 'info', 3000, true);
-        if (window.electronAPI && window.electronAPI.openMcLoginWindow) {
-          window.electronAPI.openMcLoginWindow();
-        }
+      Array.prototype.forEach.call(mcEls('mc-name-edit'), function(editBtn){
+        editBtn.addEventListener('click', function(){ if (mcNameEditing) mcNameSave(); else mcNameEditMode(); });
+      });
+      Array.prototype.forEach.call(mcEls('mc-ms-login-btn'), function(msBtn){
+        msBtn.addEventListener('click', function(){
+          var dlg = $('mc-device-code-modal');
+          if (dlg) dlg.classList.remove('show');
+          showToast('提示', '正在准备登录，请稍后', 'info', 3000, true);
+          if (window.electronAPI && window.electronAPI.openMcLoginWindow) {
+            window.electronAPI.openMcLoginWindow();
+          }
+        });
       });
       if (window.electronAPI && window.electronAPI.mcLoginCode) {
         window.electronAPI.mcLoginCode(function(info){
@@ -7985,10 +8078,10 @@
           var dlg = $('mc-device-code-modal');
           if (dlg) dlg.classList.remove('show');
           if (!player || !player.username) return;
-          var pn = $('mc-ms-name'); if (pn) pn.textContent = player.username;
-          var pa = $('mc-ms-avatar'); if (pa) mcMsSkinAvatar(pa, player.avatar);
-          var pp = $('mc-ms-profile'); if (pp) pp.style.display = '';
-          var pb = $('mc-ms-login-btn'); if (pb) pb.style.display = 'none';
+          Array.prototype.forEach.call(mcEls('mc-ms-name'), function(pn){ pn.textContent = player.username; });
+          Array.prototype.forEach.call(mcEls('mc-ms-avatar'), function(pa){ mcMsSkinAvatar(pa, player.avatar); });
+          Array.prototype.forEach.call(mcEls('mc-ms-profile'), function(pp){ pp.style.display = ''; });
+          Array.prototype.forEach.call(mcEls('mc-ms-login-btn'), function(pb){ pb.style.display = 'none'; });
           try { localStorage.setItem('mcMsProfile', JSON.stringify(player)); } catch(e){}
           showToast('成功', '已登录 Microsoft 账户：' + player.username, 'success', 4000, false);
         });
@@ -7998,31 +8091,31 @@
           showToast('登录失败', msg || 'Microsoft 登录流程出错', 'error', 6000, true);
         });
       }
-      var logoutBtn = $('mc-ms-logout-btn');
-      if (logoutBtn) logoutBtn.addEventListener('click', function(){
-        try { localStorage.removeItem('mcMsProfile'); } catch(e){}
-        var loName = $('mc-ms-name'); if (loName) loName.textContent = '未登录';
-        var loAv = $('mc-ms-avatar'); if (loAv) { loAv.onerror = null; loAv.src = 'https://mc-heads.net/avatar/steve/64'; }
-        var loProf = $('mc-ms-profile'); if (loProf) loProf.style.display = 'none';
-        var loBtn = $('mc-ms-login-btn'); if (loBtn) loBtn.style.display = '';
-        showToast('提示', '已退出 Microsoft 账户', 'info', 3000, false);
+      Array.prototype.forEach.call(mcEls('mc-ms-logout-btn'), function(logoutBtn){
+        logoutBtn.addEventListener('click', function(){
+          try { localStorage.removeItem('mcMsProfile'); } catch(e){}
+          Array.prototype.forEach.call(mcEls('mc-ms-name'), function(loName){ loName.textContent = '未登录'; });
+          Array.prototype.forEach.call(mcEls('mc-ms-avatar'), function(loAv){ loAv.onerror = function(){ loAv.onerror = null; }; loAv.src = ''; });
+          Array.prototype.forEach.call(mcEls('mc-ms-profile'), function(loProf){ loProf.style.display = 'none'; });
+          Array.prototype.forEach.call(mcEls('mc-ms-login-btn'), function(loBtn){ loBtn.style.display = ''; });
+          showToast('提示', '已退出 Microsoft 账户', 'info', 3000, false);
+        });
       });
       try {
         var savedMc = JSON.parse(localStorage.getItem('mcMsProfile') || 'null');
         if (savedMc && savedMc.username) {
-          var sn = $('mc-ms-name'); if (sn) sn.textContent = savedMc.username;
-          var sa = $('mc-ms-avatar'); if (sa) mcMsSkinAvatar(sa, savedMc.avatar);
-          var sp = $('mc-ms-profile'); if (sp) sp.style.display = '';
-          var sb = $('mc-ms-login-btn'); if (sb) sb.style.display = 'none';
+          Array.prototype.forEach.call(mcEls('mc-ms-name'), function(sn){ sn.textContent = savedMc.username; });
+          Array.prototype.forEach.call(mcEls('mc-ms-avatar'), function(sa){ mcMsSkinAvatar(sa, savedMc.avatar); });
+          Array.prototype.forEach.call(mcEls('mc-ms-profile'), function(sp){ sp.style.display = ''; });
+          Array.prototype.forEach.call(mcEls('mc-ms-login-btn'), function(sb){ sb.style.display = 'none'; });
         }
       } catch(e){}
-      var input = $('mc-offline-name');
-      if (input) {
+      Array.prototype.forEach.call(mcEls('mc-offline-name'), function(input){
         input.addEventListener('keydown', function(e){
           if (e.key === 'Enter') { mcNameSave(); }
           else if (e.key === 'Escape') { mcOfflineName = localStorage.getItem('mcOfflineName') || ''; updateMinecraftAvatar(mcOfflineName); mcNameShowMode(); }
         });
-      }
+      });
       var mcFolderList = [];
       try { mcFolderList = JSON.parse(localStorage.getItem('mcFolderList') || '[]') || []; } catch(e){ mcFolderList = []; }
       var mcActiveFolder = '';
@@ -8060,9 +8153,39 @@
             for (var i = 0; i < list.length; i++) {
               var v = list[i];
               html += '<div class="mc-instance-item"><span class="mc-instance-item-name">' + (v.id || '') + '</span>' +
-                '<span class="mc-instance-item-type">' + (v.type || '') + '</span></div>';
+                '<button type="button" class="btn btn-outline btn-sm mc-instance-item-launch" data-id="' + (v.id || '') + '">启动实例</button></div>';
             }
             renderMcInstanceTitle(panel, title, '<div class="mc-instance-list">' + html + '</div>');
+            var launchBtns = panel.querySelectorAll('.mc-instance-item-launch');
+            for (var li = 0; li < launchBtns.length; li++) {
+              launchBtns[li].addEventListener('click', function(){
+                var vid = this.getAttribute('data-id');
+                if (!vid || !mcActiveFolder) return;
+                var isOnline = false;
+                var uname = mcOfflineName || '';
+                var pid = '';
+                var atk = '';
+                try {
+                  if (localStorage.getItem('mcAccountTab') === 'microsoft') {
+                    var prof = JSON.parse(localStorage.getItem('mcMsProfile') || 'null');
+                    if (prof && prof.username) {
+                      isOnline = true;
+                      uname = prof.username;
+                      pid = prof.id || '';
+                      atk = prof.accessToken || '';
+                    }
+                  }
+                } catch(e){}
+                if (!uname) { showToast('提示', '请先设置离线玩家名或登录正版账户', 'warning', 4000, true); return; }
+                if (window.electronAPI && window.electronAPI.mcLaunchInstance) {
+                  showToast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
+                  window.electronAPI.mcLaunchInstance({ folderPath: mcActiveFolder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function(res){
+                    if (res && res.ok) showToast('已启动', '实例 ' + vid + ' 已在 Windows Terminal 中启动', 'success', 4000, false);
+                    else showToast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+                  });
+                }
+              });
+            }
           }).catch(function(){
             if (!panel.isConnected) return;
             renderMcInstanceTitle(panel, title, '读取实例失败');
@@ -8157,40 +8280,7 @@
       updateMinecraftAvatar(mcOfflineName);
       mcNameShowMode();
       var mcFullBtn = $('games-launcher-full-btn');
-      var mcFullView = $('games-launcher-full-view');
-      var mcFullBody = $('games-launcher-full-body');
-      var mcFullBack = $('games-launcher-full-back');
-      var mcLauncherHost = null;
-      var mcLauncherEl = null;
-      function mcFullOpen(){
-        if (!mcLauncherEl) mcLauncherEl = document.querySelector('#games-launcher-view .minecraft-launcher-main');
-        if (!mcLauncherEl || !mcLauncherEl.parentNode) return;
-        mcLauncherHost = mcLauncherEl.parentNode;
-        mcFullBody.appendChild(mcLauncherEl);
-        var gh = $('games-home-view');
-        if (gh) gh.style.display = 'none';
-        var ga = $('games-app-view');
-        if (ga) ga.style.display = 'none';
-        mcFullView.style.display = '';
-        mcFullView.classList.add('games-launcher-full-open');
-        if (typeof gamesSetLauncherVisible === 'function') gamesSetLauncherVisible(false);
-      }
-      function mcFullClose(){
-        if (!mcLauncherEl || !mcLauncherHost) return;
-        mcLauncherHost.appendChild(mcLauncherEl);
-        mcFullView.classList.remove('games-launcher-full-open');
-        mcFullView.style.display = 'none';
-        mcFullBody.innerHTML = '';
-        var gh = $('games-home-view');
-        if (gh) gh.style.display = '';
-        var ga = $('games-app-view');
-        if (ga) ga.style.display = '';
-        if (typeof gamesSetLauncherVisible === 'function') gamesSetLauncherVisible(true);
-        renderMcFolderList();
-        renderMcInstancePanel();
-      }
-      if (mcFullBtn) mcFullBtn.addEventListener('click', mcFullOpen);
-      if (mcFullBack) mcFullBack.addEventListener('click', mcFullClose);
+      if (mcFullBtn) mcFullBtn.addEventListener('click', function(){ switchPage('minecraft'); });
     }
     function initGamesLibrary() {
       console.log('[gamesLib] initGamesLibrary() 执行');
@@ -9895,6 +9985,27 @@
     $('show-games-tab-toggle').addEventListener('change', () => {
       showGamesTab = $('show-games-tab-toggle').checked;
       localStorage.setItem('showGamesTab', showGamesTab);
+      applySidebarVisibility();
+    });
+
+    $('show-minecraft-tab-toggle').checked = showMinecraftTab;
+    $('show-minecraft-tab-toggle').addEventListener('change', () => {
+      showMinecraftTab = $('show-minecraft-tab-toggle').checked;
+      localStorage.setItem('showMinecraftTab', showMinecraftTab);
+      applySidebarVisibility();
+    });
+
+    $('show-widgets-tab-toggle').checked = showWidgetsTab;
+    $('show-widgets-tab-toggle').addEventListener('change', () => {
+      showWidgetsTab = $('show-widgets-tab-toggle').checked;
+      localStorage.setItem('showWidgetsTab', showWidgetsTab);
+      applySidebarVisibility();
+    });
+
+    $('show-custom-home-tab-toggle').checked = showCustomHomeTab;
+    $('show-custom-home-tab-toggle').addEventListener('change', () => {
+      showCustomHomeTab = $('show-custom-home-tab-toggle').checked;
+      localStorage.setItem('showCustomHomeTab', showCustomHomeTab);
       applySidebarVisibility();
     });
 
@@ -12742,6 +12853,9 @@
     { page: 'home', name: '主页', icon: 'fa-house' },
     { page: 'search', name: '搜索作业', icon: 'fa-magnifying-glass' },
     { page: 'games', name: '游戏', icon: 'fa-gamepad' },
+    { page: 'minecraft', name: 'Minecraft 启动器', icon: 'fa-compass' },
+    { page: 'widgets', name: '小工具', icon: 'fa-pen-ruler' },
+    { page: 'custom-home', name: '自定义主页', icon: 'fa-object-group' },
     { page: 'downloads', name: '下载列表', icon: 'fa-download' },
     { page: 'appearance', name: '个性化', icon: 'fa-brush' },
     { page: 'browser', name: '浏览器', icon: 'fa-globe' },
@@ -12768,7 +12882,7 @@
     startupTabOptions.forEach(function(t) {
       const on = t.page === cur;
       html += '<div class="browser-home-manage-item' + (on ? ' startup-tab-on' : '') + '" data-page="' + t.page + '" style="cursor:pointer;">';
-      html += '<div class="browser-home-manage-icon"><i class="fa-solid ' + t.icon + '"></i></div>';
+      html += '<div class="browser-home-manage-icon"><i class="' + (t.icon.indexOf('fa-brands') === 0 ? t.icon : 'fa-solid ' + t.icon) + '"></i></div>';
       html += '<div class="browser-home-manage-title">' + t.name + '</div>';
       html += on ? '<i class="fa-solid fa-check" style="color:var(--theme);"></i>' : '';
       html += '</div>';
@@ -12780,7 +12894,7 @@
         localStorage.setItem('startupTab', page);
         const curEl = $('startup-tab-current');
         if (curEl) curEl.textContent = startupTabName(page);
-        $('startup-tab-wrap').classList.remove('show');
+        hideStartTabWrap();
         renderStartupTabList();
         showToast('默认选项卡已变更', '下次启动时将打开' + startupTabName(page), 'success');
       });
@@ -12793,25 +12907,35 @@
     const curEl = $('startup-tab-current');
     if (curEl) curEl.textContent = startupTabName(localStorage.getItem('startupTab') || 'home');
     btn.addEventListener('click', function() {
+      if (wrap.classList.contains('show')) { hideStartTabWrap(); return; }
       renderStartupTabList();
-      if (wrap.classList.contains('show')) { wrap.classList.remove('show'); return; }
+      wrap.classList.remove('closing');
       const r = btn.getBoundingClientRect();
-      const w = wrap.offsetWidth || 380;
-      const h = wrap.offsetHeight || 420;
+      const w = wrap.offsetWidth || 240;
+      const h = wrap.offsetHeight || 320;
       let left = r.left;
-      if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+      if (left + w > window.innerWidth - 8) left = Math.max(8, r.right - w);
       let top = r.bottom + 8;
-      if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+      if (top + h > window.innerHeight - 8) top = Math.max(8, Math.max(r.top - h - 8, window.innerHeight - h - 8));
       wrap.style.left = left + 'px';
       wrap.style.top = top + 'px';
       wrap.classList.add('show');
     });
     const closeBtn = $('startup-tab-close');
-    if (closeBtn) closeBtn.addEventListener('click', function() { wrap.classList.remove('show'); });
+    if (closeBtn) closeBtn.addEventListener('click', hideStartTabWrap);
     document.addEventListener('click', function(e) {
       if (!wrap.classList.contains('show')) return;
-      if (!wrap.contains(e.target) && !btn.contains(e.target)) wrap.classList.remove('show');
+      if (!wrap.contains(e.target) && !btn.contains(e.target)) hideStartTabWrap();
     });
+  }
+  function hideStartTabWrap() {
+    const wrap = $('startup-tab-wrap');
+    if (!wrap || !wrap.classList.contains('show') || wrap.classList.contains('closing')) return;
+    wrap.classList.add('closing');
+    wrap.addEventListener('animationend', function() {
+      wrap.classList.remove('closing');
+      wrap.classList.remove('show');
+    }, { once: true });
   }
 
   function browserNavigate(input) {
@@ -12857,6 +12981,9 @@
   var disableCall = localStorage.getItem('disableCall') === 'true';
   var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
   var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
+  var showMinecraftTab = localStorage.getItem('showMinecraftTab') === 'true';
+  var showWidgetsTab = localStorage.getItem('showWidgetsTab') === 'true';
+  var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') === 'true';
   var showAppearanceTab = localStorage.getItem('showAppearanceTab') !== 'false';
   var showBrowserTab = localStorage.getItem('showBrowserTab') !== 'false';
   var showAnnouncementsTab = localStorage.getItem('showAnnouncementsTab') !== 'false';
@@ -12907,9 +13034,15 @@
     var browserBtn = document.querySelector('.sidebar-btn[data-page="browser"]');
     var announcementsBtn = document.querySelector('.sidebar-btn[data-page="announcements"]');
     var xxtBtn = document.querySelector('.sidebar-btn[data-page="xxt"]');
+    var minecraftBtn = document.querySelector('.sidebar-btn[data-page="minecraft"]');
+    var widgetsBtn = document.querySelector('.sidebar-btn[data-page="widgets"]');
+    var customHomeBtn = document.querySelector('.sidebar-btn[data-page="custom-home"]');
     if (searchBtn) searchBtn.style.display = enableSearchTab ? '' : 'none';
     if (gamesBtn) gamesBtn.style.display = showGamesTab ? '' : 'none';
     if (appearanceBtn) appearanceBtn.style.display = showAppearanceTab ? '' : 'none';
+    if (minecraftBtn) minecraftBtn.style.display = showMinecraftTab ? '' : 'none';
+    if (widgetsBtn) widgetsBtn.style.display = showWidgetsTab ? '' : 'none';
+    if (customHomeBtn) customHomeBtn.style.display = showCustomHomeTab ? '' : 'none';
     if (browserBtn) browserBtn.style.display = showBrowserTab ? '' : 'none';
     if (announcementsBtn) announcementsBtn.style.display = showAnnouncementsTab ? '' : 'none';
     if (xxtBtn) xxtBtn.style.display = showXxtTab ? '' : 'none';
@@ -13884,6 +14017,63 @@
   });
 
   document.addEventListener('DOMContentLoaded', init);
+
+  /* ===== 自定义IP选择框：监听原生select，双向同步 ===== */
+  function setupIpCustomSelector(btnId, menuId, selId) {
+    var btn = document.getElementById(btnId);
+    var menu = document.getElementById(menuId);
+    var sel = document.getElementById(selId);
+    if (!btn || !menu || !sel) return;
+    function sync() {
+      var html = '';
+      for (var i = 0; i < sel.options.length; i++) {
+        var o = sel.options[i];
+        html += '<div class="ip-selector-opt' + (o.value === sel.value ? ' active' : '') + '" data-val="' + String(o.value).replace(/"/g, '&quot;') + '">' + o.textContent + '</div>';
+      }
+      menu.innerHTML = html;
+      var cur = sel.options[sel.selectedIndex];
+      var valEl = btn.querySelector('.ip-selector-val');
+      if (valEl) valEl.textContent = cur ? cur.textContent : '选择后端';
+      else btn.textContent = cur ? cur.textContent : '选择后端';
+    }
+    sync();
+    var mo = new MutationObserver(sync);
+    mo.observe(sel, { childList: true, attributes: true, subtree: true, characterData: true });
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (menu.style.display === 'block') { closeIpMenus(); return; }
+      closeIpMenus();
+      showIpMenu(menu);
+    });
+    menu.addEventListener('click', function (e) {
+      var o = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
+      if (!o || !menu.contains(o)) return;
+      e.stopPropagation();
+      var v = o.getAttribute('data-val');
+      hideIpMenu(menu);
+      if (v !== null && String(sel.value) !== v) {
+        sel.value = v;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        sync();
+      }
+    });
+  }
+  function showIpMenu(menu) { menu.classList.remove('closing'); menu.style.display = 'block'; }
+  function hideIpMenu(menu) {
+    if (!menu || menu.style.display !== 'block' || menu.classList.contains('closing')) return;
+    menu.classList.add('closing');
+    menu.addEventListener('animationend', function () {
+      menu.classList.remove('closing');
+      menu.style.display = 'none';
+    }, { once: true });
+  }
+  function closeIpMenus() {
+    var ms = document.querySelectorAll('.ip-selector-menu');
+    for (var i = 0; i < ms.length; i++) hideIpMenu(ms[i]);
+  }
+  document.addEventListener('click', closeIpMenus);
+  setupIpCustomSelector('ip-selector-btn-settings', 'ip-selector-menu-settings', 'settings-ip-selector');
+  setupIpCustomSelector('ip-selector-btn-error', 'ip-selector-menu-error', 'error-ip-selector');
 
   window.__cx = {
     switchPage: switchPage,

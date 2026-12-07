@@ -15,6 +15,7 @@
   <title>作业上传系统</title>
   <link rel="stylesheet" href="css/index.css">
   <link rel="stylesheet" href="css/chaoxing.css">
+  <link rel="stylesheet" href="css/minecraft_launcher.css">
   <link rel="stylesheet" href="static/css/fontawesome-all.min.css">
   <link rel="stylesheet" href="static/css/fontawesome.css">
   <link rel="stylesheet" href="static/cropper/cropper.min.css">
@@ -91,6 +92,9 @@
         <button class="sidebar-btn active" data-page="home" title="主页"><i class="fa-solid fa-house"></i></button>
         <button class="sidebar-btn" data-page="search" title="搜索作业"><i class="fa-solid fa-magnifying-glass"></i></button>
         <button class="sidebar-btn" data-page="games" title="游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
+        <button class="sidebar-btn" data-page="minecraft" title="Minecraft 启动器" style="display:none"><i class="fa-solid fa-compass"></i></button>
+        <button class="sidebar-btn" data-page="widgets" title="小工具" style="display:none"><i class="fa-solid fa-pen-ruler"></i></button>
+        <button class="sidebar-btn" data-page="custom-home" title="自定义主页" style="display:none"><i class="fa-solid fa-object-group"></i></button>
         <button class="sidebar-btn" data-page="downloads" title="下载列表"><i class="fa-solid fa-download"></i></button>
         <button class="sidebar-btn" data-page="appearance" title="个性化"><i class="fa-solid fa-brush"></i></button>
         <button class="sidebar-btn" data-page="browser" title="浏览器"><i class="fa-solid fa-globe"></i></button>
@@ -1157,7 +1161,11 @@
                 <div class="settings-label">后端地址</div>
                 <div class="settings-desc">切换连接的后端服务器</div>
               </div>
-              <select id="settings-ip-selector" class="ip-selector" style="width:200px;"></select>
+              <div class="ip-selector-w" id="ip-selector-w-settings" style="width:200px;">
+                <button type="button" class="ip-selector-btn" id="ip-selector-btn-settings"><span class="ip-selector-val">选择后端</span><i class="fa-solid fa-chevron-down"></i></button>
+                <div class="ip-selector-menu" id="ip-selector-menu-settings" style="display:none;"></div>
+              </div>
+              <select id="settings-ip-selector" class="ip-selector" style="display:none;"></select>
             </div>
             <div class="settings-item">
               <div>
@@ -1297,6 +1305,36 @@
               </div>
               <label class="switch">
                 <input type="checkbox" id="show-games-tab-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-compass"></i> 显示Minecraft启动器标签页</div>
+                <div class="settings-desc">在侧边栏显示Minecraft启动器图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-minecraft-tab-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-pen-ruler"></i> 显示小工具标签页</div>
+                <div class="settings-desc">在侧边栏显示小工具图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-widgets-tab-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-object-group"></i> 显示自定义主页标签页</div>
+                <div class="settings-desc">在侧边栏显示自定义主页图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-custom-home-tab-toggle">
                 <span class="slider"></span>
               </label>
             </div>
@@ -1816,7 +1854,7 @@
         <div class="card" id="games-launcher-view">
           <div class="card-header">
             <span><i class="fa-solid fa-rocket"></i> Minecraft 启动器</span>
-            <button type="button" class="btn btn-outline btn-sm" id="games-launcher-full-btn"><i class="fa-solid fa-up-right-from-square"></i> 在新页面打开完整启动器</button>
+            <button type="button" class="btn btn-outline btn-sm" id="games-launcher-full-btn"><i class="fa-solid fa-rocket"></i> 打开 Minecraft 启动器</button>
           </div>
           <div class="minecraft-launcher-main">
             <div class="mc-launcher-main">
@@ -1837,7 +1875,7 @@
               <div class="mc-account-body">
                 <div class="mc-account-offline" id="mc-account-offline">
                   <div class="mc-avatar-box">
-                    <img id="mc-offline-avatar" class="mc-offline-avatar" src="https://mc-heads.net/avatar/steve/64" alt="默认头像">
+                    <img id="mc-offline-avatar" class="mc-offline-avatar" alt="默认头像">
                   </div>
                   <div class="mc-name-row">
                     <input class="mc-name-input" id="mc-offline-name" type="text" maxlength="16" placeholder="输入玩家名" autocomplete="off" readonly>
@@ -1847,7 +1885,7 @@
                 <div class="mc-account-microsoft" id="mc-account-microsoft" style="display:none;">
                   <div class="mc-ms-profile" id="mc-ms-profile" style="display:none;">
                     <div class="mc-avatar-box">
-                      <img id="mc-ms-avatar" class="mc-offline-avatar" src="https://mc-heads.net/avatar/steve/64" alt="玩家头像">
+                      <img id="mc-ms-avatar" class="mc-offline-avatar" alt="玩家头像">
                     </div>
                     <div class="mc-name-row">
                       <span class="mc-ms-name" id="mc-ms-name">未登录</span>
@@ -1861,13 +1899,6 @@
               </div>
             </div>
           </div>
-        </div>
-
-        <div class="card" id="games-launcher-full-view" style="display:none;">
-          <div class="games-launcher-full-topbar">
-            <button type="button" class="games-launcher-full-back" id="games-launcher-full-back" title="返回"><i class="fa-solid fa-arrow-left"></i></button>
-          </div>
-          <div class="games-launcher-full-body" id="games-launcher-full-body"></div>
         </div>
 
         <div class="card" id="games-app-view">
@@ -2045,6 +2076,89 @@
         </div>
       </div>
 
+      <div class="page" id="page-minecraft">
+        <div class="mla-app">
+          <div class="mla-side-left">
+            <div class="mla-grid-card mla-last" id="mla-last" data-card="last" data-w="4" data-h="2">
+              <div class="mla-last-title mla-card-handle"><i class="fa-solid fa-gamepad"></i> 继续游玩</div>
+              <div class="mla-last-empty" id="mla-last-empty">暂无启动记录</div>
+            </div>
+            <div class="mla-grid-card mla-mod" id="mla-mod" data-card="mods" data-w="5" data-h="8">
+              <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-puzzle-piece"></i> 模组列表
+                <div class="mla-mod-src">
+                  <span class="mla-mod-src-label">来源:</span>
+                  <button type="button" class="mla-mod-src-btn" id="mla-mod-source-toggle">全部</button>
+                  <div class="mla-mod-menu" id="mla-mod-menu" style="display:none">
+                    <div class="mla-mod-opt" data-val="all">全部</div>
+                    <div class="mla-mod-opt" data-val="modrinth">Modrinth</div>
+                    <div class="mla-mod-opt" data-val="curseforge">CurseForge</div>
+                  </div>
+                </div>
+              </div>
+              <div class="mla-mod-list" id="mla-mod-list"><div class="mla-mod-empty">加载中...</div></div>
+            </div>
+          </div>
+          <div class="mla-side-right">
+            <div class="mla-account">
+              <div class="mla-account-tabs">
+                <button type="button" class="mla-account-tab active" data-id="offline">离线</button>
+                <button type="button" class="mla-account-tab" data-id="microsoft">正版</button>
+              </div>
+              <div class="mla-account-body">
+                <div class="mla-account-offline" id="mla-account-offline">
+                  <div class="mla-avatar-box">
+                    <img id="mla-offline-avatar" class="mla-offline-avatar" alt="默认头像">
+                  </div>
+                  <div class="mla-name-row">
+                    <input class="mla-name-input" id="mla-offline-name" type="text" maxlength="16" placeholder="输入玩家名" autocomplete="off" readonly>
+                    <button type="button" class="mla-name-edit" id="mla-name-edit" title="修改玩家名"><i class="fa-solid fa-pen"></i></button>
+                  </div>
+                </div>
+                <div class="mla-account-microsoft" id="mla-account-microsoft" style="display:none;">
+                  <div class="mla-ms-profile" id="mla-ms-profile" style="display:none;">
+                    <div class="mla-avatar-box">
+                      <img id="mla-ms-avatar" class="mla-ms-avatar" alt="玩家头像">
+                    </div>
+                    <div class="mla-name-row">
+                      <span class="mla-ms-name" id="mla-ms-name">未登录</span>
+                      <button type="button" class="mla-name-edit mla-ms-logout-btn" id="mla-ms-logout-btn" title="退出登录"><i class="fa-solid fa-right-from-bracket"></i></button>
+                    </div>
+                  </div>
+                  <button type="button" class="mla-ms-login-btn" id="mla-ms-login-btn">
+                    <i class="fa-brands fa-microsoft"></i> 登录 Microsoft 账户
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="mla-instances" id="mla-instances">
+              <div class="mla-view" id="mla-view-instances">
+                <div class="mla-instance-title">
+                  <span class="mla-instance-title-text">实例列表 <small id="mla-instance-path"></small></span>
+                  <button type="button" class="mla-view-switch mla-title-btn" id="mla-goto-folders">更改实例文件夹</button>
+                </div>
+                <div class="mla-instance-list" id="mla-instance-list" style="display:none"></div>
+                <div class="mla-instance-empty" id="mla-instance-empty">请先选择游戏目录</div>
+              </div>
+              <div class="mla-view" id="mla-view-folders" style="display:none">
+                <div class="mla-instance-title">
+                  实例文件夹
+                  <button type="button" class="mla-view-back" id="mla-back-instances" title="返回实例列表"><i class="fa-solid fa-arrow-left"></i></button>
+                </div>
+                <div class="mla-folder-list" id="mla-folder-list"></div>
+                <div class="mla-folder-actions">
+                  <button type="button" class="mla-view-switch" id="mla-folder-select"><i class="fa-solid fa-folder-open"></i> 选择文件夹</button>
+                  <button type="button" class="mla-view-switch" id="mla-folder-create"><i class="fa-solid fa-plus"></i> 新建文件夹</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-widgets"></div>
+
+      <div class="page" id="page-custom-home"></div>
+
       <div class="page" id="page-desktop-clone">
         <div class="rdp-container">
           <div class="rdp-toolbar">
@@ -2180,7 +2294,11 @@
     <h2 id="network-title">正在连接服务器...</h2>
     <p id="network-message">正在尝试连接后端，请稍候。</p>
     <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
-      <select id="error-ip-selector" class="ip-selector" style="flex:2;"></select>
+      <div class="ip-selector-w" id="ip-selector-w-error" style="flex:2; min-width:0;">
+        <button type="button" class="ip-selector-btn" id="ip-selector-btn-error"><span class="ip-selector-val">选择后端</span><i class="fa-solid fa-chevron-down"></i></button>
+        <div class="ip-selector-menu" id="ip-selector-menu-error" style="display:none;"></div>
+      </div>
+      <select id="error-ip-selector" class="ip-selector" style="display:none;"></select>
       <button id="retry-connection-btn">重试</button>
     </div>
   </div>
@@ -2450,6 +2568,7 @@
 <script src="static/cropper/cropper.min.js"></script>
 <script src="node_modules/easemob-websdk/Easemob-chat.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/minecraft_launcher.js"></script>
   <script src="js/chaoxing.js"></script>
   <script type="module" src="js/mmd.js"></script>
 

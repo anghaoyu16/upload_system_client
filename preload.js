@@ -223,6 +223,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mcPickFolder: () => ipcRenderer.invoke('mc-pick-folder'),
     mcCreateFolder: () => ipcRenderer.invoke('mc-create-folder'),
     mcReadInstances: (folderPath) => ipcRenderer.invoke('mc-read-instances', folderPath),
+    mcFetchMods: (payload) => ipcRenderer.invoke('mc-fetch-mods', payload),
+    mcLaunchInstance: (payload) => ipcRenderer.invoke('mc-launch-instance', payload),
     mcLoginCode: (callback) => ipcRenderer.on('mc-login-code', (event, info) => callback(info)),
     mcLoginCancel: () => ipcRenderer.invoke('mc-login-cancel'),
     mcMsLoginSuccess: (callback) => ipcRenderer.on('mc-login-success', (event, player) => callback(player)),

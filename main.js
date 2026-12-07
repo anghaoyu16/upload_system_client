@@ -196,6 +196,117 @@ function saveFontFileFromData(filePath, filename) {
     return { filePath: destPath, family, url };
 }
 
+// ======== Minecraft UUID ========
+function mcOfflineUUID(name) {
+    const buf = Buffer.from('OfflinePlayer:' + String(name || '').toLowerCase(), 'utf8');
+    const md5 = crypto.createHash('md5').update(buf).digest();
+    md5[6] = (md5[6] & 0x0f) | 0x30;
+    md5[8] = (md5[8] & 0x3f) | 0x80;
+    return md5.toString('hex');
+}
+function mcFormatUUID(u) {
+    if (!u || typeof u !== 'string') return '';
+    u = u.replace(/-/g, '');
+    if (u.length !== 32) return u;
+    return u.slice(0, 8) + '-' + u.slice(8, 12) + '-' + u.slice(12, 16) + '-' + u.slice(16, 20) + '-' + u.slice(20);
+}
+function mcGetUuid(profileOrName, isOnline) {
+    if (isOnline && profileOrName && typeof profileOrName === 'object' && profileOrName.id) {
+        return String(profileOrName.id).replace(/-/g, '');
+    }
+    const name = typeof profileOrName === 'string' ? profileOrName : (profileOrName && profileOrName.name) || '';
+    return mcOfflineUUID(name);
+}
+
+// ======== Java 注册表扫描与版本匹配 ========
+function mcRegQuery(key, extra) {
+    return new Promise((resolve) => {
+        execFile('reg', ['query'].concat(String(key).split(' ')).concat(extra || []), { windowsHide: true }, (err, stdout) => {
+            resolve(err ? '' : String(stdout || ''));
+        });
+    });
+}
+function mcJavaMajor(ver) {
+    const m = String(ver || '').match(/(\d+)/);
+    if (!m) return 0;
+    const n = parseInt(m[1], 10);
+    if (n === 1) {
+        const m2 = String(ver).match(/^1\.(\d+)/);
+        return m2 ? parseInt(m2[1], 10) : 8;
+    }
+    return n;
+}
+async function mcScanJavaFromRegistry() {
+    const roots = ['HKLM\\SOFTWARE\\JavaSoft', 'HKCU\\SOFTWARE\\JavaSoft', 'HKLM\\SOFTWARE\\WOW6432Node\\JavaSoft'];
+    const list = [];
+    const seen = new Set();
+    const tryAdd = (home, ver) => {
+        const h = String(home || '').trim().replace(/\\+$/, '');
+        if (!h || seen.has(h)) return;
+        if (!fs.existsSync(path.join(h, 'bin', 'java.exe'))) return;
+        seen.add(h);
+        list.push({ home: h, ver, major: mcJavaMajor(ver) });
+    };
+    for (let i = 0; i < roots.length; i++) {
+        const out = await mcRegQuery(roots[i], ['/s', '/v', 'JavaHome']);
+        if (!out) continue;
+        const lines = String(out).split(/\r?\n/);
+        let curKey = '';
+        for (let j = 0; j < lines.length; j++) {
+            const ln = String(lines[j]).trim();
+            if (!ln) continue;
+            if (/^HKEY_/i.test(ln)) { curKey = ln; continue; }
+            const m = ln.match(/^JavaHome\s+REG_(SZ|EXPAND_SZ)\s+(.+)$/i);
+            if (!m) continue;
+            tryAdd(m[2].trim(), curKey.split('\\').pop());
+        }
+    }
+    const envHomes = ['JAVA_HOME', 'JRE_HOME'].map(k => process.env[k]).filter(Boolean);
+    const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+    const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const scanBases = [pf, pf86, path.join(pf, 'Java'), path.join(pf, 'Eclipse Adoptium'), path.join(pf86, 'Java'), path.join(pf86, 'Eclipse Adoptium')];
+    envHomes.forEach(h => { if (h) scanBases.push(h); });
+    for (let i = 0; i < scanBases.length; i++) {
+        const base = scanBases[i];
+        if (!base || !fs.existsSync(base)) continue;
+        let subs;
+        try { subs = fs.readdirSync(base); } catch (e) { continue; }
+        for (let j = 0; j < subs.length; j++) {
+            const d = path.join(base, subs[j]);
+            let st;
+            try { st = fs.statSync(d); } catch (e) { continue; }
+            if (!st.isDirectory()) continue;
+            if (fs.existsSync(path.join(d, 'bin', 'java.exe'))) {
+                tryAdd(d, mcReadJavaRelease(d) || subs[j]);
+            }
+        }
+    }
+    return list;
+}
+function mcReadJavaRelease(home) {
+    try {
+        const f = path.join(home, 'release');
+        if (!fs.existsSync(f)) return '';
+        const m = fs.readFileSync(f, 'utf-8').match(/JAVA_VERSION="([^"]+)"/);
+        return m ? m[1] : '';
+    } catch (e) { return ''; }
+}
+const MC_JAVA_VERSIONS = [8, 11, 17, 21, 24, 25];
+
+function mcPickJava(list, needMajor) {
+    if (!list.length) return null;
+    const supported = list.filter(j => MC_JAVA_VERSIONS.includes(j.major));
+    if (!supported.length) return null;
+    if (needMajor <= 8) {
+        const m8 = supported.filter(j => j.major === 8);
+        if (m8.length) return m8[0];
+        return supported.slice().sort((a, b) => a.major - b.major)[0];
+    }
+    const ge = supported.filter(j => j.major >= needMajor).sort((a, b) => a.major - b.major);
+    if (ge.length) return ge[0];
+    return supported.slice().sort((a, b) => b.major - a.major)[0];
+}
+
 function loadFontMetadata() {
     const metaPath = path.join(fontDir, 'meta.json');
     if (!fs.existsSync(metaPath)) return null;
@@ -1868,11 +1979,157 @@ ipcMain.handle('mc-read-instances', async (event, folderPath) => {
                 type: cfg.type || 'release',
                 mainClass: cfg.mainClass || '',
                 assets: cfg.assets || '',
-                releaseTime: cfg.releaseTime || ''
+                releaseTime: cfg.releaseTime || '',
+                dir: path.join(versionsRoot, verId)
             });
         } catch (e) {}
     }
     return list;
+});
+
+// Minecraft 模组列表：Modrinth 公开搜索 / CurseForge（需 x-api-key），各返回最多 25 条
+ipcMain.handle('mc-fetch-mods', async (event, payload) => {
+    try {
+        const source = payload && payload.source ? String(payload.source) : 'modrinth';
+        const apiKey = payload && payload.apiKey ? String(payload.apiKey) : '';
+        const limit = 25;
+        const rows = [];
+        if (source === 'modrinth' || source === 'all') {
+            const url = 'https://api.modrinth.com/v2/search?facets=' + encodeURIComponent('[["project_type:mod"]]') + '&index=downloads&limit=' + limit;
+            const res = await fetch(url, { headers: { 'User-Agent': 'nulauncher/1.0' } });
+            if (res.ok) {
+                const data = await res.json();
+                const hits = (data && data.hits) || [];
+                hits.forEach((h) => rows.push({ source: 'modrinth', name: h.title || h.slug || '', icon: h.icon_url || '', description: h.description || '' }));
+            }
+        }
+        if (source === 'curseforge' || source === 'all') {
+            if (!apiKey) {
+                if (source === 'curseforge') return { ok: false, msg: '缺少 CurseForge API Key' };
+            } else {
+                const res = await fetch('https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=' + limit, { headers: { 'x-api-key': apiKey, 'Accept': 'application/json' } });
+                if (res.ok) {
+                    const data = await res.json();
+                    const arr = (data && data.data) || [];
+                    arr.forEach((m) => rows.push({ source: 'curseforge', name: m.name || '', icon: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '', description: m.summary || '' }));
+                }
+            }
+        }
+        return { ok: true, rows: rows.slice(0, limit) };
+    } catch (e) {
+        return { ok: false, msg: (e && e.message) || '模组列表获取失败' };
+    }
+});
+
+// Minecraft 实例启动：读取版本配置，构建必要参数，经 Windows Terminal 启动
+ipcMain.handle('mc-launch-instance', async (event, payload) => {
+    const { spawn } = require('child_process');
+    try {
+        const folderPath = payload && payload.folderPath ? String(payload.folderPath) : '';
+        const versionId = payload && payload.versionId ? String(payload.versionId) : '';
+        const username = payload && payload.username ? String(payload.username) : '';
+        const isOnline = !!(payload && payload.isOnline);
+        const profileId = payload && payload.profileId ? String(payload.profileId) : '';
+        const accessToken = payload && payload.accessToken ? String(payload.accessToken) : '';
+        if (!folderPath || !versionId || !username) return { ok: false, msg: '参数不完整' };
+        const jsonPath = path.join(folderPath, 'versions', versionId, versionId + '.json');
+        if (!fs.existsSync(jsonPath)) return { ok: false, msg: '版本配置文件不存在: ' + jsonPath };
+        let cfg;
+        try { cfg = JSON.parse(fs.readFileSync(jsonPath, 'utf-8')); }
+        catch (e) { return { ok: false, msg: '版本配置解析失败' }; }
+        const mainClass = cfg.mainClass || 'net.minecraft.client.main.Main';
+        const assetIndex = cfg.assets || versionId;
+        const uuid = mcGetUuid(isOnline ? { id: profileId, name: username } : username, isOnline);
+        const uuidDashed = String(uuid).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
+        const jarPath = path.join(folderPath, 'versions', versionId, versionId + '.jar');
+        if (!fs.existsSync(jarPath)) return { ok: false, msg: '版本 jar 不存在: ' + jarPath };
+        let gameDir = folderPath;
+        try {
+            const gvDir = path.join(folderPath, 'versions', versionId);
+            const gvFiles = fs.readdirSync(gvDir);
+            if (['mods', 'saves', 'config', 'options.txt'].some(f => gvFiles.indexOf(f) >= 0)) {
+                gameDir = gvDir;
+                console.log('[mc-launch] 检测到版本隔离布局, gameDir =', gameDir);
+            }
+        } catch (e) {}
+        let cp = jarPath;
+        if (Array.isArray(cfg.libraries)) {
+            for (let i = 0; i < cfg.libraries.length; i++) {
+                const lib = cfg.libraries[i];
+                if (!lib || typeof lib !== 'object') continue;
+                if (Array.isArray(lib.rules)) {
+                    let allow = false;
+                    for (let j = 0; j < lib.rules.length; j++) {
+                        const r = lib.rules[j];
+                        if (!r || typeof r !== 'object') continue;
+                        let ok = true;
+                        if (r.os) {
+                            if (r.os.name && r.os.name !== 'windows') ok = false;
+                            if (r.os.version && /windows 10/i.test(r.os.version)) ok = true;
+                        }
+                        if (ok) allow = r.action !== 'disallow';
+                    }
+                    if (!allow) continue;
+                }
+                let rel = '';
+                if (lib.downloads && lib.downloads.artifact && lib.downloads.artifact.path) {
+                    rel = lib.downloads.artifact.path;
+                } else if (typeof lib.name === 'string' && lib.name) {
+                    const parts = String(lib.name).split(':');
+                    if (parts.length >= 3) {
+                        const grp = parts[0].replace(/\./g, '/');
+                        const art = parts[1];
+                        const ver = parts[2];
+                        const cls = parts.length >= 4 && parts[3] ? '-' + parts[3] : '';
+                        rel = grp + '/' + art + '/' + ver + '/' + art + '-' + ver + cls + '.jar';
+                    }
+                }
+                if (rel) {
+                    const libPath = path.join(folderPath, 'libraries', rel);
+                    if (fs.existsSync(libPath)) cp += ';' + libPath;
+                }
+            }
+        }
+        const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+        // 从注册表扫描 Java，按实例需求挑版本（launchwrapper 老版本需要 Java 8）
+        const needMajor = cfg.javaVersion && cfg.javaVersion.majorVersion ? cfg.javaVersion.majorVersion : 8;
+        const javaList = await mcScanJavaFromRegistry();
+        if (!javaList.length) return { ok: false, msg: '未在注册表找到已安装的 Java，请先安装 Java' };
+        const picked = mcPickJava(javaList, needMajor);
+        if (!picked) return { ok: false, msg: '未找到合适的 Java 版本' };
+        const javaBin = path.join(picked.home, 'bin', 'java.exe');
+        if (!fs.existsSync(javaBin)) return { ok: false, msg: 'Java 可执行文件不存在: ' + javaBin };
+        console.log('[mc-launch] java:', picked.ver, picked.home);
+        const args = [
+            '--username', username,
+            '--version', versionId,
+            '--gameDir', gameDir,
+            '--assetsDir', path.join(folderPath, 'assets'),
+            '--assetIndex', assetIndex,
+            '--uuid', uuidDashed,
+            '--accessToken', accessToken || '0',
+            '--userType', isOnline ? 'msa' : 'legacy',
+            '--versionType', cfg.type || 'release'
+        ];
+        const batDir = path.join(app.getPath('temp'), 'mc-launch');
+        try { fs.mkdirSync(batDir, { recursive: true }); } catch (e) {}
+        const batPath = path.join(batDir, 'mc_' + String(versionId).replace(/[^\w.-]/g, '_') + '_' + Date.now() + '.bat');
+        const runLine = '"' + javaBin + '" -cp ' + q(cp) + ' ' + mainClass + ' ' + args.map(a => q(a)).join(' ');
+        const batContent = '@echo off\r\n' +
+            'cd /d ' + q(gameDir) + '\r\n' +
+            runLine + '\r\n' +
+            'if errorlevel 1 (\r\n  echo.\r\n  echo [Minecraft] 启动失败，请检查 Java 与版本文件后按任意键关闭。\r\n  pause >nul\r\n)\r\n';
+        fs.writeFileSync(batPath, iconv.encode(batContent, 'gbk'));
+        console.log('[mc-launch] bat:', batPath);
+        console.log('[mc-launch] cmd:', runLine);
+        const proc = spawn('wt.exe', ['-w', 'new', 'cmd', '/k', q(batPath)], { detached: false, stdio: 'inherit', windowsHide: false, windowsVerbatimArguments: true });
+        proc.on('error', (e) => console.error('[mc-launch] wt.exe 启动失败:', e && e.message));
+        proc.unref();
+        return { ok: true, msg: '已在 Windows Terminal 中启动' };
+    } catch (e) {
+        console.error('[main] mc-launch-instance 异常:', e && e.message);
+        return { ok: false, msg: String(e && e.message || e) };
+    }
 });
 
 ipcMain.handle('mc-login-cancel', () => {
@@ -2032,7 +2289,7 @@ async function mcMsTokenToPlayer(msAccessToken) {
     const mcJson = await mcRes.json();
     if (!mcJson.access_token) throw new Error('Minecraft 认证失败');
 
-    let profile = { name: mcJson.username, id: '', avatar: 'https://mc-heads.net/avatar/steve/64' };
+    let profile = { name: mcJson.username, id: '', avatar: '', accessToken: mcJson.access_token || '' };
     try {
         const profileRes = await net.fetch('https://api.minecraftservices.com/minecraft/profile', {
             headers: { 'Authorization': 'Bearer ' + mcJson.access_token }

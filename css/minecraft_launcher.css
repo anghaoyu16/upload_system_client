@@ -1,0 +1,633 @@
+/* ============ Minecraft 启动器独立样式 ============ */
+.mla-app {
+  display: flex;
+  flex-direction: row;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+/* 左侧 14×10 固定格子网格（竖着 14 列 × 横着 10 行）：自定义卡片拼装区 */
+.mla-side-left {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  grid-template-rows: repeat(10, 1fr);
+  gap: 8px;
+  padding: 4px;
+  box-sizing: border-box;
+}
+/* 左侧网格通用卡片：定位由 JS 注入 grid-column/grid-row */
+.mla-grid-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 14px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  box-sizing: border-box;
+  padding: 10px;
+  overflow: hidden;
+  user-select: none;
+}
+.mla-grid-card.dragging {
+  opacity: .75;
+  box-shadow: 0 6px 18px rgba(0,0,0,.28);
+  z-index: 5;
+}
+.mla-grid-card .mla-card-handle { cursor: grab; }
+.mla-grid-card.dragging .mla-card-handle { cursor: grabbing; }
+
+/* 右侧固定宽度 256px，始终右对齐，垂直三段 */
+.mla-side-right {
+  flex: 0 0 256px;
+  width: 256px;
+  min-width: 0;
+  min-height: 0;
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+/* ===== 账户卡片：占右侧高度 20% ===== */
+.mla-account {
+  flex: 0 0 20%;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 14px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.mla-account-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  margin: 10px 10px 0;
+  border-radius: 999px;
+  background: rgba(42, 82, 152, .10);
+  box-sizing: border-box;
+}
+.mla-account-tab {
+  flex: 1;
+  padding: 5px 0;
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  color: var(--text-secondary, #888);
+  cursor: pointer;
+  font-size: 12px;
+  transition: color .15s, background .15s;
+}
+.mla-account-tab:hover { color: var(--text, #ddd); }
+.mla-account-tab.active {
+  color: #fff;
+  background: var(--theme, #2a5298);
+  font-weight: 700;
+}
+.mla-account-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+}
+.mla-avatar-box {
+  width: 56px;
+  height: 56px;
+  border-radius: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(42, 82, 152, .10);
+}
+.mla-avatar-box img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  display: block;
+}
+.mla-name-row {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.mla-name-input {
+  box-sizing: border-box;
+  width: 92px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  outline: none;
+  text-align: center;
+  cursor: default;
+  transition: border-color .15s;
+}
+.mla-name-input.editing { border-color: var(--theme, #2a5298); cursor: text; }
+.mla-name-input.editing:focus { border-color: var(--theme, #2a5298); }
+.mla-name-input.editing:focus { border-color: var(--theme, #2a5298); }
+.mla-name-edit {
+  grid-column: 3;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .15s, color .15s;
+}
+.mla-name-edit:hover { background: rgba(128,128,128,.15); color: #ddd; }
+.mla-account-offline, .mla-account-microsoft {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.mla-ms-profile { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.mla-ms-name {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mla-ms-login-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(42, 82, 152, .5);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 8px 20px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.mla-ms-login-btn:hover { background: rgba(128,128,128,.15); }
+.mla-ms-logout-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+  color: var(--text, #ddd);
+}
+.mla-ms-logout-btn:hover { background: rgba(255,82,82,.15); color: #e05555; }
+
+/* ===== 实例列表：占右侧剩余高度 ===== */
+.mla-instances {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: none;
+  border-radius: 14px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.mla-instance-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  text-align: left;
+}
+.mla-instance-title-text { flex: 1; min-width: 0; text-align: left; }
+.mla-instance-title small { display: block; font-size: 11px; font-weight: 400; color: var(--text-secondary, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== 实例/文件夹双视图 ===== */
+.mla-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+.mla-view-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--theme, #2a5298);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s, filter .15s;
+}
+.mla-view-switch:hover { filter: brightness(1.15); }
+.mla-title-btn {
+  flex-shrink: 0;
+  width: auto;
+  align-self: center;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--theme, #2a5298);
+  color: var(--text-secondary, #888);
+}
+.mla-title-btn:hover { background: rgba(42,82,152,.25); color: #ddd; filter: none; }
+.mla-view-back {
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  border: 1px solid var(--theme, #2a5298);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  vertical-align: middle;
+  transition: background .15s, color .15s;
+}
+.mla-view-back:hover { background: rgba(42,82,152,.25); color: #ddd; }
+.mla-folder-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.mla-folder-item {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--glass-bg, rgba(255,255,255,.03));
+  color: var(--text, #ddd);
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.mla-folder-item:hover { background: rgba(42,82,152,.2); }
+.mla-folder-item.active { background: var(--theme, #2a5298); color: #fff; font-weight: 700; }
+.mla-folder-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+  text-align: center;
+}
+.mla-folder-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+.mla-instance-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+}
+.mla-instance-list { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+.mla-instance-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--glass-bg, rgba(255,255,255,.02));
+  cursor: pointer;
+  transition: background .15s, color .15s;
+  box-sizing: border-box;
+}
+.mla-instance-item:hover { background: rgba(42,82,152,.15); }
+.mla-instance-check {
+  width: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--theme, #2a5298);
+  flex-shrink: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: width .15s, opacity .15s;
+  align-self: center;
+}
+.mla-instance-item.active .mla-instance-check { width: 14px; margin-right: 4px; opacity: 1; }
+.mla-instance-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+}
+.mla-instance-item-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mla-instance-item-dir {
+  font-size: 10px;
+  color: var(--text-secondary, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mla-instance-item-launch {
+  align-self: flex-start;
+  padding: 3px 12px;
+  border: 1px solid var(--theme, #2a5298);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s;
+}
+.mla-instance-item-launch:hover { background: rgba(42,82,152,.25); }
+
+/* ===== 上次启动卡片：左侧网格自定义卡片（默认占 2 列 × 4 行，位置由 JS 注入） ===== */
+.mla-last {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: none;
+  border-radius: 14px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  box-sizing: border-box;
+  overflow: hidden;
+  cursor: default;
+}
+.mla-last-title { font-size: 13px; font-weight: 700; color: var(--text, #ddd); text-align: left; }
+.mla-last-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--glass-bg, rgba(255,255,255,.02));
+  overflow: hidden;
+}
+.mla-last-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mla-last-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+}
+.mla-last-relaunch {
+  align-self: flex-end;
+  margin-top: auto;
+  padding: 6px 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--theme, #2a5298);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s, filter .15s;
+}
+.mla-last-relaunch:hover { filter: brightness(1.15); }
+
+/* ===== 模组列表卡片：左侧网格（默认 5 列 × 8 行） ===== */
+.mla-mod {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.mla-mod-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  text-align: left;
+}
+.mla-mod-src {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mla-mod-src-label {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary, #888);
+  white-space: nowrap;
+}
+.mla-mod-src-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--theme, #2a5298);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: background .15s, color .15s;
+}
+.mla-mod-src-btn:hover { background: rgba(42,82,152,.25); color: #fff; }
+@keyframes mlaMenuPop {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.mla-mod-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 110px;
+  padding: 4px;
+  animation: mlaMenuPop .16s ease-out;
+  border-radius: 10px;
+  background: var(--bg-secondary, #1d2430);
+  border: 1px solid var(--glass-border, rgba(255,255,255,.12));
+  box-shadow: 0 6px 16px rgba(0,0,0,.3);
+}
+@keyframes mlaMenuHide {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-4px) scale(.98); }
+}
+.mla-mod-menu.closing {
+  animation: mlaMenuHide .16s ease-in forwards;
+  pointer-events: none;
+}
+.mla-mod-opt {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #111;
+  cursor: pointer;
+  text-align: left;
+  transition: background .15s, color .15s;
+}
+.mla-mod-opt:hover { background: rgba(42,82,152,.25); color: #fff; }
+body.dark .mla-mod-opt { color: #ddd; }
+body.dark .mla-mod-opt:hover { color: #fff; }
+.mla-mod-opt.active { color: var(--theme, #2a5298); font-weight: 700; }
+.mla-mod-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.mla-mod-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+  text-align: center;
+}
+.mla-mod-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--glass-bg, rgba(255,255,255,.03));
+}
+.mla-mod-item:hover { background: rgba(42,82,152,.15); }
+.mla-mod-item img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.mla-mod-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mla-mod-item-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mla-mod-item-desc {
+  font-size: 10px;
+  color: var(--text-secondary, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.mla-mod-item-src {
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--theme, #2a5298);
+}
+
+body.with-bg .mla-account,
+body.with-bg .mla-instances,
+body.with-bg .mla-last,
+body.with-bg .mla-mod {
+  background: var(--glass-bg, rgba(255,255,255,.04));
+  border-color: var(--glass-border, rgba(255,255,255,.12));
+}
+body.with-bg .mla-mod-menu {
+  background: rgba(255,255,255,.75);
+  border-color: var(--glass-border, rgba(0,0,0,.08));
+}
+body.dark.with-bg .mla-mod-menu {
+  background: rgba(29,36,48,.75);
+  border-color: var(--glass-border, rgba(255,255,255,.12));
+}
