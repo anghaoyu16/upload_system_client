@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="css/index.css">
   <link rel="stylesheet" href="css/chaoxing.css">
   <link rel="stylesheet" href="css/minecraft_launcher.css">
+  <link rel="stylesheet" href="css/custom_home.css">
   <link rel="stylesheet" href="static/css/fontawesome-all.min.css">
   <link rel="stylesheet" href="static/css/fontawesome.css">
   <link rel="stylesheet" href="static/cropper/cropper.min.css">
@@ -2095,7 +2096,17 @@
                   </div>
                 </div>
               </div>
+              <div class="mla-mod-pager" id="mla-mod-pager">
+                <button type="button" class="mla-mod-pg-btn" id="mla-mod-prev" title="上一页"><i class="fa-solid fa-chevron-left"></i></button>
+                <div class="mla-mod-pg-nums" id="mla-mod-pg-nums"></div>
+                <button type="button" class="mla-mod-pg-btn" id="mla-mod-next" title="下一页"><i class="fa-solid fa-chevron-right"></i></button>
+                <input type="text" class="mla-mod-search" id="mla-mod-search" placeholder="搜索模组..." autocomplete="off">
+              </div>
               <div class="mla-mod-list" id="mla-mod-list"><div class="mla-mod-empty">加载中...</div></div>
+            </div>
+            <div class="mla-grid-card mla-mod" id="mla-instmods" data-card="instmods" data-w="5" data-h="8">
+              <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-cubes"></i> 该实例中的模组</div>
+              <div class="mla-mod-list" id="mla-instmods-list"><div class="mla-mod-empty">请先选择实例</div></div>
             </div>
           </div>
           <div class="mla-side-right">
@@ -2157,7 +2168,14 @@
 
       <div class="page" id="page-widgets"></div>
 
-      <div class="page" id="page-custom-home"></div>
+      <div class="page" id="page-custom-home">
+        <div class="ch-grid" id="custom-home-root"></div>
+        <button type="button" class="ch-add-btn" id="ch-add-btn" title="添加卡片"><i class="fa-solid fa-plus"></i></button>
+      </div>
+      <div class="ch-add-wrap" id="ch-add-wrap">
+        <div class="ch-add-header"><span>添加卡片</span><button type="button" class="ch-add-close" id="ch-add-close"><i class="fa-solid fa-xmark"></i></button></div>
+        <div class="ch-add-list" id="ch-add-list"></div>
+      </div>
 
       <div class="page" id="page-desktop-clone">
         <div class="rdp-container">
@@ -2570,6 +2588,7 @@
   <script src="js/app.js"></script>
   <script src="js/minecraft_launcher.js"></script>
   <script src="js/chaoxing.js"></script>
+  <script src="js/custom_home.js"></script>
   <script type="module" src="js/mmd.js"></script>
 
 </body>

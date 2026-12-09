@@ -1987,37 +1987,291 @@ ipcMain.handle('mc-read-instances', async (event, folderPath) => {
     return list;
 });
 
+function mlaFileSha1(p) {
+    return new Promise(function (resolve) {
+        var h = crypto.createHash('sha1');
+        var s = fs.createReadStream(p);
+        s.on('error', function () { resolve(''); });
+        s.on('data', function (d) { h.update(d); });
+        s.on('end', function () { resolve(h.digest('hex')); });
+    });
+}
+// 读取当前实例 mods 文件夹内的模组文件（.jar / .zip），并按 SHA1 哈希从 Modrinth 拉取图标
+ipcMain.handle('mc-read-instance-mods', async (event, versionDir) => {
+    if (!versionDir || typeof versionDir !== 'string') return { ok: false, msg: '无效路径' };
+    var modsRoot = path.join(versionDir, 'mods');
+    if (!fs.existsSync(modsRoot)) return { ok: true, mods: [] };
+    var list = [];
+    var files = [];
+    try { files = fs.readdirSync(modsRoot, { withFileTypes: true }); } catch (e) { return { ok: false, msg: '读取失败' }; }
+    for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        if (!f.isFile()) continue;
+        if (!/\.(jar|zip)(\.disabled)?$/i.test(f.name)) continue;
+        var full = path.join(modsRoot, f.name);
+        var size = 0;
+        try { var st = fs.statSync(full); size = st.size || 0; } catch (e) {}
+        list.push({ name: f.name, enabled: !/\.disabled$/i.test(f.name), size: size, file: full });
+    }
+    list.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var base = list.map(function (m) { return { name: m.name, enabled: m.enabled, size: m.size }; });
+    (async function () {
+        try {
+            var sha1s = await Promise.all(list.map(function (m) { return mlaFileSha1(m.file); }));
+            var hashIdx = {};
+            var hashes = [];
+            for (var i2 = 0; i2 < sha1s.length; i2++) {
+                if (sha1s[i2]) { hashIdx[sha1s[i2]] = i2; hashes.push(sha1s[i2]); }
+            }
+            if (hashes.length) {
+                var vres = await fetch('https://api.modrinth.com/v2/version_files', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'User-Agent': 'nulauncher/1.0 (mod-icons)' },
+                    body: JSON.stringify({ hashes: hashes, algorithm: 'sha1' })
+                });
+                if (vres.ok) {
+                    var vdata = await vres.json();
+                    var projIds = [];
+                    var projMap = {};
+                    for (var h in vdata) {
+                        var v = vdata[h];
+                        if (!v || !v.project_id) continue;
+                        var ix = hashIdx[h];
+                        if (ix === undefined) continue;
+                        if (projMap[v.project_id] === undefined) projMap[v.project_id] = ix;
+                        projIds.push(v.project_id);
+                    }
+                    if (projIds.length) {
+                        var pres = await fetch('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(projIds)), {
+                            headers: { 'User-Agent': 'nulauncher/1.0 (mod-icons)' }
+                        });
+                        if (pres.ok) {
+                            var pdata = await pres.json();
+                            var icons = {};
+                            var slugs = {};
+                            (pdata || []).forEach(function (p) { if (!p || !p.id) return; if (p.icon_url) icons[p.id] = p.icon_url; if (p.slug) slugs[p.id] = p.slug; });
+                            for (var pid in icons) {
+                                var mix = projMap[pid];
+                                if (mix !== undefined && list[mix]) list[mix].icon = icons[pid];
+                            }
+                            for (var pid2 in slugs) {
+                                var mix2 = projMap[pid2];
+                                if (mix2 !== undefined && list[mix2]) list[mix2].slug = slugs[pid2];
+                            }
+                        }
+                    }
+                }
+            }
+            var enriched = list.map(function (m) { return { name: m.name, icon: m.icon || '', slug: m.slug || '' }; });
+            if (event.sender && !event.sender.isDestroyed()) {
+                event.sender.send('mc-instance-mods-enriched', { versionDir: versionDir, mods: enriched });
+            }
+        } catch (e) {}
+    })();
+    return { ok: true, mods: base };
+});
+
+// 切换实例模组的启用/禁用状态（按启动器惯例通过追加 .disabled 后缀实现）
+ipcMain.handle('mc-toggle-instance-mod', async (event, payload) => {
+    const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+    let fileName = payload && payload.fileName ? String(payload.fileName) : '';
+    if (!versionDir || !fileName) return { ok: false, msg: '参数无效' };
+    fileName = path.basename(fileName);
+    if (fileName.indexOf('..') !== -1) return { ok: false, msg: '非法文件名' };
+    const modsRoot = path.join(versionDir, 'mods');
+    const isDisabled = /\.disabled$/i.test(fileName);
+    const target = isDisabled ? fileName.replace(/\.disabled$/i, '') : fileName + '.disabled';
+    const src = path.join(modsRoot, fileName);
+    const dst = path.join(modsRoot, target);
+    if (!fs.existsSync(src)) return { ok: false, msg: '文件不存在' };
+    try { fs.renameSync(src, dst); return { ok: true, enabled: !isDisabled, name: target }; }
+    catch (e) { return { ok: false, msg: '切换失败' }; }
+});
+
+// 删除实例模组文件（先经系统确认对话框询问）
+ipcMain.handle('mc-delete-instance-mod', async (event, payload) => {
+    const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+    let fileName = payload && payload.fileName ? String(payload.fileName) : '';
+    if (!versionDir || !fileName) return { ok: false, msg: '参数无效' };
+    fileName = path.basename(fileName);
+    if (fileName.indexOf('..') !== -1) return { ok: false, msg: '非法文件名' };
+    const modsRoot = path.join(versionDir, 'mods');
+    let full = path.join(modsRoot, fileName);
+    if (!fs.existsSync(full)) {
+        const alt = /\.disabled$/i.test(fileName) ? fileName.replace(/\.disabled$/i, '') : fileName + '.disabled';
+        const altFull = path.join(modsRoot, alt);
+        if (fs.existsSync(altFull)) full = altFull;
+        else return { ok: false, msg: '文件不存在' };
+    }
+    try { fs.unlinkSync(full); return { ok: true }; }
+    catch (e) { return { ok: false, msg: '删除失败' }; }
+});
+
 // Minecraft 模组列表：Modrinth 公开搜索 / CurseForge（需 x-api-key），各返回最多 25 条
 ipcMain.handle('mc-fetch-mods', async (event, payload) => {
     try {
         const source = payload && payload.source ? String(payload.source) : 'modrinth';
         const apiKey = payload && payload.apiKey ? String(payload.apiKey) : '';
+        const page = Math.max(1, parseInt(payload && payload.page, 10) || 1);
+        const query = payload && payload.query ? String(payload.query).trim() : '';
         const limit = 25;
+        const offset = (page - 1) * limit;
         const rows = [];
+        let total = 0;
         if (source === 'modrinth' || source === 'all') {
-            const url = 'https://api.modrinth.com/v2/search?facets=' + encodeURIComponent('[["project_type:mod"]]') + '&index=downloads&limit=' + limit;
+            let url = 'https://api.modrinth.com/v2/search?facets=' + encodeURIComponent('[["project_type:mod"]]') + '&index=downloads&limit=' + limit + '&offset=' + offset;
+            if (query) url += '&query=' + encodeURIComponent(query);
             const res = await fetch(url, { headers: { 'User-Agent': 'nulauncher/1.0' } });
             if (res.ok) {
                 const data = await res.json();
                 const hits = (data && data.hits) || [];
-                hits.forEach((h) => rows.push({ source: 'modrinth', name: h.title || h.slug || '', icon: h.icon_url || '', description: h.description || '' }));
+                if (data && typeof data.total_hits === 'number') total = data.total_hits;
+                hits.forEach((h) => rows.push({ source: 'modrinth', slug: h.slug || h.project_id || '', id: h.project_id || h.slug || '', name: h.title || h.slug || '', icon: h.icon_url || '', description: h.description || '' }));
             }
         }
         if (source === 'curseforge' || source === 'all') {
             if (!apiKey) {
                 if (source === 'curseforge') return { ok: false, msg: '缺少 CurseForge API Key' };
             } else {
-                const res = await fetch('https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=' + limit, { headers: { 'x-api-key': apiKey, 'Accept': 'application/json' } });
+                let url = 'https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=' + limit + '&index=' + offset;
+                if (query) url += '&searchFilter=' + encodeURIComponent(query);
+                const res = await fetch(url, { headers: { 'x-api-key': apiKey, 'Accept': 'application/json' } });
                 if (res.ok) {
                     const data = await res.json();
                     const arr = (data && data.data) || [];
+                    if (data && data.pagination && typeof data.pagination.totalCount === 'number') total = data.pagination.totalCount;
                     arr.forEach((m) => rows.push({ source: 'curseforge', name: m.name || '', icon: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '', description: m.summary || '' }));
                 }
             }
         }
-        return { ok: true, rows: rows.slice(0, limit) };
+        return { ok: true, rows: rows.slice(0, limit), total: total, page: page };
     } catch (e) {
         return { ok: false, msg: (e && e.message) || '模组列表获取失败' };
+    }
+});
+
+// 抽取实例 id 中的 Minecraft 版本号：1.20.1-fabric → 1.20.1；fabric-loader-0.14.22-1.20.1 → 末尾 1.20.1
+function mcExtractMcVersion(str) {
+    var s = String(str || '');
+    var m = s.match(/1\.\d+(?:\.\d+)?/g);
+    if (m && m.length) return m[m.length - 1];
+    var m2 = s.match(/\d+\.\d+(?:\.\d+)?/g);
+    return (m2 && m2.length) ? m2[0] : s;
+}
+// 流式下载文件到目标路径，返回 { ok, error, bytes }
+async function mcDownloadStream(url, destPath, sendProgress, progName, signal) {
+    try {
+        const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)' };
+        const resp = await fetch(url, { headers, signal });
+        if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
+        const total = parseInt(resp.headers.get('content-length'), 10) || 0;
+        var received = 0;
+        const ws = fs.createWriteStream(destPath);
+        const reader = resp.body.getReader();
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            received += value.length;
+            if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
+            if (sendProgress && total && received % 262144 === 0) {
+                sendProgress(Math.min(99, Math.round((received / total) * 100)));
+            }
+        }
+        ws.end();
+        await new Promise((resolve, reject) => { ws.on('finish', resolve); ws.on('error', reject); });
+        return { ok: true, bytes: received, name: progName };
+    } catch (e) {
+        try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (x) {}
+        return { ok: false, error: (e && e.message) ? e.message : '下载失败' };
+    }
+}
+// 从 Modrinth 拉取指定版本的主文件；无 gameVersion 时取最新，否则过滤
+async function mcModrinthPick(slug, gameVersion) {
+    const url = 'https://api.modrinth.com/v2/project/' + encodeURIComponent(String(slug)) + '/version?loaders=%5B%22fabric%22%2C%22forge%22%2C%22neoforge%22%2C%22quilt%22%5D';
+    const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)', 'Accept': 'application/json' };
+    const res = await fetch(url, { headers });
+    if (!res.ok) return null;
+    let arr = await res.json();
+    if (!Array.isArray(arr)) return null;
+    if (gameVersion) {
+        arr = arr.filter((v) => Array.isArray(v.game_versions) && v.game_versions.indexOf(String(gameVersion)) >= 0);
+        console.log('[mc-install] 版本过滤 gameVersion=' + gameVersion + ' 命中=' + arr.length);
+    }
+    arr.sort((a, b) => new Date(b.date_published || 0) - new Date(a.date_published || 0));
+    const v = arr[0];
+    if (!v) return null;
+    const files = Array.isArray(v.files) ? v.files : [];
+    const primary = files.filter((f) => f && f.primary).concat(files.filter((f) => f))[0];
+    const deps = (Array.isArray(v.dependencies) ? v.dependencies : []).filter((d) => d && d.dependency_type === 'required' && d.project_id);
+    return { id: v.id, filename: (primary && primary.filename) || 'mod.jar', url: (primary && primary.url) || '', deps: deps };
+}
+let mcInstallAbort = null;
+ipcMain.on('mc-install-mod-cancel', () => {
+    if (mcInstallAbort) { try { mcInstallAbort.abort(); } catch (e) {} }
+});
+// 模组安装：匹配版本、备份旧文件、递归下载 required 依赖
+ipcMain.handle('mc-install-mod', async (event, payload) => {
+    try {
+    const abortSignal = (mcInstallAbort = new AbortController()).signal;
+    const slug = payload && payload.slug ? String(payload.slug) : '';
+    const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+    const gameVersion = payload && payload.gameVersion ? mcExtractMcVersion(payload.gameVersion) : '';
+    console.log('[mc-install] 收到请求: slug=' + slug, 'versionDir=' + versionDir, 'gameVersion=' + gameVersion);
+    if (!slug || !versionDir) { console.warn('[mc-install] 参数不完整'); return { ok: false, msg: '参数不完整' }; }
+    const modsRoot = path.join(versionDir, 'mods');
+    try { fs.mkdirSync(modsRoot, { recursive: true }); } catch (e) { return { ok: false, msg: '创建 mods 目录失败' }; }
+    const added = [];
+    const skipped = [];
+    const send = (phase, name, percent, index, total) => {
+        if (event.sender && !event.sender.isDestroyed()) {
+            event.sender.send('mc-mod-install-progress', { phase: phase, name: name, percent: phase === 'done' ? 100 : percent, index: index, total: total });
+        }
+    };
+    const installOne = async (projSlug, label, idx, total) => {
+        console.log('[mc-install] 处理中:', label, 'slug=' + projSlug);
+        if (abortSignal.aborted) { skipped.push(label + '（已取消）'); return { ok: false, label: label }; }
+        const pick = await mcModrinthPick(projSlug, gameVersion);
+        if (!pick || !pick.url) {
+            console.warn('[mc-install] 无匹配版本或无文件:', projSlug, '游戏版本=' + gameVersion);
+            skipped.push(label + '（无匹配版本或无文件）'); return { ok: false, label: label };
+        }
+        console.log('[mc-install] 选中:', pick.filename, '依赖数=' + ((pick.deps || []).length));
+        const dest = path.join(modsRoot, pick.filename);
+        if (fs.existsSync(dest)) {
+            let bak = dest + '.bak';
+            let n = 1;
+            while (fs.existsSync(bak)) { n++; bak = dest + '.bak' + n; }
+            try { fs.renameSync(dest, bak); } catch (e) {}
+            skipped.push(pick.filename + '（已备份旧文件为 ' + path.basename(bak) + '）');
+        }
+        send('download', pick.filename, 0, idx, total);
+        const dl = await mcDownloadStream(pick.url, dest, (p) => send('download', pick.filename, p, idx, total), pick.filename, abortSignal);
+        if (!dl.ok) {
+            console.warn('[mc-install] 下载失败:', pick.filename, dl.error);
+            try { fs.unlinkSync(dest); } catch (x) {}
+            skipped.push(pick.filename + '（' + dl.error + '）'); return { ok: false, label: label + ' - ' + pick.filename };
+        }
+        console.log('[mc-install] 下载完成:', pick.filename, dl.bytes + 'B');
+        added.push(pick.filename);
+        if (Array.isArray(pick.deps) && pick.deps.length) {
+            for (var i = 0; i < pick.deps.length; i++) {
+                await installOne(pick.deps[i].project_id, label + ' 依赖', i + 2, pick.deps.length + 1);
+            }
+        }
+        return { ok: true, label: label };
+    };
+    send('start', slug, 0, 0, 1);
+    const r = await installOne(slug, slug, 1, 1);
+    send('done', slug, 100, 1, 1);
+    var skipTxt = skipped.length ? '（' + skipped.join('；') + '）' : '';
+    mcInstallAbort = null;
+    console.log('[mc-install] 结束:', slug, r.ok ? '成功' : '失败', 'added=' + added.length, 'skipped=' + skipped.length);
+    return { ok: r.ok, added: added, skipped: skipped, msg: r.ok ? ('安装完成' + skipTxt) : ('安装取消/失败' + skipTxt) };
+    } catch (e) {
+        mcInstallAbort = null;
+        console.error('[mc-install] 异常:', e && e.message ? e.message : e);
+        try { event.sender.send('mc-mod-install-progress', { phase: 'done', name: (payload && payload.slug) || '', percent: 100 }); } catch (x) {}
+        return { ok: false, msg: '安装异常：' + ((e && e.message) || '未知错误') };
     }
 });
 
