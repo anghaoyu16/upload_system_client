@@ -1714,6 +1714,17 @@
       container.innerHTML = renderTree(data, 'work', prefix || '');
       bindTreeEvents(container, 'work');
       bindDragDrop(container, 'work');
+      var roots = container.querySelectorAll('.tree-root > .tree-node');
+      Array.prototype.forEach.call(roots, function (li) {
+        var icon = li.querySelector(':scope > .tree-node-item .toggle-icon');
+        var nodeId = icon && icon.dataset.nodeid;
+        var children = nodeId ? container.querySelector('#children-' + CSS.escape(nodeId)) : null;
+        if (icon && children && children.style.display === 'none') {
+          children.style.display = 'block';
+          var ic = icon.querySelector('i');
+          if (ic) ic.className = 'fa-solid fa-caret-down';
+        }
+      });
     } catch (e) {
       container.innerHTML = '<div class="empty-state">加载失败: ' + escapeHtml(e.message) + '</div>';
     }
@@ -3352,10 +3363,43 @@
 
   let weatherCache = null;
   let weatherLoading = false;
+  const weatherBridgeListeners = [];
+  if (!window.__weatherBridge) {
+    window.__weatherBridge = {
+      getCache: () => weatherCache,
+      refresh: () => { if (!weatherLoading) loadWeather(true); },
+      onUpdate: (fn) => { if (typeof fn === 'function') weatherBridgeListeners.push(fn); return () => { const i = weatherBridgeListeners.indexOf(fn); if (i >= 0) weatherBridgeListeners.splice(i, 1); }; },
+      fireUpdate: () => { const c = weatherCache; weatherBridgeListeners.slice().forEach((fn) => { try { fn(c); } catch (e) {} }); },
+      renderChart: (root) => { try { (window.__wtRenderChart || function () {})(root || null); } catch (e) {} },
+      slide: (idx, root) => { try { (window.__wtSlideChart || function () {})(idx, root || null); } catch (e) {} },
+      bindChart: (root) => {
+        const sc = root || weatherPop;
+        if (!sc) return;
+        if (sc.__wtClick) { sc.removeEventListener('click', sc.__wtClick); sc.__wtClick = null; }
+        sc.__wtClick = (e) => {
+          const nav = e.target.closest('.wp-nav');
+          const btn = e.target.closest('.wp-day-btn');
+          if (!nav && !btn) return;
+          const all = sc.querySelectorAll('.wp-day-btn');
+          const n = all.length;
+          if (!n) return;
+          let cur = 0;
+          all.forEach((b, i) => { if (b.classList.contains('active')) cur = i; });
+          let step = 0;
+          if (nav) step = nav.classList.contains('prev') ? -1 : 1;
+          else if (btn) step = parseInt(btn.dataset.d, 10) - cur;
+          const next = (cur + step + n) % n;
+          all.forEach((b, i) => b.classList.toggle('active', i === next));
+          if (window.__wtSlideChart) window.__wtSlideChart(next, sc);
+        };
+        sc.addEventListener('click', sc.__wtClick);
+      }
+    };
+  }
 
-  async function loadWeather() {
+  async function loadWeather(force) {
     const tempEl = $('weather-temp');
-    if (weatherCache) {
+    if (weatherCache && !force) {
       if (tempEl) tempEl.textContent = weatherCache.temp + '°C';
       const weatherBtn = $('weather-btn');
       if (weatherBtn) {
@@ -3367,37 +3411,98 @@
     if (weatherLoading) return;
     weatherLoading = true;
     if (tempEl) tempEl.textContent = '获取中';
-    const backend = getBackend();
-    if (!backend) {
-      if (tempEl) tempEl.textContent = '--°C';
-      weatherLoading = false;
-      return;
-    }
     try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 5000);
-      const resp = await fetch(backend + '/api/weather', { signal: controller.signal });
-      clearTimeout(tid);
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const data = await resp.json();
-      if (data) {
-        const iconMap = { '晴': 'fa-sun', '多云': 'fa-cloud-sun', '阴': 'fa-cloud', '雨': 'fa-cloud-rain', '雪': 'fa-snowflake', '雾': 'fa-smog' };
-        let icon = 'fa-cloud-sun';
-        for (const [k, v] of Object.entries(iconMap)) {
-          if ((data.weather || data.text || '').includes(k)) { icon = v; break; }
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 8000);
+    const manualW = (function () { try { return JSON.parse(localStorage.getItem('weatherCity') || 'null'); } catch (e) { return null; } })();
+    let lat, lon, city = '';
+    if (manualW && manualW.name && manualW.lat !== undefined) {
+      lat = manualW.lat;
+      lon = manualW.lon;
+      city = manualW.name;
+    } else {
+      const locResp = await fetch('https://ipwho.is/', { signal: controller.signal });
+      if (!locResp.ok) throw new Error('loc ' + locResp.status);
+      const loc = await locResp.json();
+      lat = loc && loc.latitude;
+      lon = loc && loc.longitude;
+      try {
+        const cnResp = await fetch('https://whois.pconline.com.cn/ipJson.jsp?json=true', { signal: controller.signal });
+        if (cnResp.ok) {
+          const cn = JSON.parse(new TextDecoder('gbk').decode(await cnResp.arrayBuffer()));
+          if (cn && (cn.pro || cn.city)) city = (cn.city && cn.pro && cn.pro !== cn.city ? cn.pro + cn.city : (cn.city || cn.pro));
         }
-        weatherCache = { temp: data.temp || data.temperature || '--', icon };
-        if (tempEl) tempEl.textContent = weatherCache.temp + '°C';
-        const weatherBtn = $('weather-btn');
-        if (weatherBtn) {
-          const iconEl = weatherBtn.querySelector('i');
-          if (iconEl) iconEl.className = 'fa-solid ' + icon;
+      } catch (e) {}
+      if (!city) city = (loc && (loc.city || (loc.timezone && loc.timezone.id))) || '';
+    }
+    if (lat === undefined || lon === undefined) throw new Error('no loc');
+    const wResp = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&forecast_hours=168&timezone=auto', { signal: controller.signal });
+    clearTimeout(tid);
+    if (!wResp.ok) throw new Error('HTTP ' + wResp.status);
+    const wd = await wResp.json();
+    const cur = wd && wd.current;
+    if (!cur) throw new Error('no data');
+    const codeMap = { 0:'晴',1:'晴',2:'多云',3:'阴',45:'雾',48:'雾',51:'雨',53:'雨',55:'雨',56:'雨',57:'雨',61:'雨',63:'雨',65:'雨',66:'雨',67:'雨',71:'雪',73:'雪',75:'雪',77:'雪',80:'雨',81:'雨',82:'雨',85:'雪',86:'雪',95:'雷雨',96:'雷雨',99:'雷雨' };
+    const cond = codeMap[cur.weather_code] || '多云';
+    const iconMap = { '晴': 'fa-sun', '多云': 'fa-cloud-sun', '阴': 'fa-cloud', '雨': 'fa-cloud-rain', '雪': 'fa-snowflake', '雾': 'fa-smog', '雷雨': 'fa-cloud-bolt' };
+    let fc = '';
+    let hourlyA = [];
+    const dl = wd.daily;
+    const hd = wd.hourly;
+    if (dl && dl.time && dl.weather_code && hd) {
+      const days = ['周日','周一','周二','周三','周四','周五','周六'];
+      const hTmp = hd.temperature_2m || [], hWc = hd.weather_code || [];
+      const dayCount = Math.min(dl.time.length, 7);
+      const btns = [], pages = [];
+      for (let j = 0; j < dayCount; j++) {
+        const dt = new Date(dl.time[j] + 'T00:00:00');
+        const lbl = j === 0 ? '今天' : j === 1 ? '明天' : j === 2 ? '后天' : days[dt.getDay()];
+        const pLabels = [], pVals = [];
+        for (let k = j * 24; k < j * 24 + 24 && k < hTmp.length; k++) {
+          if (hTmp[k] === undefined) break;
+          pLabels.push(((k % 24) < 10 ? '0' : '') + (k % 24) + ':00');
+          pVals.push(Math.round(hTmp[k]));
         }
+        pages.push({ labels: pLabels, vals: pVals, title: lbl });
+        const dIcon = iconMap[codeMap[dl.weather_code[j]] || '多云'] || 'fa-cloud-sun';
+        btns.push('<span class="wp-day-btn' + (j === 0 ? ' active' : '') + '" data-d="' + j + '" title="' + lbl + ' ' + (dt.getMonth() + 1) + '/' + dt.getDate() + '"><i class="fa-solid ' + dIcon + '"></i><em class="wp-day-txt">' + lbl + '</em><em class="wp-day-date">' + (dt.getMonth() + 1) + '/' + dt.getDate() + '</em><b class="wp-t-max">' + Math.round(dl.temperature_2m_max[j]) + '°</b><b class="wp-t-min">' + Math.round(dl.temperature_2m_min[j]) + '°</b></span>');
       }
+      if (pages.length && pages[0].vals.length) {
+        fc += '<div class="wp-days">' + btns.join('') + '</div>';
+        fc += '<div class="wp-chart-wrap"><span class="wp-nav prev">‹</span><div class="wp-chart-viewport"><span class="wp-axis"><b class="ax-max"></b><b class="ax-mid"></b><b class="ax-min"></b></span><div class="wp-track">' + pages.map(() => '<div class="wp-pane"><canvas class="wp-canvas"></canvas></div>').join('') + '</div></div><span class="wp-nav next">›</span></div>';
+        hourlyA = pages;
+      }
+    }
+    weatherCache = {
+        temp: Math.round(cur.temperature_2m),
+        icon: iconMap[cond] || 'fa-cloud-sun',
+        place: city,
+        fc: fc,
+        fcHtml: fc,
+        hourly: hourlyA
+      };
+    if (tempEl) tempEl.textContent = weatherCache.temp + '°C';
+    const weatherBtn = $('weather-btn');
+    if (weatherBtn) {
+      const iconEl = weatherBtn.querySelector('i');
+      if (iconEl) iconEl.className = 'fa-solid ' + weatherCache.icon;
+      weatherBtn.title = (city ? city + ' ' : '') + cond;
+    }
     } catch (e) {
-      if (tempEl && !weatherCache) tempEl.textContent = '--°C';
+      console.error('[weather] 获取失败:', e);
+      const fBtn = $('weather-btn');
+      if (fBtn) {
+        const fIcon = fBtn.querySelector('i');
+        if (fIcon) fIcon.className = 'fa-solid fa-cloud';
+        fBtn.title = '天气获取失败，点击重试';
+      }
+      if (tempEl && !weatherCache) {
+        tempEl.textContent = '--°C';
+        showToast('天气获取失败', e.name === 'AbortError' ? '请求超时，请检查网络' : (e.message || String(e)), 'error', 4000, true);
+      }
     } finally {
       weatherLoading = false;
+      if (window.__weatherBridge && typeof window.__weatherBridge.fireUpdate === 'function') window.__weatherBridge.fireUpdate();
     }
   }
 
@@ -4917,11 +5022,171 @@
       }
     });
 
-    $('weather-btn').addEventListener('click', () => {
+    const weatherBtnEl = $('weather-btn');
+    weatherBtnEl.addEventListener('click', () => {
       weatherCache = null;
       loadWeather();
       showToast('天气', '正在刷新天气数据...', 'info', 2000);
     });
+    let weatherPop = null;
+    let weatherHideTimer = null;
+    function repositionWeatherPop() {
+      if (!weatherPop || !weatherPop.parentNode || weatherPop.style.display === 'none') return;
+      const rr = weatherBtnEl.getBoundingClientRect();
+      weatherPop.style.top = (rr.bottom + 6) + 'px';
+      const pw = weatherPop.offsetWidth;
+      weatherPop.style.left = Math.max(8, Math.min(rr.left + rr.width / 2 - pw / 2, window.innerWidth - pw - 8)) + 'px';
+    }
+    function showWeatherPop() {
+      if (!weatherCache || !weatherCache.fc) return;
+      if (weatherHideTimer) { clearTimeout(weatherHideTimer); weatherHideTimer = null; }
+      if (weatherPop && weatherPop.parentNode) {
+        weatherPop.style.display = '';
+        weatherPop.classList.remove('hiding', 'show');
+        void weatherPop.offsetWidth;
+        weatherPop.classList.add('show');
+        renderWeatherChart();
+        return;
+      }
+      weatherPop = document.createElement('div');
+      weatherPop.className = 'weather-pop';
+      weatherPop.innerHTML = '<div class="wp-head">' + (weatherCache.place ? weatherCache.place + ' · 天气预报' : '天气预报') + '</div>' + weatherCache.fc;
+      document.body.appendChild(weatherPop);
+      repositionWeatherPop();
+      void weatherPop.offsetWidth;
+      weatherPop.classList.add('show');
+      renderWeatherChart();
+      window.removeEventListener('resize', repositionWeatherPop);
+      window.addEventListener('resize', () => { repositionWeatherPop(); renderWeatherChart(); });
+      weatherPop.addEventListener('mouseenter', () => {
+        if (weatherHideTimer) { clearTimeout(weatherHideTimer); weatherHideTimer = null; }
+      });
+      weatherPop.addEventListener('mouseleave', () => hideWeatherPop(1000));
+      weatherPop.addEventListener('click', (e) => {
+        const nav = e.target.closest('.wp-nav');
+        const btn = e.target.closest('.wp-day-btn');
+        if (!nav && !btn) return;
+        const btns = weatherPop.querySelectorAll('.wp-day-btn');
+        const n = btns.length;
+        if (!n) return;
+        let cur = 0;
+        btns.forEach((b, i) => { if (b.classList.contains('active')) cur = i; });
+        let step = 0;
+        if (nav) step = nav.classList.contains('prev') ? -1 : 1;
+        else if (btn) step = parseInt(btn.dataset.d, 10) - cur;
+        const next = (cur + step + n) % n;
+        btns.forEach((b, i) => b.classList.toggle('active', i === next));
+        slideWeatherChart(next);
+      });
+    }
+    function slideWeatherChart(idx, root) {
+      const sc = root || weatherPop;
+      if (!sc) return;
+      const vp = sc.querySelector('.wp-chart-viewport');
+      if (!vp) return;
+      const track = vp.querySelector('.wp-track');
+      if (!track) return;
+      track.style.transform = 'translateX(-' + (idx * vp.clientWidth) + 'px)';
+      track.style.transition = 'transform .6s cubic-bezier(.25,.8,.25,1)';
+    }
+    function renderWeatherChart(root) {
+      if (typeof Chart === 'undefined') return;
+      const sc = root || weatherPop;
+      if (!sc) return;
+      const vp = sc.querySelector('.wp-chart-viewport');
+      if (!vp) return;
+      const panes = vp.querySelectorAll('.wp-pane');
+      if (!panes.length) return;
+      const pages = weatherCache.hourly;
+      if (!pages || !pages.length) return;
+      const theme = getComputedStyle(document.documentElement).getPropertyValue('--theme').trim() || '#3b82f6';
+      const txtColor = getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#e8e8e8';
+      let allVals = [];
+      pages.forEach((p) => { if (p && p.vals) allVals = allVals.concat(p.vals); });
+      if (!allVals.length) return;
+      const tmax = Math.max.apply(null, allVals), tmin = Math.min.apply(null, allVals);
+      const yMin = Math.floor(tmin / 10) * 10;
+      const yMax = Math.ceil(tmax / 10) * 10;
+      panes.forEach((pane, i) => {
+        const canvas = pane.querySelector('.wp-canvas');
+        if (!canvas) return;
+        const h = pages[i];
+        if (!h || !h.vals || !h.vals.length) return;
+        if (canvas.chart) {
+          canvas.chart.data.labels = h.labels;
+          canvas.chart.data.datasets[0].data = h.vals;
+          canvas.chart.options.scales.y.min = yMin;
+          canvas.chart.options.scales.y.max = yMax;
+          canvas.chart.update();
+          return;
+        }
+        canvas.chart = new Chart(canvas, {
+          type: 'line',
+          data: {
+            labels: h.labels,
+            datasets: [{
+              data: h.vals,
+            borderColor: theme,
+            backgroundColor: (context) => {
+              const c = context.chart;
+              const area = c.chartArea;
+              if (!area) return theme + '33';
+              const g = c.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+              g.addColorStop(0, theme + '66');
+              g.addColorStop(1, theme + '00');
+              return g;
+            },
+            borderWidth: 2,
+            tension: 0.6,
+            pointRadius: 0,
+            pointHoverRadius: 3,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: { mode: 'index', intersect: false, callbacks: { label: (c) => ' ' + c.parsed.y + '°C' } }
+          },
+          scales: {
+            x: {
+              display: true,
+              grid: { display: false },
+              ticks: { color: txtColor, maxTicksLimit: 7, maxRotation: 0, autoSkip: true, font: { size: 9 } }
+            },
+            y: {
+              display: true,
+              position: 'left',
+              min: yMin,
+              max: yMax,
+              grid: { color: 'rgba(128,128,128,.15)' },
+              ticks: { color: txtColor, stepSize: 10, maxTicksLimit: 12, callback: (v) => v + '°', font: { size: 9 } }
+            }
+          }
+        }
+      });
+      });
+    }
+    window.__wtRenderChart = renderWeatherChart;
+    window.__wtSlideChart = slideWeatherChart;
+    function hideWeatherPop(delay) {
+      if (weatherHideTimer) { clearTimeout(weatherHideTimer); weatherHideTimer = null; }
+      if (!weatherPop) return;
+      weatherHideTimer = setTimeout(() => {
+        if (!weatherPop) return;
+        weatherPop.classList.remove('show');
+        weatherPop.classList.add('hiding');
+        setTimeout(() => {
+          if (weatherPop && weatherPop.classList.contains('hiding')) weatherPop.style.display = 'none';
+        }, 320);
+        weatherHideTimer = null;
+      }, delay || 0);
+    }
+    weatherBtnEl.addEventListener('mouseenter', showWeatherPop);
+    weatherBtnEl.addEventListener('mouseleave', () => hideWeatherPop(1000));
 
     $('refresh-btn').addEventListener('click', async () => {
       if (currentPage === 'xxt') {

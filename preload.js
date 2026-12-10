@@ -525,4 +525,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mmdGetUserDataPath: () => {
         try { return ipcRenderer.sendSync('get-user-data-path'); } catch (e) { return null; }
     },
+
+    getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
+    shellSpawn: (opt) => ipcRenderer.invoke('shell-spawn', opt),
+    cliExec: (opt) => ipcRenderer.invoke('cli-exec', opt),
+    shellClose: (shellId) => ipcRenderer.invoke('shell-close', { shellId }),
+    onShellOutput: (callback) => ipcRenderer.on('shell-output', (event, data) => callback(data)),
 });

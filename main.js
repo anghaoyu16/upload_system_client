@@ -5,6 +5,7 @@ const http = require('http');
 const https = require('https');
 const { exec, spawn, execFile } = require('child_process');
 const crypto = require('crypto');
+const os = require('os');
 
 let mainWindow = null;
 let progressWindow = null;
@@ -552,6 +553,99 @@ function clearAppCache() {
 ipcMain.handle('storage-get-disk', () => getDriveSpace());
 ipcMain.handle('storage-get-usage', () => getAppStorageInfo());
 ipcMain.handle('storage-clear-cache', () => clearAppCache());
+
+// ---- 自定义主页: 系统信息 / AI CLI 会话 ----
+const chShells = new Map();
+function chGetSystemInfo() {
+    return new Promise((resolve) => {
+        try {
+            const memTotal = os.totalmem(), memFree = os.freemem(), memUsed = memTotal - memFree;
+            const base = {
+                memory: { total: memTotal, used: memUsed, free: memFree, usagePercent: memTotal > 0 ? parseFloat((memUsed / memTotal * 100).toFixed(1)) : 0 },
+                cpu: { usage: 0, cores: os.cpus().length },
+                disk: [], network: null
+            };
+            const psCmd = '$cp=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;' +
+                '$rvc=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue|ForEach-Object { $_.BytesReceivedPersec + $_.BytesSentPersec }|Measure-Object -Sum);' +
+                '$ds=Get-CimInstance Win32_LogicalDisk -Filter \'DriveType=3\' | ForEach-Object { if($_.Size -gt 0){ [PSCustomObject]@{fs=$_.DeviceID;size=[math]::Round($_.Size,0);used=[math]::Round($_.Size-$_.FreeSpace,0);use=[math]::Round(($_.Size-$_.FreeSpace)/$_.Size*100,1)} } };' +
+                '$pdt=Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;$dr=0;$dt=0;if($pdt){$dr=[math]::Round($pdt.DiskReadBytesPersec,0);$dt=[math]::Round($pdt.PercentDiskTime,1)};' +
+                '[PSCustomObject]@{cpu=if($cp){[math]::Round($cp.PercentProcessorTime,1)}else{0};net=if($rvc.Sum){[math]::Round($rvc.Sum,0)}else{0};dr=$dr;dt=$dt;disks=@($ds)}|ConvertTo-Json -Compress -Depth 3 -ErrorAction SilentlyContinue';
+            exec('powershell -NoProfile -Command "' + psCmd + '"', { windowsHide: true, timeout: 8000 }, (err, stdout) => {
+                if (err || !stdout) { resolve(base); return; }
+                let line = stdout.trim().split(/\r?\n/).pop();
+                while (line && line.indexOf('{') < 0) { stdout = stdout.replace(line, ''); line = stdout.trim().split(/\r?\n/).pop(); }
+                if (!line) { resolve(base); return; }
+                const j = JSON.parse(line);
+                base.cpu.usage = j.cpu || 0;
+                base.diskRead = j.dr || 0;
+                base.diskActive = j.dt != null ? j.dt : 0;
+                if (Array.isArray(j.disks) && j.disks.length) {
+                    base.disk = j.disks.map((d) => ({ fs: d.fs, mount: d.fs, size: d.size, used: d.used, use: d.use }));
+                } else {
+                    base.disk = [];
+                }
+                const netBytes = j.net || 0;
+                base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计' };
+                resolve(base);
+            });
+        } catch (e) { resolve({ error: e.message }); }
+    });
+}
+ipcMain.handle('get-system-info', () => chGetSystemInfo());
+
+ipcMain.handle('shell-spawn', async (event, opt) => {
+    try {
+        const shellType = opt && opt.shellType === 'powershell' ? 'powershell' : 'cmd';
+        const shellCmd = shellType === 'powershell' ? 'powershell.exe' : 'cmd.exe';
+        const gbkDecoder = new TextDecoder('gbk');
+        const shell = spawn(shellCmd, ['/Q'], { cwd: (opt && opt.cwd) || process.cwd(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        const shellId = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+        chShells.set(shellId, shell);
+        const push = (text) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell-output', { shellId, data: text }); } catch (e) {} };
+        shell.stdout.on('data', (d) => push(gbkDecoder.decode(d, { stream: true })));
+        shell.stderr.on('data', (d) => push(gbkDecoder.decode(d, { stream: true })));
+        shell.on('close', () => { chShells.delete(shellId); });
+        shell.on('error', (e2) => push('Error: ' + e2.message + '\r\n'));
+        return { success: true, shellId };
+    } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('shell-write', async (event, { shellId, data }) => {
+    const shell = chShells.get(shellId);
+    if (!shell) return { error: 'Shell not found: ' + shellId };
+    try { shell.stdin.write(iconv.encode(String(data), 'gbk')); return { success: true }; }
+    catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('shell-close', async (event, { shellId }) => {
+    const shell = chShells.get(shellId);
+    if (!shell) return { error: 'Shell not found: ' + shellId };
+    try { shell.kill(); chShells.delete(shellId); return { success: true }; }
+    catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('cli-exec', async (event, { shellId, command }) => {
+    const shell = chShells.get(shellId);
+    if (!shell) return { error: 'CLI session not found: ' + shellId };
+    try {
+        return await new Promise((resolve) => {
+            let output = '';
+            let timer = null;
+            const gbkDecoder = new TextDecoder('gbk');
+            const onData = (d) => {
+                output += gbkDecoder.decode(d, { stream: true });
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(() => { cleanup(); resolve({ success: true, output }); }, 15000);
+            };
+            const cleanup = () => {
+                shell.stdout.removeListener('data', onData);
+                shell.stderr.removeListener('data', onData);
+                if (timer) clearTimeout(timer);
+            };
+            shell.stdout.on('data', onData);
+            shell.stderr.on('data', onData);
+            timer = setTimeout(() => { cleanup(); resolve({ success: true, output }); }, 15000);
+            shell.stdin.write(iconv.encode(String(command) + '\r\n', 'gbk'));
+        });
+    } catch (e) { return { error: e.message }; }
+});
 
 // 启动动画文件独立存储
 function saveSplashFileFromData(filePath, filename) {
