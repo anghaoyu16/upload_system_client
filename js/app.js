@@ -521,16 +521,21 @@
   function startToastTimer(toast) {
     if (!toast._duration) return;
     var barMs = toast._duration - 300;
-    var startToastT = Date.now();
+    var hold = 120;
+    var startToastT = Date.now() + hold;
     var bar = toast.querySelector('.toast-timer');
-    if (bar) bar.style.width = '100%';
+    if (bar) {
+      bar.style.transition = 'width 0.1s linear';
+      bar.style.width = '100%';
+    }
     toast._countdown = setInterval(function() {
       var el = Date.now() - startToastT;
+      if (el < 0) return;
       var rem = barMs - el;
-      if (rem <= 0) { clearInterval(toast._countdown); if (bar) bar.style.width = '0%'; return; }
-      if (bar) bar.style.width = (rem / barMs) * 100 + '%';
+      if (rem <= 0) { clearInterval(toast._countdown); if (bar) { bar.style.transition = 'width 0.3s linear'; bar.style.width = '0%'; } return; }
+      if (bar) { bar.style.transition = 'width 0.3s linear'; bar.style.width = (rem / barMs) * 100 + '%'; }
     }, 50);
-    toast._timeout = setTimeout(function() { removeToast(toast); }, toast._duration);
+    toast._timeout = setTimeout(function() { removeToast(toast); }, toast._duration + hold);
   }
   function showToast(title, message, type = 'info', duration = 5000, copyable = true, action = null) {
     playSoundFx(type === 'error' || type === 'warning' ? 'toastError' : 'toast');
@@ -2656,6 +2661,8 @@
       document.addEventListener('keydown', keyHandler);
     });
   }
+  window.showConfirm = showConfirm;
+  window.showPrompt = showPrompt;
 
   function showFolderPicker(type, excludePath, options) {
     options = options || {};
@@ -3445,6 +3452,7 @@
     const codeMap = { 0:'晴',1:'晴',2:'多云',3:'阴',45:'雾',48:'雾',51:'雨',53:'雨',55:'雨',56:'雨',57:'雨',61:'雨',63:'雨',65:'雨',66:'雨',67:'雨',71:'雪',73:'雪',75:'雪',77:'雪',80:'雨',81:'雨',82:'雨',85:'雪',86:'雪',95:'雷雨',96:'雷雨',99:'雷雨' };
     const cond = codeMap[cur.weather_code] || '多云';
     const iconMap = { '晴': 'fa-sun', '多云': 'fa-cloud-sun', '阴': 'fa-cloud', '雨': 'fa-cloud-rain', '雪': 'fa-snowflake', '雾': 'fa-smog', '雷雨': 'fa-cloud-bolt' };
+    const wxCol = { '晴': '#fbbf24', '多云': '#93c5fd', '阴': '#9aa3ad', '雾': '#a9b4bd', '雨': '#60a5fa', '雪': '#cfe8ff', '雷雨': '#facc15' };
     let fc = '';
     let hourlyA = [];
     const dl = wd.daily;
@@ -3457,19 +3465,24 @@
       for (let j = 0; j < dayCount; j++) {
         const dt = new Date(dl.time[j] + 'T00:00:00');
         const lbl = j === 0 ? '今天' : j === 1 ? '明天' : j === 2 ? '后天' : days[dt.getDay()];
-        const pLabels = [], pVals = [];
+        const pLabels = [], pVals = [], pCond = [], pHours = [];
         for (let k = j * 24; k < j * 24 + 24 && k < hTmp.length; k++) {
           if (hTmp[k] === undefined) break;
-          pLabels.push(((k % 24) < 10 ? '0' : '') + (k % 24) + ':00');
+          const hi = k - j * 24;
+          pLabels.push((hi < 10 ? '0' : '') + hi + ':00');
           pVals.push(Math.round(hTmp[k]));
+          const wn = codeMap[hWc[k]] || '多云';
+          pCond.push(wn);
+          if (hi === 0 || hi === 4 || hi === 8 || hi === 12 || hi === 16 || hi === 20) pHours.push('<i class="fa-solid ' + (iconMap[wn] || 'fa-cloud-sun') + '" style="color:' + (wxCol[wn] || '#93c5fd') + '" title="' + wn + '"></i>');
+          else pHours.push('<span></span>');
         }
-        pages.push({ labels: pLabels, vals: pVals, title: lbl });
+        pages.push({ labels: pLabels, vals: pVals, title: lbl, conds: pCond, hours: pHours.join('') });
         const dIcon = iconMap[codeMap[dl.weather_code[j]] || '多云'] || 'fa-cloud-sun';
         btns.push('<span class="wp-day-btn' + (j === 0 ? ' active' : '') + '" data-d="' + j + '" title="' + lbl + ' ' + (dt.getMonth() + 1) + '/' + dt.getDate() + '"><i class="fa-solid ' + dIcon + '"></i><em class="wp-day-txt">' + lbl + '</em><em class="wp-day-date">' + (dt.getMonth() + 1) + '/' + dt.getDate() + '</em><b class="wp-t-max">' + Math.round(dl.temperature_2m_max[j]) + '°</b><b class="wp-t-min">' + Math.round(dl.temperature_2m_min[j]) + '°</b></span>');
       }
       if (pages.length && pages[0].vals.length) {
         fc += '<div class="wp-days">' + btns.join('') + '</div>';
-        fc += '<div class="wp-chart-wrap"><span class="wp-nav prev">‹</span><div class="wp-chart-viewport"><span class="wp-axis"><b class="ax-max"></b><b class="ax-mid"></b><b class="ax-min"></b></span><div class="wp-track">' + pages.map(() => '<div class="wp-pane"><canvas class="wp-canvas"></canvas></div>').join('') + '</div></div><span class="wp-nav next">›</span></div>';
+        fc += '<div class="wp-chart-wrap"><span class="wp-nav prev">‹</span><div class="wp-chart-mid"><div class="wp-chart-viewport"><span class="wp-axis"><b class="ax-max"></b><b class="ax-mid"></b><b class="ax-min"></b></span><div class="wp-track">' + pages.map(() => '<div class="wp-pane"><canvas class="wp-canvas"></canvas></div>').join('') + '</div></div><div class="wp-hours"><div class="wp-hours-track">' + pages.map((p) => '<div class="wp-hours-pane">' + (p.hours || '') + '</div>').join('') + '</div></div></div><span class="wp-nav next">›</span></div>';
         hourlyA = pages;
       }
     }
@@ -5088,6 +5101,11 @@
       if (!track) return;
       track.style.transform = 'translateX(-' + (idx * vp.clientWidth) + 'px)';
       track.style.transition = 'transform .6s cubic-bezier(.25,.8,.25,1)';
+      const htr = sc.querySelector('.wp-hours-track');
+      if (htr) {
+        htr.style.transform = 'translateX(-' + (idx * vp.clientWidth) + 'px)';
+        htr.style.transition = 'transform .6s cubic-bezier(.25,.8,.25,1)';
+      }
     }
     function renderWeatherChart(root) {
       if (typeof Chart === 'undefined') return;
@@ -5149,7 +5167,7 @@
           animation: false,
           plugins: {
             legend: { display: false },
-            tooltip: { mode: 'index', intersect: false, callbacks: { label: (c) => ' ' + c.parsed.y + '°C' } }
+            tooltip: { mode: 'index', intersect: false, callbacks: { label: (c) => ' ' + ((h.conds && h.conds[c.dataIndex]) || '') + ' ' + c.parsed.y + '°C' } }
           },
           scales: {
             x: {
@@ -6385,7 +6403,7 @@
       'dlg-glow-en': false, 'dlg-glow-color': '#3b82f6', 'dlg-glow-int': 50,
       'dlg-shadow-en': false, 'dlg-shadow-color': '#000000', 'dlg-shadow-size': 20, 'dlg-shadow-x': 0, 'dlg-shadow-y': 0, 'dlg-shadow-spread': 0,
       'dlg-stroke-en': false, 'dlg-stroke-color': '#3b82f6', 'dlg-stroke-width': 2,
-      'nt-bg': '#ffffff', 'nt-text': '#111827', 'nt-radius': 10,
+      'nt-bg': '#ffffff', 'nt-text': '#111827', 'nt-radius': 10, 'nt-bg-opacity': 50,
       'nt-glow-en': false, 'nt-glow-color': '#3b82f6', 'nt-glow-int': 50,
       'nt-shadow-en': false, 'nt-shadow-color': '#000000', 'nt-shadow-size': 24, 'nt-shadow-x': 0, 'nt-shadow-y': 0, 'nt-shadow-spread': 0,
       'nt-stroke-en': false, 'nt-stroke-color': '#3b82f6', 'nt-stroke-width': 2
@@ -6503,8 +6521,16 @@
       if (csOn(cfg, 'dlg-glow-en')) dlgShadow = '0 0 ' + (csNum(cfg, 'dlg-glow-int') * 0.5) + 'px ' + hexToRgba(csColor(cfg, 'dlg-glow-color'), 0.4) + ', ' + dlgShadow;
       if (csOn(cfg, 'dlg-shadow-en') || csOn(cfg, 'dlg-glow-en')) rs.setProperty('--cs-dlg-shadow', dlgShadow); else rs.removeProperty('--cs-dlg-shadow');
       if (csOn(cfg, 'dlg-stroke-en')) rs.setProperty('--cs-dlg-stroke', csNum(cfg, 'dlg-stroke-width') + 'px solid ' + csColor(cfg, 'dlg-stroke-color')); else rs.removeProperty('--cs-dlg-stroke');
-      var ntBg = csColor(cfg, 'nt-bg');
-      if (ntBg && ntBg !== '#ffffff') rs.setProperty('--cs-nt-bg', ntBg); else rs.removeProperty('--cs-nt-bg');
+      var ntBg = csColor(cfg, 'nt-bg') || '';
+      var ntBgOp = parseInt(cfg['nt-bg-opacity']);
+      if (isNaN(ntBgOp)) ntBgOp = 100;
+      if (ntBg && (ntBg !== '#ffffff' || ntBgOp < 100)) {
+        rs.setProperty('--cs-nt-bg', ntBgOp >= 100 ? ntBg : hexA(ntBg, Math.max(0, Math.min(1, ntBgOp / 100))));
+        rs.setProperty('--cs-nt-bg-solid', ntBg);
+      } else {
+        rs.removeProperty('--cs-nt-bg');
+        rs.removeProperty('--cs-nt-bg-solid');
+      }
       var ntText = csColor(cfg, 'nt-text');
       if (ntText && ntText !== '#111827') rs.setProperty('--cs-nt-text', ntText); else rs.removeProperty('--cs-nt-text');
       rs.setProperty('--cs-nt-radius', (parseInt(cfg['nt-radius']) || 10) + 'px');
@@ -10344,6 +10370,13 @@
       var selText = ctxData && ctxData.selectionText ? ctxData.selectionText : '';
       var canPaste = ctxData && ctxData.editFlags && ctxData.editFlags.canPaste;
       var canSelectAll = ctxData && ctxData.editFlags && ctxData.editFlags.canSelectAll;
+      if (!ctxData) {
+        try { if (!selText && window.getSelection) selText = window.getSelection().toString(); } catch (e) {}
+        var fEl = document.activeElement;
+        var isEditable = fEl && (fEl.tagName === 'TEXTAREA' || fEl.tagName === 'INPUT' || fEl.isContentEditable);
+        canPaste = !!isEditable;
+        canSelectAll = !!isEditable || !!selText;
+      }
       var isFS = _appFullscreen;
       menuEl = document.createElement('div');
       menuEl.id = 'app-context-menu';
@@ -10356,9 +10389,9 @@
       ];
       var hasEditOps = selText || canPaste || canSelectAll;
       if (hasEditOps) {
-        if (selText) items.push({ label: '复制', icon: 'fa-solid fa-copy', disabled: false, action: function() { if (API && API.copyToClipboard) API.copyToClipboard(selText); } });
-        if (canPaste) items.push({ label: '粘贴', icon: 'fa-solid fa-paste', disabled: false, action: function() { if (wv && API && API.webviewCommand) API.webviewCommand(wv.getWebContentsId(), 'paste'); } });
-        if (canSelectAll) items.push({ label: '全选', icon: 'fa-solid fa-check-double', disabled: false, action: function() { if (wv && API && API.webviewCommand) API.webviewCommand(wv.getWebContentsId(), 'selectAll'); } });
+        if (selText) items.push({ label: '复制', icon: 'fa-solid fa-copy', disabled: false, action: function() { if (wv && API && API.copyToClipboard) API.copyToClipboard(selText); else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(selText).catch(function(){}); } });
+        if (canPaste) items.push({ label: '粘贴', icon: 'fa-solid fa-paste', disabled: false, action: function() { if (wv && API && API.webviewCommand) API.webviewCommand(wv.getWebContentsId(), 'paste'); else if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(function(t) { var fe = document.activeElement; if (!fe) return; if (fe.isContentEditable) { fe.focus(); document.execCommand('insertText', false, t); } else if (fe.tagName === 'TEXTAREA' || fe.tagName === 'INPUT') { var s = fe.selectionStart != null ? fe.selectionStart : 0; var en = fe.selectionEnd != null ? fe.selectionEnd : s; fe.setRangeText(t, s, en, 'end'); fe.dispatchEvent(new Event('input', { bubbles: true })); } }).catch(function(){}); } });
+        if (canSelectAll) items.push({ label: '全选', icon: 'fa-solid fa-check-double', disabled: false, action: function() { if (wv && API && API.webviewCommand) API.webviewCommand(wv.getWebContentsId(), 'selectAll'); else { var fe = document.activeElement; if (fe && (fe.tagName === 'TEXTAREA' || fe.tagName === 'INPUT')) fe.select(); else if (window.getSelection) { var r = document.createRange(); r.selectNodeContents(document.body); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } } } });
         items.push(null);
       }
       items.push(

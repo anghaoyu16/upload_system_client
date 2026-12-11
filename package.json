@@ -45,10 +45,14 @@
     }
   },
   "dependencies": {
+    "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0",
     "agora-rtc-sdk-ng": "^4.24.7",
     "auto-launch": "^5.0.6",
     "easemob-websdk": "^4.15.1",
     "iconv-lite": "^0.7.2",
     "three": "^0.160.0"
+  },
+  "allowScripts": {
+    "@homebridge/node-pty-prebuilt-multiarch@0.15.0": true
   }
 }

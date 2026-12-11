@@ -93,6 +93,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('network-status', (event, online) => callback(online));
     },
 
+    shellSpawn: (opts) => ipcRenderer.invoke('shell-spawn', opts),
+    shellWrite: (payload) => ipcRenderer.invoke('shell-write', payload),
+    shellResize: (payload) => ipcRenderer.invoke('shell-resize', payload),
+    shellClose: (payload) => ipcRenderer.invoke('shell-close', payload),
+    onShellOutput: (callback) => ipcRenderer.on('shell-output', (event, data) => callback(data)),
+    onShellClose: (callback) => ipcRenderer.on('shell-close', (event, data) => callback(data)),
+
     downloadFile: (url, fileName, token) => ipcRenderer.invoke('download-file', { url, fileName, token }),
     cancelDownload: () => ipcRenderer.send('cancel-download'),
     selectFile: () => ipcRenderer.invoke('select-file'),
@@ -106,6 +113,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     gamesPickIcon: () => ipcRenderer.invoke('games-pick-icon'),
     gamesResolveLnk: (filePath) => ipcRenderer.invoke('games-resolve-lnk', filePath),
     gamesLaunchExternal: (payload) => ipcRenderer.invoke('games-launch-external', payload),
+
+    portCheck: (port) => ipcRenderer.invoke('port-check', port),
+    portKill: (port) => ipcRenderer.invoke('port-kill', port),
 
     saveBackgroundFile: (filePath, filename) => {
         return ipcRenderer.invoke('save-background-file', filePath, filename);
@@ -529,6 +539,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
     shellSpawn: (opt) => ipcRenderer.invoke('shell-spawn', opt),
     cliExec: (opt) => ipcRenderer.invoke('cli-exec', opt),
+    shellResize: (payload) => ipcRenderer.invoke('shell-resize', payload),
     shellClose: (shellId) => ipcRenderer.invoke('shell-close', { shellId }),
     onShellOutput: (callback) => ipcRenderer.on('shell-output', (event, data) => callback(data)),
 });

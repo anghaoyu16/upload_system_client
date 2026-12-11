@@ -29,6 +29,103 @@
   padding: 10px;
   overflow: hidden;
   user-select: none;
+
+  .ch-memo-zoom {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding: 4px;
+  }
+  .ch-memo-inner {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    zoom: var(--ch-work-scale, var(--ch-work-zoom, 1));
+  }
+  .ch-memo-input {
+    flex: 1 1 auto;
+    width: 100%;
+    box-sizing: border-box;
+    resize: none;
+    outline: none;
+    border: 1px solid var(--card-border);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text, #e8e8e8);
+    font-size: 13px;
+    line-height: 1.6;
+    font-family: inherit;
+    padding: 8px 10px;
+  }
+  .ch-cmd-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    position: relative;
+  }
+  .ch-cmd-term {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background: #0d0d0d;
+    border-radius: 4px;
+  }
+  .ch-cmd-term .xterm { height: 100%; width: 100%; }
+  .ch-cmd-term .xterm-viewport { background-color: transparent !important; }
+  .ch-cmd-out {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    background: #1a1a1a;
+    color: #d8f5d8;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 6px 8px;
+    border: 1px solid var(--card-border);
+    border-radius: 4px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .ch-cmd-inline {
+    display: flex;
+    align-items: center;
+    margin-top: 6px;
+    gap: 6px;
+  }
+  .ch-cmd-prompt {
+    color: #4ade80;
+    font-family: 'Consolas', monospace;
+    font-size: 13px;
+  }
+  .ch-cmd-input {
+    flex: 1 1 auto;
+    background: #1a1a1a;
+    border: 1px solid var(--card-border);
+    border-radius: 4px;
+    color: var(--text, #e8e8e8);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 13px;
+    padding: 4px 8px;
+    outline: none;
+    min-width: 0;
+  }
+  .ch-cmd-input:focus { border-color: #4ade80; }
+  .ch-cmd-run {
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-secondary, #999);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 4px;
+  }
+  .ch-cmd-run:hover { color: #4ade80; }
+  .ch-cmd-run.on { color: #4ade80; }
 }
 .ch-grid-card.dragging {
   opacity: .75;
@@ -65,7 +162,8 @@
 .ch-card-refresh,
 .ch-card-config,
 .ch-ai-hist-btn,
-.ch-ai-reset-btn {
+.ch-ai-reset-btn,
+.ch-cmd-reset {
   position: absolute;
   right: 28px;
   top: 50%;
@@ -90,14 +188,39 @@
 .ch-card-refresh { right: 56px; }
 .ch-ai-reset-btn { right: 56px; }
 .ch-ai-hist-btn { right: 84px; }
+.ch-cmd-reset { right: 56px; }
+.ch-cmd-rename {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--card-text, #ccc);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, background .15s, color .15s;
+  vertical-align: middle;
+}
+.ch-cmd-rename:hover { background: rgba(120,170,255,.9); color: #fff; }
 .ch-grid-card:hover .ch-card-refresh,
 .ch-grid-card:hover .ch-card-config,
 .ch-grid-card:hover .ch-ai-hist-btn,
-.ch-grid-card:hover .ch-ai-reset-btn { opacity: 1; }
+.ch-grid-card:hover .ch-ai-reset-btn,
+.ch-grid-card:hover .ch-cmd-rename,
+.ch-grid-card:hover .ch-cmd-reset { opacity: 1; }
 .ch-card-refresh:hover { background: rgba(76,220,130,.9); color: #fff; }
 .ch-card-config:hover { background: rgba(120,170,255,.9); color: #fff; }
 .ch-ai-hist-btn:hover { background: rgba(120,170,255,.9); color: #fff; }
 .ch-ai-reset-btn:hover { background: rgba(255,180,90,.9); color: #fff; }
+.ch-cmd-reset:hover { background: rgba(255,180,90,.9); color: #fff; }
 .ch-resize-handle {
   position: absolute;
   right: 2px;
@@ -432,19 +555,33 @@ body.with-bg .ch-card-actions .ch-pick {
   gap: 6px;
   padding: 0 8px;
 }
-.ch-rdp-card {
+.ch-rdp-card,
+.ch-cmd-card {
   background: #0d0d0d !important;
 }
-.ch-rdp-card .ch-card-handle {
+.ch-rdp-card .ch-card-handle,
+.ch-cmd-card .ch-card-handle {
   color: #fff;
 }
 .ch-rdp-card .ch-card-handle.mla-last-title {
   margin-bottom: 0;
 }
 .ch-rdp-card .ch-card-handle .ch-card-config,
-.ch-rdp-card .ch-card-handle .ch-card-remove {
+.ch-rdp-card .ch-card-handle .ch-card-remove,
+.ch-cmd-card .ch-card-handle .ch-card-config,
+.ch-cmd-card .ch-card-handle .ch-card-remove,
+.ch-cmd-card .ch-card-handle .ch-cmd-rename,
+.ch-cmd-card .ch-card-handle .ch-cmd-reset {
   background: rgba(255,255,255,.15);
   color: #fff;
+}
+.ch-rdp-card .ch-card-handle .ch-card-config:hover,
+.ch-rdp-card .ch-card-handle .ch-card-remove:hover,
+.ch-cmd-card .ch-card-handle .ch-card-config:hover,
+.ch-cmd-card .ch-card-handle .ch-card-remove:hover,
+.ch-cmd-card .ch-card-handle .ch-cmd-rename:hover,
+.ch-cmd-card .ch-card-handle .ch-cmd-reset:hover {
+  background: rgba(255,255,255,.4);
 }
 #btn-chrdp-config {
   color: #fff;

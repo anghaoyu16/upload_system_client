@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const { exec, spawn, execFile } = require('child_process');
+const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
 const os = require('os');
 
@@ -451,6 +452,50 @@ ipcMain.handle('get-screen-size', () => {
 });
 ipcMain.handle('child-session-start', () => { startChildSession(); return true; });
 ipcMain.handle('child-session-status', () => !!(childSession && !childSession.killed));
+
+/* ===== CMD 命令行卡片会话 ===== */
+let cmdSessions = new Map();
+ipcMain.handle('cmd-session-start', (event, opts) => {
+    try {
+        const cmd = spawn('cmd.exe', [], { cwd: (opts && opts.cwd) || process.cwd(), stdio: ['pipe', 'pipe', 'pipe'] });
+        const sid = String(Date.now());
+        const sendTo = (channel, data) => {
+            try {
+                if (!event.sender.isDestroyed()) event.sender.send(channel, data);
+            } catch (e) {}
+        };
+        cmd.stdout.on('data', (d) => sendTo('cmd-output', { sid, data: iconv.decode(d, 'gbk') }));
+        cmd.stderr.on('data', (d) => sendTo('cmd-output', { sid, data: iconv.decode(d, 'gbk') }));
+        cmd.on('close', (code) => {
+            sendTo('cmd-close', { sid, code });
+            cmdSessions.delete(sid);
+        });
+        cmd.on('error', (err) => {
+            sendTo('cmd-output', { sid, data: '\r\nError: ' + err.message + '\r\n' });
+        });
+        cmdSessions.set(sid, cmd);
+        return { success: true, sid };
+    } catch (e) {
+        return { error: e.message };
+    }
+});
+ipcMain.handle('cmd-session-write', (event, payload) => {
+    const cmd = cmdSessions.get(payload && payload.sid);
+    if (!cmd) return { error: 'cmd session not found' };
+    try {
+        cmd.stdin.write(iconv.encode(payload.data, 'gbk'));
+        return { success: true };
+    } catch (e) {
+        return { error: e.message };
+    }
+});
+ipcMain.handle('cmd-session-kill', (event, payload) => {
+    const cmd = cmdSessions.get(payload && payload.sid);
+    if (!cmd) return { success: true };
+    try { cmd.kill(); } catch (e) {}
+    cmdSessions.delete(payload.sid);
+    return { success: true };
+});
 ipcMain.on('child-session-show', () => sendChildSessionCmd('show'));
 ipcMain.on('child-session-hide', () => sendChildSessionCmd('hide'));
 ipcMain.on('child-session-logoff', () => sendChildSessionCmd('logoff'));
@@ -567,9 +612,10 @@ function chGetSystemInfo() {
             };
             const psCmd = '$cp=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;' +
                 '$rvc=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue|ForEach-Object { $_.BytesReceivedPersec + $_.BytesSentPersec }|Measure-Object -Sum);' +
+                '$spd=@(Get-CimInstance Win32_NetworkAdapter -ErrorAction SilentlyContinue|Where-Object {$_.NetEnabled -eq $true -and $_.Speed -gt 0 -and $_.Speed -lt 4294967295}|Measure-Object -Property Speed -Sum).Sum;' +
                 '$ds=Get-CimInstance Win32_LogicalDisk -Filter \'DriveType=3\' | ForEach-Object { if($_.Size -gt 0){ [PSCustomObject]@{fs=$_.DeviceID;size=[math]::Round($_.Size,0);used=[math]::Round($_.Size-$_.FreeSpace,0);use=[math]::Round(($_.Size-$_.FreeSpace)/$_.Size*100,1)} } };' +
                 '$pdt=Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;$dr=0;$dt=0;if($pdt){$dr=[math]::Round($pdt.DiskReadBytesPersec,0);$dt=[math]::Round($pdt.PercentDiskTime,1)};' +
-                '[PSCustomObject]@{cpu=if($cp){[math]::Round($cp.PercentProcessorTime,1)}else{0};net=if($rvc.Sum){[math]::Round($rvc.Sum,0)}else{0};dr=$dr;dt=$dt;disks=@($ds)}|ConvertTo-Json -Compress -Depth 3 -ErrorAction SilentlyContinue';
+                '[PSCustomObject]@{cpu=if($cp){[math]::Round($cp.PercentProcessorTime,1)}else{0};net=if($rvc.Sum){[math]::Round($rvc.Sum,0)}else{0};dr=$dr;dt=$dt;spd=if($spd){[math]::Round($spd,0)}else{0};disks=@($ds)}|ConvertTo-Json -Compress -Depth 3 -ErrorAction SilentlyContinue';
             exec('powershell -NoProfile -Command "' + psCmd + '"', { windowsHide: true, timeout: 8000 }, (err, stdout) => {
                 if (err || !stdout) { resolve(base); return; }
                 let line = stdout.trim().split(/\r?\n/).pop();
@@ -585,7 +631,7 @@ function chGetSystemInfo() {
                     base.disk = [];
                 }
                 const netBytes = j.net || 0;
-                base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计' };
+                base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计', speed: j.spd || 0 };
                 resolve(base);
             });
         } catch (e) { resolve({ error: e.message }); }
@@ -597,14 +643,13 @@ ipcMain.handle('shell-spawn', async (event, opt) => {
     try {
         const shellType = opt && opt.shellType === 'powershell' ? 'powershell' : 'cmd';
         const shellCmd = shellType === 'powershell' ? 'powershell.exe' : 'cmd.exe';
-        const gbkDecoder = new TextDecoder('gbk');
-        const shell = spawn(shellCmd, ['/Q'], { cwd: (opt && opt.cwd) || process.cwd(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        const shellArgs = shellType === 'powershell' ? [] : ['/Q'];
+        const shell = pty.spawn(shellCmd, shellArgs, { cwd: (opt && opt.cwd) || process.cwd(), env: process.env, cols: 80, rows: 24, useConpty: true, name: 'xterm-256color' });
         const shellId = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
         chShells.set(shellId, shell);
         const push = (text) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell-output', { shellId, data: text }); } catch (e) {} };
-        shell.stdout.on('data', (d) => push(gbkDecoder.decode(d, { stream: true })));
-        shell.stderr.on('data', (d) => push(gbkDecoder.decode(d, { stream: true })));
-        shell.on('close', () => { chShells.delete(shellId); });
+        shell.onData((d) => push(d));
+        shell.onExit(({ exitCode, signal }) => { chShells.delete(shellId); });
         shell.on('error', (e2) => push('Error: ' + e2.message + '\r\n'));
         return { success: true, shellId };
     } catch (e) { return { error: e.message }; }
@@ -612,7 +657,13 @@ ipcMain.handle('shell-spawn', async (event, opt) => {
 ipcMain.handle('shell-write', async (event, { shellId, data }) => {
     const shell = chShells.get(shellId);
     if (!shell) return { error: 'Shell not found: ' + shellId };
-    try { shell.stdin.write(iconv.encode(String(data), 'gbk')); return { success: true }; }
+    try { shell.write(String(data)); return { success: true }; }
+    catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('shell-resize', async (event, { shellId, cols, rows }) => {
+    const shell = chShells.get(shellId);
+    if (!shell) return { error: 'Shell not found: ' + shellId };
+    try { if (typeof shell.resize === 'function') shell.resize(cols, rows); return { success: true }; }
     catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('shell-close', async (event, { shellId }) => {
@@ -628,21 +679,18 @@ ipcMain.handle('cli-exec', async (event, { shellId, command }) => {
         return await new Promise((resolve) => {
             let output = '';
             let timer = null;
-            const gbkDecoder = new TextDecoder('gbk');
             const onData = (d) => {
-                output += gbkDecoder.decode(d, { stream: true });
+                output += d;
                 if (timer) clearTimeout(timer);
                 timer = setTimeout(() => { cleanup(); resolve({ success: true, output }); }, 15000);
             };
             const cleanup = () => {
-                shell.stdout.removeListener('data', onData);
-                shell.stderr.removeListener('data', onData);
+                shell.off('data', onData);
                 if (timer) clearTimeout(timer);
             };
-            shell.stdout.on('data', onData);
-            shell.stderr.on('data', onData);
+            shell.onData(onData);
             timer = setTimeout(() => { cleanup(); resolve({ success: true, output }); }, 15000);
-            shell.stdin.write(iconv.encode(String(command) + '\r\n', 'gbk'));
+            shell.write(String(command) + '\r\n');
         });
     } catch (e) { return { error: e.message }; }
 });
@@ -1024,6 +1072,52 @@ ipcMain.handle('games-pick-script', async () => {
     console.log('[main] games-pick-script 结果:', result.canceled ? '用户取消' : result.filePaths[0]);
     if (result.canceled || !result.filePaths.length) return null;
     return result.filePaths[0];
+});
+// 服务管理卡片：检测端口是否开放（TCP 探测）
+ipcMain.handle('port-check', async (event, port) => {
+    const netMod = require('net');
+    const p = parseInt(port);
+    if (!p || p < 1 || p > 65535) return false;
+    return new Promise((resolve) => {
+        const sock = netMod.connect({ host: '127.0.0.1', port: p });
+        sock.setTimeout(1500);
+        sock.once('connect', () => { sock.destroy(); resolve(true); });
+        sock.once('timeout', () => { sock.destroy(); resolve(false); });
+        sock.once('error', () => { sock.destroy(); resolve(false); });
+    });
+});
+// 服务管理卡片：按端口结束占用进程（netstat 查 PID + taskkill）
+ipcMain.handle('port-kill', async (event, port) => {
+    const { exec } = require('child_process');
+    const p = parseInt(port);
+    if (!p || p < 1 || p > 65535) return { ok: false, msg: '端口无效' };
+    const netstatOut = await new Promise((resolve) => {
+        exec('netstat -ano', { encoding: 'buffer', shell: true }, (e, stdout, stderr) => {
+            resolve(stdout ? iconv.decode(stdout, 'gbk') : '');
+        });
+    });
+    const pids = new Set();
+    const lines = String(netstatOut || '').split(/\r?\n/);
+    const re = new RegExp(':' + p + '\\s+');
+    for (const ln of lines) {
+        if (!/LISTENING/i.test(ln)) continue;
+        if (!re.test(ln)) continue;
+        const parts = String(ln).trim().split(/\s+/);
+        const pid = parts.length ? parts[parts.length - 1] : '';
+        if (/^\d+$/.test(pid)) pids.add(pid);
+    }
+    if (!pids.size) return { ok: false, msg: '端口 ' + p + ' 未检测到监听进程' };
+    let failed = [];
+    for (const pid of pids) {
+        const r = await new Promise((resolve) => {
+            exec('taskkill /F /T /PID ' + pid, { encoding: 'buffer', shell: true }, (err, stdout, stderr) => {
+                if (err) { resolve(false); } else { resolve(true); }
+            });
+        });
+        if (!r) failed.push(pid);
+    }
+    if (failed.length) return { ok: false, msg: '进程结束失败: PID ' + failed.join(', ') };
+    return { ok: true };
 });
 // 外部应用库：统一启动 url / cmd 类型（默认方式打开链接或新窗口执行命令）
 ipcMain.handle('games-launch-external', async (event, payload) => {

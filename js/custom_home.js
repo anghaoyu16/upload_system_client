@@ -17,7 +17,10 @@
     'browser': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'sys': { minW: 3, minH: 3, maxW: 32, maxH: 16 },
     'ai': { minW: 4, minH: 4, maxW: 32, maxH: 20 },
-    'weather': { minW: 4, minH: 4, maxW: 32, maxH: 20 }
+    'weather': { minW: 4, minH: 4, maxW: 32, maxH: 20 },
+    'calendar': { minW: 3, minH: 3, maxW: 14, maxH: 10 },
+    'memo': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
+    'cmd': { minW: 4, minH: 3, maxW: 32, maxH: 20 },
   };
   var CH_SET_META = {
     theme: { name: '主题颜色', icon: 'fa-palette', desc: '主题色与深色模式' },
@@ -93,7 +96,7 @@
       var sz = chGridSize(c);
       var den = c.dataset.type === 'mc-account' ? 6 : 4;
       c.style.setProperty('--mla-s', chMlaScale(sz.w, sz.h, den));
-      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather') chTreeZoom(c);
+      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd') chTreeZoom(c);
       else if (c.dataset.type === 'games') {
         var gst = c.querySelector('.ch-games-stage');
         var szG = chGridSize(c);
@@ -217,7 +220,7 @@
     chRenderMcLastBody(card, w, h);
     grid.appendChild(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加 上次启动 卡片', 'success');
+    if (!silent) toast('已添加 Minecraft启动器 卡片', '已添加卡片', 'success');
   }
 
   function chAccRec() {
@@ -335,7 +338,7 @@
     chRenderMcAccountBody(card);
     grid.appendChild(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加 账户 卡片', 'success');
+    if (!silent) toast('已添加 账户 卡片', '已添加卡片', 'success');
   }
 
   function chAddWorkCard(silent) {
@@ -369,17 +372,30 @@
     chRenderWorkBody(card);
     grid.appendChild(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加 作业文件夹 卡片', 'success');
+    if (!silent) toast('已添加 作业文件夹 卡片', '已添加卡片', 'success');
+  }
+  function chTreeRetry(card, empty, fn) {
+    if (!card || !card.isConnected) return;
+    if (!empty || empty.innerHTML.indexOf('失败') < 0) return;
+    if (card.__treeRetry) return;
+    card.__treeRetry = setTimeout(function () {
+      card.__treeRetry = null;
+      if (card.isConnected) fn();
+    }, 3000);
   }
   function chRenderWorkBody(card) {
     if (!card) return;
     var empty = card.querySelector('.ch-work-empty');
     if (!empty) return;
+    if (card.__treeRetry) { clearTimeout(card.__treeRetry); card.__treeRetry = null; }
     if (typeof window.renderWorkTreeWidget !== 'function') {
       empty.innerHTML = '<div class="empty-state">请在作业上传系统中登录后使用</div>';
       return;
     }
-    window.renderWorkTreeWidget(empty, (card.dataset.cardId || 'wt') + '_');
+    try {
+      var pW = window.renderWorkTreeWidget(empty, (card.dataset.cardId || 'wt') + '_');
+      if (pW && pW.then) pW.then(function () { chTreeRetry(card, empty, function () { chRenderWorkBody(card); }); });
+    } catch (e) {}
   }
   function chAddResourceCard(silent) {
     var grid = root();
@@ -412,17 +428,21 @@
     chRenderResourceBody(card);
     grid.appendChild(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加 素材库 卡片', 'success');
+    if (!silent) toast('已添加 素材库 卡片', '已添加卡片', 'success');
   }
   function chRenderResourceBody(card) {
     if (!card) return;
     var empty = card.querySelector('.ch-work-empty');
     if (!empty) return;
+    if (card.__treeRetry) { clearTimeout(card.__treeRetry); card.__treeRetry = null; }
     if (typeof window.renderResourceTreeWidget !== 'function') {
       empty.innerHTML = '<div class="empty-state">登录后可用</div>';
       return;
     }
-    window.renderResourceTreeWidget(empty, (card.dataset.cardId || 'rs') + '_');
+    try {
+      var pR = window.renderResourceTreeWidget(empty, (card.dataset.cardId || 'rs') + '_');
+      if (pR && pR.then) pR.then(function () { chTreeRetry(card, empty, function () { chRenderResourceBody(card); }); });
+    } catch (e) {}
   }
   function chAddSearchCard(silent) {
     var grid = root();
@@ -455,7 +475,7 @@
     chRenderSearchBody(card);
     grid.appendChild(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加 搜索作业 卡片', 'success');
+    if (!silent) toast('已添加 搜索作业 卡片', '已添加卡片', 'success');
   }
   function chRenderSearchBody(card) {
     if (!card) return;
@@ -560,7 +580,7 @@
     grid.appendChild(card);
     chRenderDesktopCloneBody(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加桌面分身卡片', 'success');
+    if (!silent) toast('已添加桌面分身卡片', '已添加卡片', 'success');
   }
   function chRenderDesktopCloneBody(card) {
     if (!card) return;
@@ -615,6 +635,201 @@
     if (API && API.onRdpStatusChanged) {
       API.onRdpStatusChanged(function (running) { render(!!running); });
     }
+  }
+  function chAddMemoCard(silent) {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'memo-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeMemoCard(cid, silent);
+  }
+  function chMakeMemoCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'memo';
+    card.dataset.dw = '8';
+    card.dataset.dh = '6';
+    var saved = chGridCards[cid] || {};
+    var rc = chPlaceRect(saved, 8, 6, 3, 3, 32, 20);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-note-sticky"></i> 便签<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-memo-zoom"><div class="ch-memo-inner"><textarea class="ch-memo-input" placeholder="记录点什么..."></textarea></div></div>' +
+      '<i class="ch-resize-handle"></i>';
+    var ta = card.querySelector('.ch-memo-input');
+    if (ta) {
+      ta.value = saved.text || '';
+      ta.addEventListener('input', function () {
+        var s2 = chGridCards[cid] || {};
+        s2.text = ta.value;
+        chGridCards[cid] = s2;
+        chGridSave();
+      });
+    }
+    grid.appendChild(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 便签 卡片', '已添加卡片', 'success');
+  }
+  function chAddCalendarCard(silent) {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'calendar-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeCalendarCard(cid, silent);
+  }
+  function chMakeCalendarCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'calendar';
+    card.dataset.dw = '6';
+    card.dataset.dh = '6';
+    var saved = chGridCards[cid] || {};
+    var rc = chPlaceRect(saved, 6, 6, 3, 3, 32, 20);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-calendar-days"></i> 日历<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-cal-zoom"><div class="ch-cal-body"></div></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    chRenderCalendarBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加日历卡片', '已添加卡片', 'success');
+  }
+  function chRenderCalendarBody(card) {
+    if (!card) return;
+    var box = card.querySelector('.ch-cal-body');
+    if (!box) return;
+    var cid = card.dataset.cardId || '';
+    var sv = card.__calView || { y: new Date().getFullYear(), m: new Date().getMonth() };
+    card.__calView = sv;
+    var today = new Date();
+    var sel = card.__calSel || { y: today.getFullYear(), m: today.getMonth(), d: today.getDate() };
+    card.__calSel = sel;
+    var saved = chGridCards[cid] || {};
+    var evCfg = saved.events;
+    if (!evCfg) { evCfg = { enabled: false, list: {} }; saved.events = evCfg; chGridCards[cid] = saved; chGridSave(); }
+    var animCls = card.__calAnim === 'left' ? ' cal-slide-left' : card.__calAnim === 'right' ? ' cal-slide-right' : '';
+    card.__calAnim = null;
+    var y = sv.y, m = sv.m;
+    var days = new Date(y, m + 1, 0).getDate();
+    var WEEKS = ['一', '二', '三', '四', '五', '六', '日'];
+    var weekStart = (new Date(y, m, 1).getDay() + 6) % 7;
+    var prevDays = new Date(y, m, 0).getDate();
+    var cells = '';
+    for (var i = 0; i < weekStart; i++) {
+      cells += '<span class="ch-cal-day other" data-cal-other="-1" data-cal-day="' + (prevDays - weekStart + 1 + i) + '">' + (prevDays - weekStart + 1 + i) + '</span>';
+    }
+    for (var d = 1; d <= days; d++) {
+      var isToday = y === today.getFullYear() && m === today.getMonth() && d === today.getDate();
+      var isSel = sel.y === y && sel.m === m && sel.d === d;
+      var wd = (weekStart + d - 1) % 7;
+      cells += '<span class="ch-cal-day' + (isToday ? ' today' : '') + (isSel ? ' selected' : '') + (wd === 5 || wd === 6 ? ' weekend' : '') + '" data-cal-day="' + d + '">' + d + '</span>';
+    }
+    for (var nd = 1, tc = weekStart + days; tc % 7 !== 0; nd++, tc++) {
+      cells += '<span class="ch-cal-day other" data-cal-other="1" data-cal-day="' + nd + '">' + nd + '</span>';
+    }
+    var selKey = sel.y + '-' + sel.m + '-' + sel.d;
+    var evArr = (evCfg.list && evCfg.list[selKey]) || [];
+    var evItems = evArr.length ? evArr.map(function (it, di) {
+      return '<div class="ch-cal-ev-item"><span class="ch-cal-ev-time">' + chEsc(it.t || '') + '</span><span class="ch-cal-ev-text">' + chEsc(it.n || '') + '</span><button type="button" class="ch-cal-ev-del" data-ev-del="' + di + '" title="删除"><i class="fa-solid fa-xmark"></i></button></div>';
+    }).join('') : '<div class="ch-cal-ev-empty">暂无事件</div>';
+    box.innerHTML =
+      '<div class="ch-cal-head">' +
+        '<button type="button" class="ch-cal-nav" data-cal-dir="-1"><i class="fa-solid fa-chevron-left"></i></button>' +
+        '<span class="ch-cal-title">' + y + '年' + (m + 1) + '月</span>' +
+        '<button type="button" class="ch-cal-nav" data-cal-dir="1"><i class="fa-solid fa-chevron-right"></i></button>' +
+      '</div>' +
+      '<div class="ch-cal-week">' + WEEKS.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+      '<div class="ch-cal-days' + animCls + '">' + cells + '</div>' +
+      (evCfg.enabled ? '<div class="ch-cal-events">' +
+        '<div class="ch-cal-ev-head"><span class="ch-cal-ev-date">' + (sel.m + 1) + '月' + sel.d + '日 周' + '日一二三四五六'.charAt(new Date(sel.y, sel.m, sel.d).getDay()) + '</span><button type="button" class="ch-cal-ev-add">+ 添加事件</button></div>' +
+        '<div class="ch-cal-ev-list">' + evItems + '</div>' +
+        '<div class="ch-cal-ev-form" style="display:none;">' +
+          '<input type="time" class="ch-cal-ev-time-inp">' +
+          '<input type="text" class="ch-cal-ev-text-inp" maxlength="40" placeholder="事件内容">' +
+          '<button type="button" class="ch-cal-ev-ok btn btn-primary btn-sm">确定</button>' +
+          '<button type="button" class="ch-cal-ev-cancel btn btn-outline btn-sm">取消</button>' +
+        '</div>' +
+      '</div>' : '');
+    var nbs = box.querySelectorAll('.ch-cal-nav');
+    for (var k = 0; k < nbs.length; k++) (function (btn) {
+      btn.addEventListener('click', function () {
+        card.__calAnim = (parseInt(btn.getAttribute('data-cal-dir'), 10) || 0) > 0 ? 'right' : 'left';
+        sv.m += parseInt(btn.getAttribute('data-cal-dir'), 10) || 0;
+        if (sv.m < 0) { sv.m = 11; sv.y--; }
+        else if (sv.m > 11) { sv.m = 0; sv.y++; }
+        chRenderCalendarBody(card);
+      });
+    })(nbs[k]);
+    var dcs = box.querySelectorAll('.ch-cal-day[data-cal-day]');
+    for (var j = 0; j < dcs.length; j++) (function (el) {
+      el.addEventListener('click', function () {
+        var oth = parseInt(el.getAttribute('data-cal-other') || '0', 10) || 0;
+        var dd = parseInt(el.getAttribute('data-cal-day'), 10) || sel.d;
+        if (oth) {
+          card.__calAnim = oth > 0 ? 'right' : 'left';
+          sv.m += oth;
+          if (sv.m < 0) { sv.m = 11; sv.y--; }
+          else if (sv.m > 11) { sv.m = 0; sv.y++; }
+        }
+        sel.y = sv.y; sel.m = sv.m; sel.d = dd;
+        chRenderCalendarBody(card);
+      });
+    })(dcs[j]);
+    var addBtn = box.querySelector('.ch-cal-ev-add');
+    var evForm = box.querySelector('.ch-cal-ev-form');
+    if (addBtn && evForm) addBtn.addEventListener('click', function () {
+      var ti = evForm.querySelector('.ch-cal-ev-time-inp');
+      var ni = evForm.querySelector('.ch-cal-ev-text-inp');
+      if (ti) ti.value = ('0' + today.getHours()).slice(-2) + ':' + ('0' + today.getMinutes()).slice(-2);
+      evForm.style.display = 'flex';
+      if (ni) ni.focus();
+    });
+    var okBtn = box.querySelector('.ch-cal-ev-ok');
+    if (okBtn && evForm) okBtn.addEventListener('click', function () {
+      var ti = evForm.querySelector('.ch-cal-ev-time-inp');
+      var ni = evForm.querySelector('.ch-cal-ev-text-inp');
+      var n = ni ? ni.value.trim() : '';
+      if (!n) { if (ni) ni.focus(); return; }
+      var t = (ti && ti.value) ? ti.value : '00:00';
+      if (!evCfg.list) evCfg.list = {};
+      if (!evCfg.list[selKey]) evCfg.list[selKey] = [];
+      evCfg.list[selKey].push({ t: t, n: n });
+      chGridCards[cid] = saved; chGridSave();
+      chRenderCalendarBody(card);
+    });
+    var cnBtn = box.querySelector('.ch-cal-ev-cancel');
+    if (cnBtn && evForm) cnBtn.addEventListener('click', function () { evForm.style.display = 'none'; });
+    var dls = box.querySelectorAll('.ch-cal-ev-del');
+    for (var dl = 0; dl < dls.length; dl++) (function (btn) {
+      btn.addEventListener('click', function () {
+        var di = parseInt(btn.getAttribute('data-ev-del'), 10);
+        var arr = (evCfg.list && evCfg.list[selKey]) || [];
+        if (di >= 0 && di < arr.length) arr.splice(di, 1);
+        chGridCards[cid] = saved; chGridSave();
+        chRenderCalendarBody(card);
+      });
+    })(dls[dl]);
   }
   function chAddWeatherCard(silent) {
     var grid = root();
@@ -717,7 +932,7 @@
     grid.appendChild(card);
     chRenderWeatherBody(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加天气卡片', 'success');
+    if (!silent) toast('已添加天气卡片', '已添加卡片', 'success');
   }
   function chMakeBrowserCard(cid, silent) {
     var grid = root();
@@ -747,7 +962,7 @@
     grid.appendChild(card);
     chRenderGamesBody(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加浏览器卡片', 'success');
+    if (!silent) toast('已添加浏览器卡片', '已添加卡片', 'success');
   }
   var chActiveCard = null;
   var CH_GAMES_NAMES = { '2048': '2048', 'ttt': '井字棋', 'lttt': '循环井字棋', 'mrg': '合成' };
@@ -803,6 +1018,155 @@
     else if (gid === 'mrg') stage.__chGame = chGmrgShow(stage);
     else if (window.chGames) window.chGames.open(gid, stage);
   }
+  var chCmdState = {};
+  function chAddCmdCard(silent, shellType) {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'cmd-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeCmdCard(cid, silent, shellType);
+  }
+  function chMakeCmdCard(cid, silent, shellType) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card ch-cmd-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'cmd';
+    card.dataset.dw = '8';
+    card.dataset.dh = '4';
+    var saved = chGridCards[cid] || {};
+    if (!saved.shell) saved.shell = shellType || 'cmd';
+    var rc = chPlaceRect(saved, 8, 4, 3, 3, 32, 16);
+    saved.c = rc.col; saved.r = rc.row; saved.w = rc.w; saved.h = rc.h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.dataset.shell = saved.shell;
+    card.style.gridColumn = rc.col + ' / span ' + rc.w;
+    card.style.gridRow = rc.row + ' / span ' + rc.h;
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-terminal"></i> <span class="ch-cmd-title">' + (saved.name || '命令行') + '</span><button type="button" class="ch-cmd-rename" title="重命名"><i class="fa-solid fa-pen"></i></button><button type="button" class="ch-cmd-reset" title="强制中断并重启"><i class="fa-solid fa-arrows-rotate"></i></button><button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-cmd-body"><div class="ch-cmd-term"></div></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    chRenderCmdBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加命令行卡片', '已添加卡片', 'success');
+  }
+  function chRenameCmdTitle(card) {
+    var cid = card.dataset.cardId;
+    var saved = chGridCards[cid] || {};
+    if (!window.showPrompt) { toast('提示', '当前环境不支持重命名', 'warning', 3000, false); return; }
+    window.showPrompt('重命名命令行', '输入新的命令行标题：', saved.name || '命令行').then(function (val) {
+      if (!val || !val.trim()) return;
+      val = val.trim().slice(0, 20);
+      saved.name = val;
+      chGridCards[cid] = saved;
+      chGridSave();
+      var tn = card.querySelector('.ch-cmd-title');
+      if (tn) tn.textContent = ' ' + val;
+      toast('已重命名为 ' + val, 'success');
+    });
+  }
+  function chRenderCmdBody(card) {
+    if (!card || card.dataset.type !== 'cmd') return;
+    var cid = card.dataset.cardId;
+    var cont = card.querySelector('.ch-cmd-term');
+    if (!cont) return;
+    cont.innerHTML = '';
+    var api = window.electronAPI || API;
+    if (!window.Terminal || !api || !api.shellSpawn) { cont.textContent = '当前环境不支持交互式终端'; return; }
+    if (chCmdState[cid]) {
+      try { if (chCmdState[cid].term) chCmdState[cid].term.dispose(); } catch (e) {}
+      if (chCmdState[cid].ro) chCmdState[cid].ro.disconnect();
+      if (chCmdState[cid].shellId && api.shellClose) api.shellClose({ shellId: chCmdState[cid].shellId });
+      chCmdState[cid] = null;
+    }
+    var term = new window.Terminal({
+      cursorBlink: true,
+      fontSize: 12,
+      fontFamily: '"Consolas", "Courier New", "NSimSun", "Microsoft YaHei", monospace',
+      theme: { background: '#0d0d0d', foreground: '#e6e6e6', cursor: '#e6e6e6' },
+      allowProposedApi: true,
+      scrollback: 2000
+    });
+    term.open(cont);
+    if (typeof term.attachCustomKeyEventHandler === 'function') {
+      term.attachCustomKeyEventHandler(function (e) {
+        if (e && e.type === 'keydown' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (e.key === 'c' || e.key === 'C')) {
+          var sText = '';
+          try { sText = term.getSelection() || ''; } catch (ee) {}
+          if (sText) {
+            e.preventDefault();
+            var copiedOk = false;
+            try {
+              var ta = document.createElement('textarea');
+              ta.value = sText;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.focus(); ta.select();
+              copiedOk = document.execCommand('copy');
+              ta.remove();
+            } catch (ee2) {}
+            if (!copiedOk && navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(sText).catch(function () {});
+            }
+            try { term.clearSelection(); } catch (ee3) {}
+            term.focus();
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+    function chFit() {
+      try {
+        if (!term.element || !term.element.parentElement) return;
+        var core = term._core;
+        var ds = core && core._renderService ? core._renderService.dimensions : null;
+        if (!ds || !ds.css || !ds.css.cell.width || !ds.css.cell.height) return;
+        var scrollW = term.options.scrollback === 0 ? 0 : (core.viewport ? core.viewport.scrollBarWidth : 0);
+        var w = Math.max(0, cont.clientWidth - scrollW);
+        var h = Math.max(0, cont.clientHeight);
+        var cols = Math.max(2, Math.floor(w / ds.css.cell.width));
+        var rows = Math.max(1, Math.floor(h / ds.css.cell.height));
+        if (term.rows !== rows || term.cols !== cols) {
+          term.resize(cols, rows);
+          try {
+            if (st && st.shellId && (window.electronAPI || API).shellResize) (window.electronAPI || API).shellResize({ shellId: st.shellId, cols: cols, rows: rows });
+          } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    var st = { term: term, shellId: null, inputBuffer: '', cursorPos: 0, history: [], historyIdx: -1, savedInput: '', ro: null };
+    chCmdState[cid] = st;
+    chFit();
+    try {
+      var ro = new ResizeObserver(function () { chFit(); });
+      ro.observe(cont);
+      st.ro = ro;
+    } catch (e) {}
+    cont.addEventListener('mousedown', function (e) { e.stopPropagation(); requestAnimationFrame(function () { term.focus(); }); });
+    term.onData(function (data) {
+      var api2 = window.electronAPI || API;
+      if (st.shellId && api2.shellWrite) api2.shellWrite({ shellId: st.shellId, data: data });
+    });
+    var onOut = function (d) { if (d && d.shellId === st.shellId) term.write(d.data || ''); };
+    var onClose = function (d) { if (d && d.shellId === st.shellId) term.write('\r\n[进程已退出]' + (d.code != null ? ' 退出码 ' + d.code : '') + '\r\n'); };
+    api.onShellOutput(onOut);
+    api.onShellClose(onClose);
+    st.onOut = onOut; st.onClose = onClose;
+    api.shellSpawn({ shellType: card.dataset.shell || 'cmd', cwd: undefined }).then(function (res) {
+      if (!card.isConnected) return;
+      if (!res || res.error) { term.write('\x1b[31m启动失败: ' + (res && res.error) + '\x1b[0m\r\n'); return; }
+      st.shellId = res.shellId;
+      term.focus();
+    });
+  }
+  function chCmdReset(card) { chRenderCmdBody(card); }
   function chAddSysCard(silent) {
     var grid = root();
     if (!grid) return;
@@ -834,9 +1198,9 @@
       '<i class="ch-resize-handle"></i>';
     grid.appendChild(card);
     card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
-    chRenderSysBody(card, w, h);
+    chRenderSysBody(card);
     chCardsAdd(cid);
-    if (!silent) toast('已添加系统资源卡片', 'success');
+    if (!silent) toast('已添加系统资源卡片', '已添加卡片', 'success');
   }
   function chSysGaugeSVG(id, label) {
     return '<div class="ch-sys-item"><div class="ch-sys-ring"><svg viewBox="0 0 100 100"><circle class="ch-sys-bg" cx="50" cy="50" r="40"/><circle class="ch-sys-fill" id="' + id + '" cx="50" cy="50" r="40"/></svg><div class="ch-sys-value">--</div></div><div class="ch-sys-label">' + label + '</div></div>';
@@ -866,23 +1230,38 @@
     if (!card || !card.isConnected) return;
     var api = window.electronAPI || API;
     if (!api || !api.getSystemInfo) return;
+    if (!card.__sysLast) card.__sysLast = {};
+    var last = card.__sysLast;
     api.getSystemInfo().then(function (info) {
-      if (!info || info.error || !card.isConnected) return;
+      if (!card.isConnected) return;
       var cid = card.dataset.cardId;
-      chSysSet('sys-cpu-' + cid, info.cpu && info.cpu.usage != null ? info.cpu.usage : 0, (info.cpu && info.cpu.usage != null ? info.cpu.usage : 0) + '%');
-      chSysSet('sys-mem-' + cid, info.memory && info.memory.usagePercent != null ? info.memory.usagePercent : 0, (info.memory && info.memory.usagePercent != null ? info.memory.usagePercent : 0) + '%');
+      if (!info || info.error) return;
+      var cpu = info.cpu && info.cpu.usage != null ? info.cpu.usage : null;
+      var mem = info.memory && info.memory.usagePercent != null ? info.memory.usagePercent : null;
+      var diskPct = null, diskTxt = null;
       if (info.disk && info.disk.length) {
         var mx = 0;
         for (var i = 0; i < info.disk.length; i++) {
           var u = info.disk[i].use || 0;
           if (u > mx) mx = u;
         }
-        chSysSet('sys-disk-' + cid, mx, chFmtBytes(info.diskRead || 0) + '/s');
-      } else chSysSet('sys-disk-' + cid, 0, '--');
+        diskPct = mx;
+        diskTxt = chFmtBytes(info.diskRead || 0) + '/s';
+      }
       if (info.network) {
-        var b = (info.network.rx_bytes || 0) + (info.network.tx_bytes || 0);
-        chSysSet('sys-net-' + cid, 50, chFmtBytes(b));
-      } else chSysSet('sys-net-' + cid, 0, '--');
+        var bNet = (info.network.rx_bytes || 0) + (info.network.tx_bytes || 0);
+        last.netTxt = chFmtBytes(bNet);
+        var spd = info.network.speed || 0;
+        if (spd > 0) last.netPct = Math.min(100, parseFloat((bNet * 800 / spd).toFixed(1)));
+        else if (last.netPct == null) last.netPct = 0;
+      }
+      if (cpu != null) { last.cpuPct = cpu; last.cpuTxt = cpu + '%'; }
+      if (mem != null) { last.memPct = mem; last.memTxt = mem + '%'; }
+      if (diskPct != null) { last.diskPct = diskPct; last.diskTxt = diskTxt; }
+      chSysSet('sys-cpu-' + cid, last.cpuPct != null ? last.cpuPct : 0, last.cpuTxt != null ? last.cpuTxt : '--');
+      chSysSet('sys-mem-' + cid, last.memPct != null ? last.memPct : 0, last.memTxt != null ? last.memTxt : '--');
+      chSysSet('sys-disk-' + cid, last.diskPct != null ? last.diskPct : 0, last.diskTxt != null ? last.diskTxt : '--');
+      chSysSet('sys-net-' + cid, last.netPct != null ? last.netPct : 0, last.netTxt != null ? last.netTxt : '--');
     }).catch(function () {});
   }
   function chFmtBytes(n) {
@@ -907,7 +1286,7 @@
     chSysRender(card);
     chSysTick(card);
     if (card.__sysTimer) clearInterval(card.__sysTimer);
-    card.__sysTimer = setInterval(function () { chSysTick(card); }, 500);
+    card.__sysTimer = setInterval(function () { chSysTick(card); }, 1000);
   }
   var chAiCfgKey = 'ch-ai-cfg';
   function chAiLoadCfg() {
@@ -953,7 +1332,7 @@
     try { card.__chAiMsgs = JSON.parse(localStorage.getItem('ch-ai-msgs-' + cid) || '[]') || []; } catch (e) { card.__chAiMsgs = []; }
     chRenderAiBody(card, w, h);
     chCardsAdd(cid);
-    if (!silent) toast('已添加AI智能体卡片', 'success');
+    if (!silent) toast('已添加AI智能体卡片', '已添加卡片', 'success');
   }
   function chAiBtn(card) { return card.querySelector('.ch-ai-send'); }
   function chAiInput(card) { return card.querySelector('.ch-ai-input-wrap textarea'); }
@@ -1276,7 +1655,7 @@
     var text = inp ? inp.value.trim() : '';
     if (!text) return;
     var cfg = chAiLoadCfg();
-    if (!cfg.api_key) { toast('请先在卡片设置中填写 AI 的 API Key', 'warning'); return; }
+    if (!cfg.api_key) { toast('提示', '请先在卡片设置中填写 AI 的 API Key', 'warning'); return; }
     if (btn) { btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>'; btn.disabled = true; }
     if (inp) { inp.value = ''; inp.style.height = 'auto'; }
     chAiPush(card, { role: 'user', content: text });
@@ -2005,9 +2384,33 @@
     var isSet = card.dataset.type === 'setting';
     var isGames = card.dataset.type === 'games';
     var isAi = card.dataset.type === 'ai';
-    var title = card.dataset.type === 'resource-tree' ? '素材库设置' : (card.dataset.type === 'search' ? '搜索作业设置' : (card.dataset.type === 'mc-last' ? '继续游玩设置' : (card.dataset.type === 'games' ? '小游戏设置' : (card.dataset.type === 'browser' ? '浏览器设置' : (isAi ? 'AI智能体设置' : (isSet ? (CH_SET_META[card.dataset.set] || CH_SET_META.opacity).name + '设置' : '作业文件夹设置'))))));
+    var isCmd = card.dataset.type === 'cmd';
+    var CH_SHELL_NAMES = { cmd: '命令提示符 (CMD)', powershell: 'PowerShell' };
+    var CH_CFG_TITLES = {
+      'resource-tree': '素材库设置',
+      'search': '搜索作业设置',
+      'mc-last': 'Minecraft启动器卡片设置',
+      'mc-account': '账号设置',
+      'games': '小游戏设置',
+      'browser': '浏览器设置',
+      'weather': '天气设置',
+      'calendar': '日历设置',
+      'desktop-clone': '桌面分身设置',
+      'sys': '系统信息设置',
+      'memo': '便签设置',
+      'cmd': '命令行设置'
+    };
+    var title = CH_CFG_TITLES[card.dataset.type] || (isAi ? 'AI智能体设置' : (isSet ? (CH_SET_META[card.dataset.set] || CH_SET_META.opacity).name + '设置' : '作业文件夹设置'));
     var typeRow = '';
-    if (isSet) {
+    if (isCmd) {
+      var shcur = card.dataset.shell || 'cmd';
+      if (!CH_SHELL_NAMES[shcur]) { shcur = 'cmd'; card.dataset.shell = shcur; }
+      var shopts = '';
+      for (var shk in CH_SHELL_NAMES) {
+        shopts += '<div class="ip-selector-opt' + (shk === shcur ? ' active' : '') + '" data-shell="' + shk + '">' + CH_SHELL_NAMES[shk] + '</div>';
+      }
+      typeRow = '<div class="ch-config-row"><span>Shell 类型</span><div class="ip-selector-w ch-cfg-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + CH_SHELL_NAMES[shcur] + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
+    } else if (isSet) {
       var cur = card.dataset.set || 'opacity';
       var opts = '';
       for (var k in CH_SET_META) {
@@ -2045,12 +2448,20 @@
         '<div class="ch-config-row"><span>所在城市</span><input type="text" class="ch-wt-city-input" placeholder="输入城市名搜索 输入拼音更好匹配比如Shanghai" value="' + chEsc(wcName) + '"></div>' +
         '<div class="ch-wt-city-list"></div>';
     }
+    var calendarRow = '';
+    if (card.dataset.type === 'calendar') {
+      var cidEv0 = card.dataset.cardId || '';
+      var evS0 = chGridCards[cidEv0] || {};
+      if (!evS0.events) { evS0.events = { enabled: false, list: {} }; chGridCards[cidEv0] = evS0; }
+      calendarRow = '<div class="ch-config-row" style="justify-content:space-between;"><span>启用事件</span><label class="switch"><input type="checkbox" class="ch-cal-ev-sw"' + (evS0.events.enabled ? ' checked' : '') + '><span class="slider"></span></label></div>';
+    }
     dlg.innerHTML =
       '<h3>' + title + '</h3>' +
       '<div class="ch-config-body">' +
         typeRow +
         aiCfgRow +
         weatherRow +
+        calendarRow +
         '<div class="ch-config-row"><span>卡片内容缩放</span><input type="range" min="25" max="200" step="5" class="ch-config-range"><span class="ch-config-val">100%</span></div>' +
         (card.dataset.type === 'browser' ? '<div class="ch-config-row"><span>浏览器网页缩放</span><input type="range" min="10" max="200" step="5" class="ch-config-brw-range"><span class="ch-config-brw-val">100%</span></div>' : '') +
       '</div>' +
@@ -2058,6 +2469,18 @@
     ov.appendChild(dlg);
     document.body.appendChild(ov);
     ov.classList.add('show');
+    if (card.dataset.type === 'calendar') {
+      var esw0 = dlg.querySelector('.ch-cal-ev-sw');
+      if (esw0) esw0.addEventListener('change', function () {
+        var cidE = card.dataset.cardId || '';
+        var sE = chGridCards[cidE] || {};
+        if (!sE.events) sE.events = { enabled: false, list: {} };
+        sE.events.enabled = esw0.checked;
+        chGridCards[cidE] = sE;
+        chGridSave();
+        chRenderCalendarBody(card);
+      });
+    }
     if (isAi) chAiLoadModelList(dlg);
     var cur = parseFloat(card.style.getPropertyValue('--ch-work-zoom')) || 1;
     var rg = dlg.querySelector('.ch-config-range');
@@ -2129,6 +2552,17 @@
         var m = document.createElement('div');
         m.className = 'ip-selector-menu ch-cfg-float-menu';
         m.style.display = 'none';
+        if (isCmd) {
+          var shcur2 = card.dataset.shell || 'cmd';
+          for (var shk2 in CH_SHELL_NAMES) {
+            var sho = document.createElement('div');
+            sho.className = 'ip-selector-opt' + (shk2 === shcur2 ? ' active' : '');
+            sho.setAttribute('data-shell', shk2);
+            sho.textContent = CH_SHELL_NAMES[shk2];
+            m.appendChild(sho);
+          }
+          return m;
+        }
         if (isGames) {
           var gcur2 = card.dataset.gid || '2048';
           for (var gk2 in CH_GAMES_NAMES) {
@@ -2162,6 +2596,25 @@
       imenu = buildMenu();
       document.body.appendChild(imenu);
       var menuVisible = function () { return imenu.style.display !== 'none'; };
+      function switchShell(ns) {
+        if (!CH_SHELL_NAMES[ns]) return;
+        card.dataset.shell = ns;
+        var cidSh = card.dataset.cardId || '';
+        var savedSh = chGridCards[cidSh] || {};
+        savedSh.shell = ns;
+        chGridCards[cidSh] = savedSh;
+        chGridSave();
+        var hdSh = card.querySelector('.mla-last-title');
+        if (hdSh) {
+          var icSh = hdSh.querySelector('i');
+          if (icSh) icSh.className = 'fa-solid fa-terminal';
+          var cSh = hdSh.childNodes[1];
+          if (cSh) cSh.nodeValue = ' 命令行 ';
+        }
+        var tSh = dlg.querySelector('h3');
+        if (tSh) tSh.textContent = '命令行设置';
+        chRenderCmdBody(card);
+      }
       function switchGame(ng) {
         if (!CH_GAMES_NAMES[ng]) return;
         card.dataset.gid = ng;
@@ -2208,6 +2661,16 @@
       imenu.addEventListener('click', function (e) {
         var opt = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
         if (!opt) return;
+        if (isCmd) {
+          var nsh2 = opt.getAttribute('data-shell');
+          if (!CH_SHELL_NAMES[nsh2]) return;
+          switchShell(nsh2);
+          ibtn.querySelector('.ip-selector-val').textContent = CH_SHELL_NAMES[nsh2];
+          var oss = imenu.querySelectorAll('.ip-selector-opt');
+          for (var ish = 0; ish < oss.length; ish++) oss[ish].classList.toggle('active', oss[ish] === opt);
+          imenu.style.display = 'none';
+          return;
+        }
         if (isGames) {
           var ng2 = opt.getAttribute('data-game');
           if (!CH_GAMES_NAMES[ng2]) return;
@@ -2448,8 +2911,10 @@
       return r;
     }
     pc.appendChild(pcItem('fa-cloud-sun', '天气', '7天天气预报曲线', function () { chAddWeatherCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcItem('fa-calendar-days', '日历', '月历视图，今天高亮，可翻月', function () { chAddCalendarCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-globe', '浏览器', '独立浏览器页面，多标签', function () { chAddBrowserCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-robot', 'AI智能体', '与AI智能体对话', function () { chAddAiCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcItem('fa-note-sticky', '便签', '随手记录文本内容', function () { chAddMemoCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-gauge-high', '系统资源', 'CPU / 内存 / 磁盘 / 网络', function () { chAddSysCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-clone', '桌面分身', '桌面分身控制面板，黑色背景', function () { chAddDesktopCloneCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcGroup('fa-gamepad', 'Minecraft启动器', [
@@ -2460,6 +2925,10 @@
       ['作业文件夹', 'fa-folder-tree', '作业目录树', function () { chAddWorkCard(); }],
       ['素材库', 'fa-box-archive', '素材目录树', function () { chAddResourceCard(); }],
       ['搜索作业', 'fa-magnifying-glass', '搜索其他人的作业', function () { chAddSearchCard(); }]
+    ]));
+    pc.appendChild(pcGroup('fa-terminal', '命令行', [
+      ['CMD', 'fa-terminal', '本地 cmd 命令终端', function () { chAddCmdCard(false, 'cmd'); }],
+      ['PowerShell', 'fa-terminal', '本地 PowerShell 命令终端', function () { chAddCmdCard(false, 'powershell'); }]
     ]));
     var setItems = [];
     for (var sk in CH_SET_META) (function (ssk, sm) {
@@ -2472,7 +2941,7 @@
       ['合成', 'fa-merge', '方糖合成小游戏', function () { chAddGamesCard('mrg', true); }]
     ]));
     setItems.push(['全局自定义卡片', 'fa-sliders', '标题栏文本缩放与卡片整体缩放', function () { chOpenGlobalCardCfg(); }]);
-    pc.appendChild(pcGroup('fa-gear', '设置', setItems));
+    pc.appendChild(pcGroup('fa-gear', '个性化', setItems));
     chRenderPcPos(btn);
   }
   function chRemovePcSub(pc) {
@@ -2527,6 +2996,13 @@
       }
     }
     var cid = card.dataset.cardId || '';
+    if (card.dataset.type === 'cmd' && chCmdState[cid]) {
+      var api2 = window.electronAPI || API;
+      if (api2 && api2.shellClose) { try { api2.shellClose({ shellId: chCmdState[cid].shellId }); } catch (e) {} }
+      try { if (chCmdState[cid].term) chCmdState[cid].term.dispose(); } catch (e) {}
+      try { if (chCmdState[cid].ro) chCmdState[cid].ro.disconnect(); } catch (e) {}
+      chCmdState[cid] = null;
+    }
     if (card.dataset.type === 'sys' && card.__sysTimer) { clearInterval(card.__sysTimer); card.__sysTimer = null; }
     card.parentNode && card.parentNode.removeChild(card);
     if (cid && chGridCards[cid]) { delete chGridCards[cid]; chGridSave(); }
@@ -2535,7 +3011,7 @@
     var idx = arr.indexOf(cid);
     if (idx >= 0) { arr.splice(idx, 1); try { localStorage.setItem('chCardsAdded', JSON.stringify(arr)); } catch (e) {} }
     if (cid && cid.indexOf('mc-last') === 0) { try { localStorage.removeItem('chLast_' + cid); } catch (e) {} }
-    toast('已移除卡片', 'info');
+    toast('已移除卡片', '卡片已移除', 'info');
   }
   function chRefreshAccounts() {
     var grid = root();
@@ -2560,6 +3036,9 @@
       else if (cid.indexOf('sys-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeSysCard(cid, true);
       else if (cid.indexOf('ai-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeAiCard(cid, true);
       else if (cid.indexOf('weather-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeWeatherCard(cid, true);
+      else if (cid.indexOf('calendar-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCalendarCard(cid, true);
+      else if (cid.indexOf('memo-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeMemoCard(cid, true);
+      else if (cid.indexOf('cmd-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCmdCard(cid, true);
       else if (cid.indexOf('desktop-clone-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeDesktopCloneCard(cid, true);
       else if (cid.indexOf('opacity-') === 0) {
         if (!document.getElementById('ch-card-' + cid)) chMakeSettingCard(cid, 'opacity', true);
@@ -2584,7 +3063,22 @@
       var card = e.target.closest ? e.target.closest('.ch-grid-card') : null;
       chActiveCard = card;
       var rm = e.target.closest ? e.target.closest('.ch-card-remove') : null;
-      if (rm) { chRemoveCard(card); return; }
+      if (rm) {
+        if (card && card.dataset.type === 'memo') {
+          showConfirm('移除便签', '确定要移除该便签卡片吗？\n\n移除后便签内的数据将丢失且不可恢复！', '移除').then(function (ok) {
+            if (ok) chRemoveCard(card);
+          });
+        } else { chRemoveCard(card); }
+        return;
+      }
+      var rn = e.target.closest ? e.target.closest('.ch-cmd-rename') : null;
+      if (rn && card && card.dataset.type === 'cmd') { chRenameCmdTitle(card); return; }
+      var cst = e.target.closest ? e.target.closest('.ch-cmd-reset') : null;
+      if (cst && card && card.dataset.type === 'cmd') {
+        chRenderCmdBody(card);
+        toast('提示', '已重启命令行进程', 'info', 1500, false);
+        return;
+      }
       var cf = e.target.closest ? e.target.closest('.ch-card-config') : null;
       if (cf) { chOpenWorkConfig(card); return; }
       var rf = e.target.closest ? e.target.closest('.ch-card-refresh') : null;
