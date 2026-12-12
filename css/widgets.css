@@ -1,0 +1,123 @@
+/* 作业上传系统 小工具 */
+.widgets-grid {
+  padding: 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px;
+}
+.widget-entry {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 22px 8px; width: 100%; box-sizing: border-box; cursor: pointer; user-select: none;
+  background: var(--cs-card-bg, var(--card-bg, var(--bg-secondary)));
+  border: var(--cs-card-stroke, var(--card-border));
+  box-shadow: var(--cs-card-shadow, var(--card-shadow));
+  border-radius: var(--card-radius, var(--radius));
+  transition: box-shadow var(--transition), border-color var(--transition), transform var(--transition);
+  animation: widgetIn .4s ease-out both;
+}
+.widget-entry:hover {
+  transform: translateY(-4px);
+  border-color: var(--cs-hov-stroke, var(--card-border));
+  box-shadow: var(--cs-hov-shadow, var(--hover-shadow));
+}
+@keyframes widgetIn {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+body.with-bg .widget-entry {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+.widget-entry-icon {
+  width: 84px; height: 84px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 34px; color: #fff;
+  background: linear-gradient(135deg, var(--theme), #5b8dee);
+  box-shadow: 0 6px 16px rgba(42,82,152,.35);
+}
+.widget-entry-name { font-size: 14px; font-weight: 700; color: var(--text); }
+
+/* 工具全屏面板 */
+.widget-view {
+  position: absolute; inset: 0; z-index: 99; width: auto; margin: 0; border-radius: 0;
+  display: none; flex-direction: column; background: var(--bg); overflow: hidden; box-sizing: border-box;
+}
+.widget-view.open { display: flex; }
+.widget-view-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;
+}
+.widget-view-head .back { cursor: pointer; font-size: 14px; color: var(--text-secondary); }
+.widget-view-head .title { font-size: 15px; font-weight: 700; }
+.widget-view-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px; }
+
+/* 音频合成器 */
+.slab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.slab-panel {
+  background: var(--cs-card-bg, var(--card-bg, var(--bg-secondary)));
+  border: var(--cs-card-stroke, var(--card-border));
+  border-radius: var(--card-radius, var(--radius));
+  box-shadow: var(--cs-card-shadow, var(--card-shadow));
+  padding: 19px; margin-bottom: 15px;
+  animation: widgetIn .4s ease-out both;
+}
+.slab-panel:nth-child(2) { animation-delay: .05s; }
+.slab-panel:nth-child(3) { animation-delay: .1s; }
+.slab-panel:nth-child(4) { animation-delay: .15s; }
+.slab-panel:nth-child(5) { animation-delay: .2s; }
+.slab-panel:nth-child(6) { animation-delay: .25s; }
+.slab-panel h3 { margin: 0 0 18px; font-size: 14px; color: var(--text); }
+.slab-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
+.slab-control { min-width: 0; }
+.slab-control label { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 12px; margin-bottom: 9px; }
+.slab-value { color: var(--theme); font-variant-numeric: tabular-nums; }
+.slab-control input[type=range] { width: 100%; accent-color: var(--theme); cursor: pointer; }
+.slab-control select {
+  width: 100%; padding: 10px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 7px; color: var(--text); outline: none;
+}
+.slab-adsr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.slab-effect { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.slab-effect:last-child { border: 0; }
+.slab-effect input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none;
+  width: 20px; height: 20px; margin: 0; flex: 0 0 auto; cursor: pointer;
+  border: 2px solid var(--border); border-radius: 4px; background: var(--bg, #0d0d0d);
+  background-position: center; background-repeat: no-repeat; background-size: 13px;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+.slab-effect input[type="checkbox"]:hover { border-color: var(--theme); }
+.slab-effect input[type="checkbox"]:checked {
+  border-color: var(--theme); background-color: var(--theme);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+}
+.slab-small { font-size: 11px; color: var(--text-secondary); }
+.slab-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.slab-actions button {
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  border-radius: 8px; padding: 10px 15px; cursor: pointer; transition: .15s;
+}
+.slab-actions button:hover { border-color: var(--theme); }
+.slab-actions button.primary { background: var(--theme); color: #fff; border-color: var(--theme); font-weight: 700; }
+.slab-actions button:disabled { opacity: .5; cursor: wait; }
+.slab-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.slab-presets button { font-size: 12px; padding: 10px 5px; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; cursor: pointer; }
+.slab-presets button:hover { border-color: var(--theme); }
+body.with-bg .slab-panel {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+body.with-bg .widget-view { background: transparent; }
+body.with-bg .slab-control select,
+body.with-bg .slab-actions button,
+body.with-bg .slab-presets button {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+@media (max-width: 900px) { .slab-layout { grid-template-columns: 1fr; } .slab-adsr { grid-template-columns: repeat(2, 1fr); } }

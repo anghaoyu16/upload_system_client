@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="css/chaoxing.css">
   <link rel="stylesheet" href="css/minecraft_launcher.css">
   <link rel="stylesheet" href="css/custom_home.css">
+  <link rel="stylesheet" href="css/widgets.css">
   <link rel="stylesheet" href="js/xterm/xterm.css">
   <link rel="stylesheet" href="static/css/fontawesome-all.min.css">
   <link rel="stylesheet" href="static/css/fontawesome.css">
@@ -1855,6 +1856,10 @@
               <div class="game-entry-icon mrg"><img src="icon.ico" alt="合成"></div>
               <div class="game-entry-name">合成</div>
             </div>
+            <div class="game-entry" id="game-ms-entry">
+              <div class="game-entry-icon ms"><i class="fa-solid fa-bomb"></i></div>
+              <div class="game-entry-name">扫雷</div>
+            </div>
           </div>
         </div>
 
@@ -2080,6 +2085,51 @@
             <canvas id="game-mrg-canvas"></canvas>
             <div class="game-mrg-line" id="game-mrg-line"></div>
           </div>
+        </div>
+
+        <div class="card" id="game-ms-menu-view" style="display:none;">
+          <div class="game-ttt-topbar">
+            <button type="button" class="btn btn-outline btn-sm" id="game-ms-menu-back" title="返回上一页"><i class="fa-solid fa-arrow-left"></i> 返回上一页</button>
+            <div class="game-ttt-status" id="game-ms-menu-status">选择难度</div>
+            <div class="game-ttt-topright"></div>
+          </div>
+          <div class="game-ttt-menu">
+            <div class="game-ttt-menu-title">扫雷</div>
+            <div class="game-ttt-menu-desc">翻开格子，避开地雷，右键插旗</div>
+            <button type="button" class="btn btn-primary" id="game-ms-btn-easy">普通</button>
+            <button type="button" class="btn btn-primary" id="game-ms-btn-medium">中等</button>
+            <button type="button" class="btn btn-primary" id="game-ms-btn-hard">困难</button>
+            <button type="button" class="btn btn-outline" id="game-ms-btn-custom">自定义</button>
+            <button type="button" class="btn btn-outline" id="game-ms-back-bottom">返回上一页</button>
+          </div>
+        </div>
+
+        <div class="modal-overlay" id="game-ms-custom-modal">
+          <div class="modal-content" style="max-width:380px;">
+            <h3>自定义扫雷</h3>
+            <p style="margin:0 0 16px 0;color:var(--text-secondary);text-align:center;font-size:13px;">行最大 24 · 列最大 30 · 雷最多 99</p>
+            <div class="game-ms-custom-row">
+              <label>行 <input type="number" id="game-ms-custom-rows" min="1" max="24" value="9"></label>
+              <label>列 <input type="number" id="game-ms-custom-cols" min="1" max="30" value="9"></label>
+              <label>雷 <input type="number" id="game-ms-custom-mines" min="1" max="99" value="10"></label>
+            </div>
+            <div class="modal-actions" style="margin-top:20px;">
+              <button type="button" class="btn btn-outline" id="game-ms-modal-cancel">取消</button>
+              <button type="button" class="btn btn-primary" id="game-ms-modal-confirm">开始游戏</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="game-ms-view" style="display:none;">
+          <div class="game-ttt-topbar">
+            <button class="btn btn-outline btn-sm" id="game-ms-back" title="回到上一页"><i class="fa-solid fa-arrow-left"></i> 回到上一页</button>
+            <div class="game-ttt-status" id="game-ms-status">剩余 10 雷</div>
+            <div class="game-ttt-topright">
+              <span class="game-ms-timer" id="game-ms-timer">0s</span>
+              <button class="btn btn-primary btn-sm" id="game-ms-restart" title="重新开始"><i class="fa-solid fa-rotate-right"></i> 重新开始</button>
+            </div>
+          </div>
+          <div class="game-ms-board" id="game-ms-board"></div>
         </div>
       </div>
 
@@ -2598,6 +2648,7 @@
   <script src="js/minecraft_launcher.js"></script>
   <script src="js/chaoxing.js"></script>
   <script src="js/custom_home.js"></script>
+  <script src="js/widgets.js"></script>
   <script type="module" src="js/mmd.js"></script>
 
 </body>

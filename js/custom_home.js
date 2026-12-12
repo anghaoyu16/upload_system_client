@@ -14,6 +14,7 @@
     'opacity': { minW: 3, minH: 3, maxW: 32, maxH: 14 },
     'setting': { minW: 3, minH: 3, maxW: 32, maxH: 16 },
     'games': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
+    'quik': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'browser': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'sys': { minW: 3, minH: 3, maxW: 32, maxH: 16 },
     'ai': { minW: 4, minH: 4, maxW: 32, maxH: 20 },
@@ -21,6 +22,8 @@
     'calendar': { minW: 3, minH: 3, maxW: 14, maxH: 10 },
     'memo': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'cmd': { minW: 4, minH: 3, maxW: 32, maxH: 20 },
+    'svc': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
+    'tip': { minW: 3, minH: 2, maxW: 32, maxH: 16 },
   };
   var CH_SET_META = {
     theme: { name: '主题颜色', icon: 'fa-palette', desc: '主题色与深色模式' },
@@ -96,7 +99,8 @@
       var sz = chGridSize(c);
       var den = c.dataset.type === 'mc-account' ? 6 : 4;
       c.style.setProperty('--mla-s', chMlaScale(sz.w, sz.h, den));
-      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd') chTreeZoom(c);
+      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd' || c.dataset.type === 'quik' || c.dataset.type === 'svc' || c.dataset.type === 'tip') chTreeZoom(c);
+      if (c.dataset.type === 'quik') chQuikRelayout(c);
       else if (c.dataset.type === 'games') {
         var gst = c.querySelector('.ch-games-stage');
         var szG = chGridSize(c);
@@ -680,6 +684,83 @@
     chCardsAdd(cid);
     if (!silent) toast('已添加 便签 卡片', '已添加卡片', 'success');
   }
+  var CH_TIP_QUOTES = [
+    '内置多个小游戏，支持启动游戏、应用、脚本与快捷方式。',
+    '学习通支持独立登录、免登录浏览、环信聊天与窗口抖动提示。',
+    '内置浏览器支持自定义User-Agent与透明背景。',
+    '可通过主题色、深色模式、毛玻璃与自定义卡片定制外观。',
+    '桌面分身基于系统原生RDP封装，支持F7全局快捷键全屏。',
+    '文件查看器可指定系统默认视频播放器与图片查看器，快速提交截图。',
+    '可以在浏览器或者资源管理器输入 anghaoyu16://dance 与 anghaoyu16://windows 触发彩蛋。',
+    '按F1可切换学习通皮肤。',
+    '按F3可显示/隐藏MMD或图片的AI小窗口。',
+    '按F7可使桌面分身窗口全屏。',
+    '按F9可显示/隐藏学习通页面选项卡。',
+    '按F10可显示/隐藏浏览器页面选项卡。',
+    '按F11可切换/退出全屏。',
+    '按F12或Ctrl+Shift+I可打开开发者工具。',
+    '按Ctrl加号可放大整个APP页面，Ctrl减号可缩小。',
+    '按Ctrl+Shift+Alt+Z可显示/关闭APP窗口。',
+    '按Ctrl+Shift+Alt+I可打开开发者工具窗口。',
+    '按Ctrl+Shift+Alt+X可启用/禁用窗口穿透点击。',
+    '按Ctrl+Shift+Alt+T可启用/禁用窗口置顶。',
+    '按Ctrl+Shift+Alt+M可切换深色/浅色主题。',
+    '按Ctrl+Shift+Alt+加号可增大窗口透明度，减号可减小。'
+  ];
+  function chAddTipCard(silent) {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'tip-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeTipCard(cid, silent);
+  }
+  function chMakeTipCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'tip';
+    card.dataset.dw = '8';
+    card.dataset.dh = '3';
+    var saved = chGridCards[cid] || {};
+    var rc = chPlaceRect(saved, 8, 3, 3, 2, 32, 20);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-lightbulb"></i> 你知道吗<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-tip-zoom"><div class="ch-tip-inner"><i class="fa-solid fa-lightbulb ch-tip-icon"></i><div class="ch-tip-quote"></div><button type="button" class="ch-tip-refresh" title="换一条"><i class="fa-solid fa-arrows-rotate"></i></button></div></div>' +
+      '<i class="ch-resize-handle"></i>';
+    function pick() {
+      var q = CH_TIP_QUOTES[Math.floor(Math.random() * CH_TIP_QUOTES.length)];
+      var el = card.querySelector('.ch-tip-quote');
+      var ic = card.querySelector('.ch-tip-icon');
+      var isHot = /F\d|Ctrl|Shift|Alt|加号|减号/.test(q);
+      if (ic) ic.className = (isHot ? 'fa-regular fa-keyboard' : 'fa-solid fa-lightbulb') + ' ch-tip-icon';
+      if (el) {
+        if (isHot) {
+          el.innerHTML = q
+            .replace(/加号/g, '<kbd>+</kbd>')
+            .replace(/减号/g, '<kbd>-</kbd>')
+            .replace(/Ctrl|Shift|Alt|F\d+|\b[A-Z]\b/g, function (m) { return '<kbd>' + m + '</kbd>'; });
+        } else {
+          el.innerHTML = q;
+        }
+      }
+    }
+    var rfb = card.querySelector('.ch-tip-refresh');
+    if (rfb) rfb.addEventListener('click', function () { pick(); });
+    pick();
+    grid.appendChild(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 你知道吗 卡片', '已添加卡片', 'success');
+  }
   function chAddCalendarCard(silent) {
     var grid = root();
     if (!grid) return;
@@ -868,7 +949,14 @@
             if ('ResizeObserver' in window) {
               if (box.__wtRO) box.__wtRO.disconnect();
               box.__wtRO = new ResizeObserver(function () {
-                if (box.isConnected) window.__weatherBridge.renderChart(box);
+                if (!box.isConnected) return;
+                if (window.__weatherBridge && window.__weatherBridge.renderChart) window.__weatherBridge.renderChart(box);
+                if (window.__weatherBridge && window.__weatherBridge.slide) {
+                  var btns = box.querySelectorAll('.wp-day-btn');
+                  var ai = 0;
+                  btns.forEach(function (b, i) { if (b.classList.contains('active')) ai = i; });
+                  window.__weatherBridge.slide(ai, box);
+                }
               });
               box.__wtRO.observe(box);
             }
@@ -965,7 +1053,7 @@
     if (!silent) toast('已添加浏览器卡片', '已添加卡片', 'success');
   }
   var chActiveCard = null;
-  var CH_GAMES_NAMES = { '2048': '2048', 'ttt': '井字棋', 'lttt': '循环井字棋', 'mrg': '合成' };
+  var CH_GAMES_NAMES = { '2048': '2048', 'ttt': '井字棋', 'lttt': '循环井字棋', 'mrg': '合成', 'ms': '扫雷' };
   function chMakeGamesCard(cid, gid, silent) {
     var grid = root();
     if (!grid) return;
@@ -1016,7 +1104,544 @@
     else if (gid === 'ttt') stage.__chGame = chGtttShow(stage);
     else if (gid === 'lttt') stage.__chGame = chGltttShow(stage);
     else if (gid === 'mrg') stage.__chGame = chGmrgShow(stage);
+    else if (gid === 'ms') stage.__chGame = chGmsShow(stage);
     else if (window.chGames) window.chGames.open(gid, stage);
+  }
+  // ========== 快速启动卡片（外部应用快捷方式） ==========
+  function chAddQuickCard() {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'quik-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeQuickCard(cid, true);
+    chHidePc();
+    chRenderPcPos(document.getElementById('ch-add-btn'));
+    toast('已添加 快速启动 卡片', '已添加卡片', 'success');
+  }
+  function chMakeQuickCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'quik';
+    card.dataset.gid = 'quik';
+    card.dataset.dw = '2';
+    card.dataset.dh = '2';
+    var saved = chGridCards[cid] || {};
+    var rc = chPlaceRect(saved, 2, 2, 2, 2, 32, 20);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-bolt"></i> 快速启动<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-quik-grid"></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    chRenderQuikBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 快速启动 卡片', '已添加卡片', 'success');
+  }
+  function chQuickLoadApps() {
+    try { var arr = JSON.parse(localStorage.getItem('gamesLibrary') || '[]'); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+  }
+  function chQuickIcon(it) {
+    var cfg = (it.config && it.config.icon) || '';
+    if (cfg) return '<img src="' + cfg + '" alt="">';
+    var fb = (it.type || 'exe') === 'url' ? 'fa-globe' : ((it.type || 'exe') === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
+    return '<i class="fa-solid ' + fb + '"></i>';
+  }
+  function chQuickLaunch(it) {
+    if (!it || !window.electronAPI) return;
+    var t = it.type || 'exe';
+    var gc = it.config || {};
+    if (t === 'url' && window.electronAPI.gamesLaunchExternal) {
+      window.electronAPI.gamesLaunchExternal({ type: 'url', path: it.path });
+    } else if (t === 'cmd' && window.electronAPI.gamesLaunchExternal) {
+      window.electronAPI.gamesLaunchExternal({ type: 'cmd', path: gc.scriptPath || it.path || '', scriptCmd: gc.scriptCmd || '' });
+    } else if (window.electronAPI.gamesLaunch && it.path) {
+      window.electronAPI.gamesLaunch({ path: it.path, args: [], useTerminal: !!(gc.useTerminal), runAsAdmin: !!(gc.runAsAdmin) });
+    }
+  }
+  function chQuikRelayout(card, nw, nh) {
+    if (!card || card.dataset.type !== 'quik') return;
+    var gridEl = card.querySelector('.ch-quik-grid');
+    if (!gridEl) return;
+    var w = nw, h = nh;
+    if (!w || !h) {
+      var size = chGridSize(card);
+      w = size.w; h = size.h;
+    }
+    var ratio = h > 0 ? (w / h) : 1;
+    gridEl.setAttribute('data-layout', ratio >= 1.4 ? '4x1' : (ratio <= 0.72 ? '1x4' : '2x2'));
+  }
+  function chRenderQuikBody(card) {
+    if (!card) return;
+    var saved = chGridCards[card.dataset.cardId] || {};
+    var apps = saved.apps || [null, null, null, null];
+    var gridEl = card.querySelector('.ch-quik-grid');
+    if (!gridEl) return;
+    chQuikRelayout(card);
+    var html = '';
+    for (var i = 0; i < 4; i++) {
+      var it = apps[i];
+      if (it) {
+        html += '<div class="ch-quik-slot has" data-i="' + i + '" draggable="true" title="' + (it.name || '') + '（点击启动）">' +
+          '<span class="ch-quik-ico">' + chQuickIcon(it) + '</span>' +
+          '<span class="ch-quik-name">' + (it.name || '应用') + '</span>' +
+          '<div class="ch-quik-hover"><span class="ch-quik-launch-btn"><i class="fa-solid fa-play"></i>启动</span></div>' +
+          '<button type="button" class="ch-quik-x" title="移除"><i class="fa-solid fa-xmark"></i></button></div>';
+      } else {
+        html += '<div class="ch-quik-slot" data-i="' + i + '" draggable="true" title="选择应用"><i class="fa-solid fa-plus"></i><span>选择应用</span></div>';
+      }
+    }
+    gridEl.innerHTML = html;
+    var slots = gridEl.querySelectorAll('.ch-quik-slot');
+    for (var s = 0; s < slots.length; s++) (function (el2) {
+      el2.addEventListener('dragstart', function (e) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', el2.dataset.i);
+        gridEl.classList.add('dragging');
+      });
+      el2.addEventListener('dragend', function () { gridEl.classList.remove('dragging'); });
+      el2.addEventListener('dragover', function (e) { e.preventDefault(); });
+      el2.addEventListener('drop', function (e) {
+        e.preventDefault();
+        var fr = parseInt(e.dataTransfer.getData('text/plain'), 10);
+        var to = parseInt(el2.dataset.i, 10);
+        gridEl.classList.remove('dragging');
+        if (isNaN(fr) || isNaN(to) || fr === to) return;
+        var saved = chGridCards[card.dataset.cardId] || {};
+        var arr = (saved.apps || [null, null, null, null]).slice();
+        var tmp = arr[fr]; arr[fr] = arr[to]; arr[to] = tmp;
+        saved.apps = arr;
+        chGridCards[card.dataset.cardId] = saved;
+        chGridSave();
+        chRenderQuikBody(card);
+      });
+    })(slots[s]);
+  }
+  function chQuikClosePicker(wrap, mask) {
+    if (!wrap) return;
+    if (mask && mask.parentNode) {
+      mask.style.opacity = '0';
+      setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 180);
+    }
+    wrap.classList.add('closing');
+    setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 180);
+  }
+  // ========== 服务管理卡片 ==========
+  function chAddSvcCard() {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'svc-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeSvcCard(cid, true);
+    chHidePc();
+    chRenderPcPos(document.getElementById('ch-add-btn'));
+    toast('已添加 服务管理 卡片', '已添加卡片', 'success');
+  }
+  function chMakeSvcCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'svc';
+    card.dataset.gid = 'svc';
+    card.dataset.dw = '3';
+    card.dataset.dh = '3';
+    var saved = chGridCards[cid] || {};
+    if (!saved.svcs) saved.svcs = [];
+    var rc = chPlaceRect(saved, 3, 3, 3, 3, 32, 20);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-server"></i> 服务管理<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-svc-body"></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    chRenderSvcBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 服务管理 卡片', '已添加卡片', 'success');
+  }
+  function chSvcLoad(cid) {
+    try {
+      var s = chGridCards[cid] || {};
+      return Array.isArray(s.svcs) ? s.svcs : [];
+    } catch (e) { return []; }
+  }
+  function chSvcSave(cid, svcs) {
+    var s = chGridCards[cid] || {};
+    s.svcs = svcs || [];
+    chGridCards[cid] = s;
+    chGridSave();
+  }
+  function chSvcName(p) {
+    var s = String(p || '');
+    var i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+  function chSvcCheckPort(port, host) {
+    var api2 = window.electronAPI || API;
+    if (!api2 || !api2.portCheck) return Promise.resolve(false);
+    return api2.portCheck(parseInt(port, 10), (host || '').trim() || '127.0.0.1').then(function (r) { return !!r; }).catch(function () { return false; });
+  }
+  function chSvcRefresh(card) {
+    if (!card || card.dataset.type !== 'svc') return;
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var items = card.querySelectorAll('.ch-svc-item');
+    for (var i = 0; i < items.length; i++) (function (item) {
+      var idx = parseInt(item.getAttribute('data-idx'), 10);
+      var sv = svcs[idx];
+      if (!sv) return;
+      var dot = item.querySelector('.ch-svc-dot');
+      var st = item.querySelector('.ch-svc-state');
+      chSvcCheckPort(sv.port, sv.host).then(function (on) {
+        if (!item.parentNode) return;
+        if (dot) dot.className = 'ch-svc-dot ' + (on ? 'on' : 'off');
+        if (st) { st.textContent = on ? '在线' : '离线'; st.className = 'ch-svc-state ' + (on ? 'on' : 'off'); }
+        var btn = item.querySelector('.ch-svc-toggle');
+        if (btn) btn.dataset.on = on ? '1' : '0';
+      });
+    })(items[i]);
+  }
+  function chSvcStart(card, idx, admin) {
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var sv = svcs[idx];
+    if (!sv) return;
+    var curAdmin = !!admin;
+    if (!!sv.admin !== curAdmin) { sv.admin = curAdmin; chSvcSave(cid, svcs); }
+    var api2 = window.electronAPI || API;
+    if (sv.script && api2 && api2.gamesLaunch) {
+      var sc = String(sv.script).trim();
+      var isFile = /^[a-zA-Z]:[\\\/]/.test(sc) || /[\\\/]/.test(sc) || (!/\s/.test(sc) && /\.\w{1,5}$/i.test(sc));
+      api2.gamesLaunch(isFile ? { path: sc, args: [], useTerminal: !admin, runAsAdmin: !!admin } : { cmd: sc, useTerminal: !admin, runAsAdmin: !!admin }).then(function (r) {
+        toast('提示', (r && r.ok) ? '已启动 ' + chSvcName(sv.script) : '启动失败: ' + ((r && r.msg) || '未知错误'), (r && r.ok) ? 'success' : 'error', 2500, false);
+      }).catch(function () {
+        toast('提示', '启动失败，请检查脚本路径', 'error', 2500, false);
+      });
+    } else if (sv.script) {
+      toast('提示', '未提供启动能力，请直接手动启动服务', 'info', 2500, false);
+    } else {
+      toast('提示', '该服务未配置启动脚本，仅做端口检测', 'info', 2500, false);
+    }
+    setTimeout(function () { chSvcRefresh(card); }, 1200);
+    if (card.__svcTimer) clearInterval(card.__svcTimer);
+    card.__svcTimer = setInterval(function () { chSvcRefresh(card); }, 3000);
+  }
+  function chSvcStop(card, idx, adminTry) {
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var sv = svcs[idx];
+    if (!sv) return;
+    var api2 = window.electronAPI || API;
+    if (sv.host && String(sv.host).trim()) {
+      toast('提示', '外部服务器请自行停止服务', 'info', 2000, false);
+      chSvcRefresh(card);
+      return;
+    }
+    if (!api2 || !api2.portKill) { toast('提示', '当前环境不支持停止服务', 'error', 2000, false); return; }
+    if (adminTry) toast('提示', '普通停止失败，正在请求管理员权限停止...', 'info', 2000, false);
+    api2.portKill(parseInt(sv.port, 10), !!adminTry).then(function (r) {
+      if (r && r.ok) {
+        toast('提示', '已停止端口 ' + sv.port + ' 的进程', 'success', 2500, false);
+        setTimeout(function () { chSvcRefresh(card); }, 800);
+      } else if (!adminTry) {
+        chSvcStop(card, idx, true);
+      } else {
+        toast('提示', '停止失败: ' + ((r && r.msg) || '未知错误'), 'error', 2500, false);
+        chSvcRefresh(card);
+      }
+    }).catch(function () {
+      if (!adminTry) { chSvcStop(card, idx, true); }
+      else { toast('提示', '停止失败，可能进程已退出', 'error', 2500, false); }
+    });
+  }
+  function chSvcRestart(card, idx) {
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var sv = svcs[idx];
+    if (!sv) return;
+    var api2 = window.electronAPI || API;
+    if (sv.host && String(sv.host).trim()) { toast('提示', '外部服务器请自行停止服务', 'info', 2000, false); chSvcRefresh(card); return; }
+    if (!api2 || !api2.serviceRestart) { toast('提示', '当前环境不支持管理员重启', 'info', 2000, false); return; }
+    if (!sv.script) { toast('提示', '该服务未配置启动脚本，仅做端口检测', 'info', 2500, false); return; }
+    var sc = String(sv.script).trim();
+    var isFile = /^[a-zA-Z]:[\\\/]/.test(sc) || /[\\\/]/.test(sc) || (!/\s/.test(sc) && /\.\w{1,5}$/i.test(sc));
+    var cfg = { port: parseInt(sv.port, 10), admin: !!sv.admin };
+    if (isFile) { cfg.path = sc; cfg.args = []; } else { cfg.cmd = sc; }
+    toast('提示', cfg.admin ? '正在请求管理员权限重启...' : '正在重启...', 'info', 2000, false);
+    api2.serviceRestart(cfg).then(function (r) {
+      toast('提示', (r && r.ok) ? '服务已重启 ' + chSvcName(sv.script) : '重启失败: ' + ((r && r.msg) || '未知错误'), (r && r.ok) ? 'success' : 'error', 2500, false);
+      setTimeout(function () { chSvcRefresh(card); }, 1500);
+    }).catch(function () {
+      toast('提示', '重启失败，请检查脚本路径', 'error', 2500, false);
+    });
+    if (card.__svcTimer) clearInterval(card.__svcTimer);
+    card.__svcTimer = setInterval(function () { chSvcRefresh(card); }, 3000);
+  }
+  function chSvcEditDlg(card, idx) {
+    var edit = (idx !== undefined && idx !== null && idx >= 0);
+    var ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    var dlg = document.createElement('div');
+    dlg.className = 'modal modal-narrow ch-svc-dlg';
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var cur = edit ? (svcs[idx] || null) : null;
+    dlg.innerHTML =
+      '<h3><i class="fa-solid fa-server"></i> ' + (edit ? '编辑服务' : '添加服务') + '</h3>' +
+      '<div class="ch-config-body">' +
+        '<div class="ch-config-row"><span>服务名字</span><input type="text" class="ch-svc-name" placeholder="选填，如 Minecraft服务器"></div>' +
+        '<div class="ch-config-row"><span>外部服务器</span><label class="switch"><input type="checkbox" class="ch-svc-exthost"><span class="slider"></span></label></div>' +
+        '<div class="ch-config-row ch-svc-hostrow" style="display:none"><span>服务器IP</span><input type="text" class="ch-svc-host" placeholder="如 192.168.1.100"></div>' +
+        '<div class="ch-config-row"><span>服务端口</span><input type="number" min="1" max="65535" class="ch-svc-port" placeholder="必填，如 8080"></div>' +
+        '<div class="ch-config-row"><span>启动脚本</span><div class="ch-svc-script-wrap"><div class="ch-svc-script-input"><input type="text" class="ch-svc-script" placeholder="输入脚本或打开脚本"><button type="button" class="ch-svc-script-clr" title="清空脚本"><i class="fa-solid fa-xmark"></i></button></div><button type="button" class="ch-svc-script-open" title="打开文件"><i class="fa-solid fa-folder-open"></i></button></div></div>' +
+      '</div>' +
+      '<div class="modal-actions">' + (edit ? '<button type="button" class="btn btn-danger" id="ch-svc-del">删除服务</button>' : '') + '<button type="button" class="btn btn-outline" id="ch-svc-cancel">取消</button><button type="button" class="btn btn-primary" id="ch-svc-ok">确定</button></div>';
+    ov.appendChild(dlg);
+    document.body.appendChild(ov);
+    ov.classList.add('show');
+    var nameInp = dlg.querySelector('.ch-svc-name');
+    var portInp = dlg.querySelector('.ch-svc-port');
+    var scrInp = dlg.querySelector('.ch-svc-script');
+    var openBtn = dlg.querySelector('.ch-svc-script-open');
+    var clrBtn = dlg.querySelector('.ch-svc-script-clr');
+    var extSw = dlg.querySelector('.ch-svc-exthost');
+    var hostInp = dlg.querySelector('.ch-svc-host');
+    var hostRow = dlg.querySelector('.ch-svc-hostrow');
+    var api2 = window.electronAPI || API;
+    if (cur) {
+      nameInp.value = cur.name || '';
+      portInp.value = cur.port || '';
+      scrInp.value = cur.script || '';
+      if (cur.host && String(cur.host).trim()) {
+        extSw.checked = true;
+        hostInp.value = cur.host;
+        hostRow.style.display = 'flex';
+      }
+    }
+    var closeDlg = function () {
+      ov.classList.remove('show');
+      setTimeout(function () { if (ov.parentNode) ov.parentNode.removeChild(ov); }, 180);
+    };
+    extSw.addEventListener('change', function () {
+      hostRow.style.display = extSw.checked ? 'flex' : 'none';
+      if (!extSw.checked) hostInp.value = '';
+    });
+    scrInp.addEventListener('input', function () {
+      openBtn.classList.toggle('off', !!scrInp.value.trim());
+    });
+    openBtn.addEventListener('click', function () {
+      if (scrInp.value.trim()) {
+        toast('请先清除输入框的命令 以打开脚本', '服务管理', 'warning');
+        return;
+      }
+      var pick = (api2 && api2.gamesPickScript) ? api2.gamesPickScript() : null;
+      if (!pick) return;
+      pick.then(function (p) { if (p) { scrInp.value = p; scrInp.readOnly = true; } }).catch(function () {});
+    });
+    clrBtn.addEventListener('click', function () { scrInp.value = ''; scrInp.readOnly = false; });
+    dlg.querySelector('#ch-svc-cancel').addEventListener('click', closeDlg);
+    var delBtn = dlg.querySelector('#ch-svc-del');
+    if (delBtn) delBtn.addEventListener('click', function () {
+      svcs.splice(idx, 1);
+      chSvcSave(cid, svcs);
+      closeDlg();
+      chRenderSvcBody(card);
+    });
+    dlg.querySelector('#ch-svc-ok').addEventListener('click', function () {
+      var port = String(portInp.value || '').trim();
+      if (!port || !/^\d{1,5}$/.test(port) || parseInt(port, 10) > 65535) {
+        toast('提示', '请输入有效的端口号（1-65535）', 'error', 2000, false);
+        portInp.focus();
+        return;
+      }
+      var host = '';
+      if (extSw.checked) {
+        host = String(hostInp.value || '').trim();
+        if (!host) { toast('提示', '请填写外部服务器 IP', 'error', 2000, false); hostInp.focus(); return; }
+      }
+      for (var i = 0; i < svcs.length; i++) {
+        if (edit && i === idx) continue;
+        if (String(svcs[i].port) === port) { toast('提示', '该端口已添加', 'error', 2000, false); return; }
+      }
+      var rec = { name: String(nameInp.value || '').trim(), port: port, script: String(scrInp.value || '').trim(), host: host };
+      if (edit) { svcs[idx] = rec; } else { svcs.push(rec); }
+      chSvcSave(cid, svcs);
+      closeDlg();
+      chRenderSvcBody(card);
+    });
+    portInp.focus();
+  }
+  function chSvcAddDlg(card) { chSvcEditDlg(card); }
+  function chRenderSvcBody(card) {
+    if (!card) return;
+    var cid = card.dataset.cardId || '';
+    var svcs = chSvcLoad(cid);
+    var body = card.querySelector('.ch-svc-body');
+    if (!body) return;
+    var html = '<div class="ch-svc-list">';
+    if (!svcs.length) {
+      html += '<div class="ch-svc-empty">暂无服务，点击下方按钮添加</div>';
+    } else {
+      for (var i = 0; i < svcs.length; i++) (function (si, sv) {
+        var addr = (sv.host && String(sv.host).trim()) ? String(sv.host).trim() + ':' + sv.port : 'localhost:' + sv.port;
+        var svcName = (sv.name && String(sv.name).trim()) ? String(sv.name).trim() : addr;
+        html += '<div class="ch-svc-item" data-idx="' + si + '" draggable="true">' +
+          '<span class="ch-svc-dot off"></span>' +
+          '<span class="ch-svc-info">' +
+            '<span class="ch-svc-name">' + chEsc(svcName) + '</span>' +
+          '</span>' +
+          '<span class="ch-svc-state off">离线</span>' +
+          '<button type="button" class="ch-svc-edit" title="编辑"><i class="fa-solid fa-pen"></i></button>' +
+          '<button type="button" class="ch-svc-stop" title="停止"><i class="fa-solid fa-stop"></i></button>' +
+          '<button type="button" class="ch-svc-restart" title="重启"><i class="fa-solid fa-rotate-right"></i></button>' +
+          '<button type="button" class="ch-svc-admin" title="管理员权限启动"><i class="fa-solid fa-user-shield"></i></button>' +
+          '<button type="button" class="ch-svc-toggle" title="启动"><i class="fa-solid fa-play"></i></button>' +
+          '</div>';
+      })(i, svcs[i]);
+    }
+    html += '</div>';
+    html += '<button type="button" class="ch-svc-add"><i class="fa-solid fa-plus"></i> 添加服务</button>';
+    body.innerHTML = html;
+    var items = body.querySelectorAll('.ch-svc-item');
+    for (var k = 0; k < items.length; k++) (function (el2) {
+      el2.addEventListener('dragstart', function (e) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', el2.dataset.idx);
+        el2.classList.add('dragging');
+      });
+      el2.addEventListener('dragend', function () { el2.classList.remove('dragging'); });
+      el2.addEventListener('dragover', function (e) { e.preventDefault(); });
+      el2.addEventListener('drop', function (e) {
+        e.preventDefault();
+        var fr = parseInt(e.dataTransfer.getData('text/plain'), 10);
+        var to = parseInt(el2.dataset.idx, 10);
+        if (isNaN(fr) || isNaN(to) || fr === to) return;
+        var list = chSvcLoad(cid).slice();
+        var tmp = list[fr]; list[fr] = list[to]; list[to] = tmp;
+        chSvcSave(cid, list);
+        chRenderSvcBody(card);
+      });
+    })(items[k]);
+    chSvcRefresh(card);
+  }
+  function chQuikOpenPicker(card, idx) {
+    var apps = chQuickLoadApps();
+    var mask = document.createElement('div');
+    mask.className = 'ch-quik-mask';
+    var wrap = document.createElement('div');
+    wrap.className = 'ch-quik-picker';
+    document.body.appendChild(mask);
+    document.body.appendChild(wrap);
+    var header = document.createElement('div');
+    header.className = 'ch-quik-picker-head';
+    header.innerHTML = '<span><i class="fa-solid fa-bolt"></i> 选择外部应用</span><button type="button" class="ch-quik-picker-close"><i class="fa-solid fa-xmark"></i></button>';
+    wrap.appendChild(header);
+    var body = document.createElement('div');
+    body.className = 'ch-quik-picker-body';
+    var picked = null;
+    var cells = [];
+    var iconData = {};
+    var updatePick = function () {
+      for (var ci = 0; ci < cells.length; ci++) cells[ci].classList.toggle('selected', cells[ci] === picked);
+      var okBtn = wrap.querySelector('.ch-quik-confirm');
+      if (okBtn) okBtn.disabled = !picked;
+    };
+    if (!apps.length) {
+      body.innerHTML = '<div class="ch-quik-empty">还没有外部应用<br>请先在"游戏"选项卡中添加应用</div>';
+    } else {
+      for (var i = 0; i < apps.length; i++) (function (ai) {
+        var it = apps[ai];
+        var name = String(it.name || it.path || '未命名');
+        var d = document.createElement('div');
+        d.className = 'ch-quik-pick-app';
+        var cIco = document.createElement('span');
+        cIco.className = 'ch-quik-ico';
+        var cached = (it.config && it.config.icon) || '';
+        var fb = (it.type || 'exe') === 'url' ? 'fa-globe' : ((it.type || 'exe') === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
+        cIco.innerHTML = cached ? '<img src="' + cached + '" alt="">' : '<i class="fa-solid ' + fb + '"></i>';
+        if (!cached && it.path && window.electronAPI && electronAPI.gamesGetIcon) {
+          (function (p) {
+            electronAPI.gamesGetIcon(p).then(function (dataUrl) {
+              if (!dataUrl) return;
+              iconData[p] = dataUrl;
+              if (cIco.parentNode) cIco.innerHTML = '<img src="' + dataUrl + '" alt="">';
+            }).catch(function () {});
+          })(it.path);
+        }
+        var cName = document.createElement('span');
+        cName.className = 'ch-quik-name';
+        cName.textContent = name;
+        d.appendChild(cIco);
+        d.appendChild(cName);
+        d.addEventListener('click', function () {
+          picked = (picked === d) ? null : d;
+          updatePick();
+        });
+        cells.push(d);
+        body.appendChild(d);
+      })(i);
+    }
+    wrap.appendChild(body);
+    var foot = document.createElement('div');
+    foot.className = 'ch-quik-picker-foot';
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ch-quik-cancel';
+    cancelBtn.textContent = '取消';
+    cancelBtn.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+    foot.appendChild(cancelBtn);
+    var okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'ch-quik-confirm';
+    okBtn.disabled = true;
+    okBtn.textContent = '确定选择';
+    okBtn.addEventListener('click', function () {
+      if (!picked) return;
+      var dataIdx = cells.indexOf(picked);
+      if (dataIdx < 0) return;
+      var it = apps[dataIdx];
+      var saved = chGridCards[card.dataset.cardId] || {};
+      var arr = saved.apps || [null, null, null, null];
+      var cfg = it.config || {};
+      var store = { name: it.name || it.path || '未命名', path: it.path, type: it.type || 'exe' };
+      var effIcon = cfg.icon || iconData[it.path];
+      if (effIcon) store.config = { icon: effIcon };
+      if (cfg.scriptPath || cfg.scriptCmd || cfg.useTerminal || cfg.runAsAdmin) {
+        if (!store.config) store.config = {};
+        store.config.scriptPath = cfg.scriptPath; store.config.scriptCmd = cfg.scriptCmd;
+        store.config.useTerminal = cfg.useTerminal; store.config.runAsAdmin = cfg.runAsAdmin;
+      }
+      arr[idx] = store;
+      saved.apps = arr;
+      chGridCards[card.dataset.cardId] = saved;
+      chGridSave();
+      chQuikClosePicker(wrap, mask);
+      chRenderQuikBody(card);
+    });
+    foot.appendChild(okBtn);
+    wrap.appendChild(foot);
+    var close = wrap.querySelector('.ch-quik-picker-close');
+    var cancel = wrap.querySelector('.ch-quik-cancel');
+    if (close) close.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+    if (cancel) cancel.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+    mask.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
   }
   var chCmdState = {};
   function chAddCmdCard(silent, shellType) {
@@ -1135,6 +1760,7 @@
         var rows = Math.max(1, Math.floor(h / ds.css.cell.height));
         if (term.rows !== rows || term.cols !== cols) {
           term.resize(cols, rows);
+          try { term.refresh(0, term.rows - 1); } catch (e) {}
           try {
             if (st && st.shellId && (window.electronAPI || API).shellResize) (window.electronAPI || API).shellResize({ shellId: st.shellId, cols: cols, rows: rows });
           } catch (e) {}
@@ -1167,6 +1793,27 @@
     });
   }
   function chCmdReset(card) { chRenderCmdBody(card); }
+  function chCmdReFit(card) {
+    var cid = card && card.dataset.cardId;
+    var stt = chCmdState[cid];
+    if (!stt || !stt.term) return;
+    try {
+      var core = stt.term._core;
+      var ds = core && core._renderService ? core._renderService.dimensions : null;
+      var contt = card.querySelector('.ch-cmd-term');
+      if (!contt || !ds || !ds.css || !ds.css.cell.width || !ds.css.cell.height) return;
+      var scW = stt.term.options.scrollback === 0 ? 0 : (core.viewport ? core.viewport.scrollBarWidth : 0);
+      var w = Math.max(0, contt.clientWidth - scW);
+      var h = Math.max(0, contt.clientHeight);
+      var cc2 = Math.max(2, Math.floor(w / ds.css.cell.width));
+      var rr2 = Math.max(1, Math.floor(h / ds.css.cell.height));
+      if (stt.term.rows !== rr2 || stt.term.cols !== cc2) stt.term.resize(cc2, rr2);
+      try { stt.term.refresh(0, stt.term.rows - 1); } catch (e) {}
+      try {
+        if (stt.shellId && (window.electronAPI || API).shellResize) (window.electronAPI || API).shellResize({ shellId: stt.shellId, cols: cc2, rows: rr2 });
+      } catch (e) {}
+    } catch (e) {}
+  }
   function chAddSysCard(silent) {
     var grid = root();
     if (!grid) return;
@@ -2398,7 +3045,9 @@
       'desktop-clone': '桌面分身设置',
       'sys': '系统信息设置',
       'memo': '便签设置',
-      'cmd': '命令行设置'
+      'cmd': '命令行设置',
+      'quik': '快速启动设置',
+      'tip': '小提示设置'
     };
     var title = CH_CFG_TITLES[card.dataset.type] || (isAi ? 'AI智能体设置' : (isSet ? (CH_SET_META[card.dataset.set] || CH_SET_META.opacity).name + '设置' : '作业文件夹设置'));
     var typeRow = '';
@@ -2915,7 +3564,9 @@
     pc.appendChild(pcItem('fa-globe', '浏览器', '独立浏览器页面，多标签', function () { chAddBrowserCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-robot', 'AI智能体', '与AI智能体对话', function () { chAddAiCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-note-sticky', '便签', '随手记录文本内容', function () { chAddMemoCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcItem('fa-lightbulb', '你知道吗', '随机冷知识，随机字体', function () { chAddTipCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-gauge-high', '系统资源', 'CPU / 内存 / 磁盘 / 网络', function () { chAddSysCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcItem('fa-server', '服务管理', '自建服务启停与端口检测', function () { chAddSvcCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-clone', '桌面分身', '桌面分身控制面板，黑色背景', function () { chAddDesktopCloneCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcGroup('fa-gamepad', 'Minecraft启动器', [
       ['Minecraft快速启动卡片', 'fa-bolt', '最近一次启动的版本', function () { chAddMcLastCard(); }],
@@ -2938,7 +3589,9 @@
       ['2048', 'fa-table-cells', '数字合成小游戏', function () { chAddGamesCard('2048', true); }],
       ['井字棋', 'fa-hashtag', '经典三行三列对弈', function () { chAddGamesCard('ttt', true); }],
       ['循环井字棋', 'fa-circle-notch', '', function () { chAddGamesCard('lttt', true); }],
-      ['合成', 'fa-merge', '方糖合成小游戏', function () { chAddGamesCard('mrg', true); }]
+      ['合成', 'fa-merge', '方糖合成小游戏', function () { chAddGamesCard('mrg', true); }],
+      ['扫雷', 'fa-bomb', '经典扫雷，右键插旗', function () { chAddGamesCard('ms', true); }],
+      ['快速启动', 'fa-bolt', '外部应用快捷启动', function () { chAddQuickCard(); }]
     ]));
     setItems.push(['全局自定义卡片', 'fa-sliders', '标题栏文本缩放与卡片整体缩放', function () { chOpenGlobalCardCfg(); }]);
     pc.appendChild(pcGroup('fa-gear', '个性化', setItems));
@@ -3004,6 +3657,7 @@
       chCmdState[cid] = null;
     }
     if (card.dataset.type === 'sys' && card.__sysTimer) { clearInterval(card.__sysTimer); card.__sysTimer = null; }
+    if (card.dataset.type === 'svc' && card.__svcTimer) { clearInterval(card.__svcTimer); card.__svcTimer = null; }
     card.parentNode && card.parentNode.removeChild(card);
     if (cid && chGridCards[cid]) { delete chGridCards[cid]; chGridSave(); }
     var arr = [];
@@ -3038,7 +3692,10 @@
       else if (cid.indexOf('weather-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeWeatherCard(cid, true);
       else if (cid.indexOf('calendar-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCalendarCard(cid, true);
       else if (cid.indexOf('memo-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeMemoCard(cid, true);
+      else if (cid.indexOf('tip-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeTipCard(cid, true);
       else if (cid.indexOf('cmd-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCmdCard(cid, true);
+      else if (cid.indexOf('quik-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeQuickCard(cid, true);
+      else if (cid.indexOf('svc-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeSvcCard(cid, true);
       else if (cid.indexOf('desktop-clone-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeDesktopCloneCard(cid, true);
       else if (cid.indexOf('opacity-') === 0) {
         if (!document.getElementById('ch-card-' + cid)) chMakeSettingCard(cid, 'opacity', true);
@@ -3070,6 +3727,67 @@
           });
         } else { chRemoveCard(card); }
         return;
+      }
+      var qslot = e.target.closest ? e.target.closest('.ch-quik-slot') : null;
+      if (qslot && card && card.dataset.type === 'quik') {
+        e.stopPropagation();
+        var qx = e.target.closest ? e.target.closest('.ch-quik-x') : null;
+        var qId = parseInt(qslot.getAttribute('data-i'), 10);
+        var qSaved = chGridCards[card.dataset.cardId] || {};
+        var qApps = qSaved.apps || [null, null, null, null];
+        if (qx) {
+          qApps[qId] = null;
+          qSaved.apps = qApps;
+          chGridCards[card.dataset.cardId] = qSaved;
+          chGridSave();
+          chRenderQuikBody(card);
+          return;
+        }
+        if (qApps[qId]) { chQuickLaunch(qApps[qId]); return; }
+        chQuikOpenPicker(card, qId);
+        return;
+      }
+      if (card && card.dataset.type === 'svc') {
+        e.stopPropagation();
+        var svcEdit = e.target.closest ? e.target.closest('.ch-svc-edit') : null;
+        var svcStop = e.target.closest ? e.target.closest('.ch-svc-stop') : null;
+        var svcTog = e.target.closest ? e.target.closest('.ch-svc-toggle') : null;
+        var svcRst = e.target.closest ? e.target.closest('.ch-svc-restart') : null;
+        var svcAdm = e.target.closest ? e.target.closest('.ch-svc-admin') : null;
+        var svcAdd = e.target.closest ? e.target.closest('.ch-svc-add') : null;
+        if (svcEdit || svcStop || svcTog || svcRst || svcAdm) {
+          var svcItem = e.target.closest ? e.target.closest('.ch-svc-item') : null;
+          if (svcItem) {
+            var svcIdx = parseInt(svcItem.getAttribute('data-idx'), 10);
+            var svcCid = card.dataset.cardId || '';
+            var svcList = chSvcLoad(svcCid);
+            var svcOne = svcList[svcIdx];
+            if (svcEdit) {
+              chSvcEditDlg(card, svcIdx);
+            } else if (svcRst && svcOne) {
+              chSvcCheckPort(svcOne.port, svcOne.host).then(function (on) {
+                if (!on) { toast('提示', '服务未启动，请先启动服务', 'info', 2000, false); return; }
+                if (window.electronAPI && window.electronAPI.serviceRestart) {
+                  chSvcRestart(card, svcIdx);
+                } else {
+                  chSvcStop(card, svcIdx);
+                  setTimeout(function () { chSvcStart(card, svcIdx); }, 1000);
+                }
+              });
+            } else if (svcStop && svcOne) {
+              chSvcStop(card, svcIdx);
+            } else if (svcTog && svcOne) {
+              chSvcStart(card, svcIdx);
+            } else if (svcAdm && svcOne) {
+              chSvcStart(card, svcIdx, true);
+            }
+          }
+          return;
+        }
+        if (svcAdd) {
+          chSvcAddDlg(card);
+          return;
+        }
       }
       var rn = e.target.closest ? e.target.closest('.ch-cmd-rename') : null;
       if (rn && card && card.dataset.type === 'cmd') { chRenameCmdTitle(card); return; }
@@ -3170,7 +3888,8 @@
             var sDen = card.dataset.type === 'mc-account' ? 6 : 4;
             card.style.setProperty('--mla-s', chMlaScale(nw, nh, sDen));
           }
-          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting') chTreeZoom(card);
+          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'tip') chTreeZoom(card);
+          if (card.dataset.type === 'quik') chQuikRelayout(card, nw, nh);
           if (card.dataset.type === 'games' && window.chGames) window.chGames.fit();
           if (card.dataset.type === 'browser') { var bf1 = card.querySelector('.ch-games-stage'); if (bf1 && bf1.__chGame && bf1.__chGame.fit) bf1.__chGame.fit(); }
         } else {
@@ -3199,7 +3918,11 @@
         if (hd && card.dataset.type === 'games' && window.chGames) window.chGames.fit();
         if (hd && card.dataset.type === 'browser') { var bf2 = card.querySelector('.ch-games-stage'); if (bf2 && bf2.__chGame && bf2.__chGame.fit) bf2.__chGame.fit(); }
         if (hd && card.dataset.type === 'sys') chSysRelayout(card, parseInt(mw, 10), parseInt(mh, 10));
+        if (hd && card.dataset.type === 'quik') chQuikRelayout(card);
         if (hd && card.dataset.type === 'ai') chRenderAiBody(card, parseInt(mw, 10), parseInt(mh, 10));
+        if (hd && card.dataset.type === 'cmd') {
+          requestAnimationFrame(function () { chCmdReFit(card); });
+        }
       }
       card.addEventListener('pointermove', onMove);
       card.addEventListener('pointerup', onUp);
@@ -3221,6 +3944,10 @@
         chRefreshAllScales();
         var g2 = root();
         if (g2) g2.querySelectorAll('.ch-grid-card[data-type="ai"]').forEach(chAiScrollBottom);
+        var cmdCards = g2 ? g2.querySelectorAll('.ch-grid-card[data-type="cmd"]') : [];
+        requestAnimationFrame(function () {
+          for (var i = 0; i < cmdCards.length; i++) chCmdReFit(cmdCards[i]);
+        });
       });
       mo.observe(pageEl, { attributes: true, attributeFilter: ['class'] });
       if (pageEl.classList.contains('active')) chRefreshAllScales();
@@ -3242,6 +3969,23 @@
     if (chInit) return;
     chInit = true;
     render();
+    if (window.electronAPI && window.electronAPI.onBrowserHideShortcutTriggered) {
+      window.electronAPI.onBrowserHideShortcutTriggered(function () {
+        var cards = document.querySelectorAll('.ch-grid-card[data-type="browser"]');
+        var any = false;
+        for (var i = 0; i < cards.length; i++) {
+          var card = cards[i];
+          var tabbar = card.querySelector('.browser-tabbar');
+          var addrbar = card.querySelector('.browser-addressbar');
+          if (!tabbar && !addrbar) continue;
+          any = true;
+          var isHidden = tabbar && tabbar.style.display === 'none';
+          if (tabbar) tabbar.style.display = isHidden ? '' : 'none';
+          if (addrbar) addrbar.style.display = isHidden ? '' : 'none';
+        }
+        if (any && window.toast) toast('浏览器卡片', '标签页栏和搜索栏已' + (document.querySelector('.ch-grid-card[data-type="browser"] .browser-tabbar') && document.querySelector('.ch-grid-card[data-type="browser"] .browser-tabbar').style.display === 'none' ? '隐藏' : '显示'), 'info');
+      });
+    }
   }
 
   window.customHomeBridge = {
@@ -6120,6 +6864,190 @@
       gamesSetLauncherVisible(true);
     }
 
+    function chGmsShow(stage) {
+      function $(id) { var e = stage && stage.querySelector('#' + id); return e || (document.getElementById ? document.getElementById(id) : null); }
+      var msRows = 9, msCols = 9, msMines = 10;
+      var msGrid = null, msOpen = null, msFlag = null;
+      var msOver = false, msWin = false, msTimerId = null;
+      var msFlags = 0, msOpenCount = 0, msSecond = 0;
+
+      function msGen(sr, sc) {
+        var grid;
+        for (var tries = 0; tries < 200; tries++) {
+          grid = [];
+          var placed = 0;
+          for (var r = 0; r < msRows; r++) grid[r] = [];
+          while (placed < msMines) {
+            var rr = Math.floor(Math.random() * msRows);
+            var cc = Math.floor(Math.random() * msCols);
+            if ((rr === sr && cc === sc) || grid[rr][cc] === -1) continue;
+            grid[rr][cc] = -1; placed++;
+          }
+          for (var i = 0; i < msRows; i++)
+            for (var j = 0; j < msCols; j++) {
+              if (grid[i][j] !== -1) grid[i][j] = msCountNear(grid, i, j);
+            }
+          if (grid[sr][sc] === 0) return grid;
+        }
+        return grid;
+      }
+      function msCountNear(grid, r, c) {
+        var n = 0;
+        for (var dr = -1; dr <= 1; dr++)
+          for (var dc = -1; dc <= 1; dc++) {
+            var rr = r + dr, cc = c + dc;
+            if (rr >= 0 && rr < msRows && cc >= 0 && cc < msCols && grid[rr][cc] === -1) n++;
+          }
+        return n;
+      }
+      function msResize() {
+        var board = $('gms-board');
+        var wrap = $('gms-wrap');
+        if (!board || !wrap) return;
+        var availW = Math.max(100, wrap.clientWidth - 24);
+        var availH = Math.max(120, (wrap.clientHeight || 300) - 40);
+        var gap = 4;
+        var cellW = Math.floor((availW - gap * (msCols - 1)) / msCols);
+        var cellH = Math.floor((availH - gap * (msRows - 1)) / msRows);
+        var cell = Math.max(8, Math.min(cellW, cellH, 40));
+        board.style.gridTemplateColumns = 'repeat(' + msCols + ', ' + cell + 'px)';
+        board.style.gridTemplateRows = 'repeat(' + msRows + ', ' + cell + 'px)';
+        board.style.fontSize = Math.max(8, Math.round(cell * 0.55)) + 'px';
+      }
+      function msStart() {
+        msStopTimer();
+        msSecond = 0; msGrid = null; msOver = false; msWin = false; msFlags = 0; msOpenCount = 0;
+        var t = $('gms-timer'); if (t) t.textContent = '0s';
+        msOpen = []; msFlag = [];
+        for (var r = 0; r < msRows; r++) {
+          msOpen[r] = []; msFlag[r] = [];
+          for (var c = 0; c < msCols; c++) { msOpen[r][c] = false; msFlag[r][c] = false; }
+        }
+        msRender();
+        msStatus();
+        msTimerId = setInterval(msTick, 1000);
+      }
+      function msTick() { msSecond++; var t = $('gms-timer'); if (t) t.textContent = msSecond + 's'; }
+      function msStopTimer() { if (msTimerId) { clearInterval(msTimerId); msTimerId = null; } }
+      function msCellClick(e) {
+        if (msOver || msWin) return;
+        var cell = e.target && e.target.closest ? e.target.closest('.ms-cell') : null;
+        if (!cell) return;
+        var r = parseInt(cell.getAttribute('data-r'), 10), c = parseInt(cell.getAttribute('data-c'), 10);
+        if (msOpen[r][c] || msFlag[r][c]) return;
+        if (!msGrid) msGrid = msGen(r, c);
+        if (msGrid[r][c] === -1) { msLose(); return; }
+        msFloodOpen(r, c);
+        msRender();
+        if (msOpenCount === msRows * msCols - msMines) msWinGame();
+        msStatus();
+      }
+      function msCellFlag(cell) {
+        if (!cell || msOver || msWin) return;
+        var r = parseInt(cell.getAttribute('data-r'), 10), c = parseInt(cell.getAttribute('data-c'), 10);
+        if (msOpen[r][c]) return;
+        msFlag[r][c] = !msFlag[r][c];
+        msFlags += msFlag[r][c] ? 1 : -1;
+        msRender();
+        msStatus();
+      }
+      function msFloodOpen(r, c) {
+        if (r < 0 || r >= msRows || c < 0 || c >= msCols) return;
+        if (msOpen[r][c] || msFlag[r][c] || msGrid[r][c] === -1) return;
+        msOpen[r][c] = true; msOpenCount++;
+        if (msGrid[r][c] === 0) {
+          for (var dr = -1; dr <= 1; dr++)
+            for (var dc = -1; dc <= 1; dc++)
+              if (dr || dc) msFloodOpen(r + dr, c + dc);
+        }
+      }
+      function msLose() {
+        if (msOver) return;
+        msOver = true; msWin = false; msStopTimer();
+        for (var r = 0; r < msRows; r++)
+          for (var c = 0; c < msCols; c++)
+            if (msGrid[r][c] === -1) msOpen[r][c] = true;
+        msRender(); msStatus();
+      }
+      function msWinGame() {
+        if (msOver) return;
+        msOver = true; msWin = true; msStopTimer();
+        for (var r = 0; r < msRows; r++)
+          for (var c = 0; c < msCols; c++)
+            if (msGrid[r][c] === -1 && !msFlag[r][c]) { msFlag[r][c] = true; msFlags++; }
+        msRender(); msStatus();
+      }
+      function msRender() {
+        var board = $('gms-board');
+        if (!board) return;
+        var html = '';
+        for (var r = 0; r < msRows; r++) {
+          for (var c = 0; c < msCols; c++) {
+            var cls = 'ms-cell', txt = '';
+            if (msOpen[r][c]) {
+              cls += ' open';
+              if (msGrid && msGrid[r][c] === -1) { cls += ' mine'; txt = '<i class="fa-solid fa-bomb"></i>'; }
+              else if (msGrid && msGrid[r][c] > 0) { cls += ' n' + msGrid[r][c]; txt = msGrid[r][c]; }
+            } else if (msFlag[r][c]) {
+              cls += ' flag';
+              if (msOver && msGrid && msGrid[r][c] !== -1) { cls += ' wrong'; txt = '<i class="fa-solid fa-xmark"></i>'; }
+              else txt = '<i class="fa-solid fa-flag"></i>';
+            } else if (msOver && msGrid && msGrid[r][c] === -1) {
+              cls += ' mine'; txt = '<i class="fa-solid fa-bomb"></i>';
+            }
+            html += '<div class="' + cls + '" data-r="' + r + '" data-c="' + c + '">' + txt + '</div>';
+          }
+        }
+        board.innerHTML = html;
+      }
+      function msStatus() {
+        var st = $('gms-status');
+        if (!st) return;
+        var t = $('gms-timer');
+        if (msOver) st.textContent = msWin ? ('胜利！用时 ' + (t ? t.textContent : '?')) : '踩雷了，点重新开始';
+        else st.textContent = '剩余 ' + (msMines - msFlags) + ' 雷';
+      }
+      stage.innerHTML =
+        '<div id="gms-game" class="card" style="position:absolute;inset:0;display:flex;flex-direction:column;border:none;background:transparent">' +
+        '<div class="game-ttt-topbar">' +
+        '<div class="game-ttt-status" id="gms-status">剩余 10 雷</div>' +
+        '<div class="game-ttt-topright"><span class="game-ms-timer" id="gms-timer">0s</span>' +
+        '<button class="btn btn-primary btn-sm" id="gms-restart" title="重新开始"><i class="fa-solid fa-rotate-right"></i></button></div>' +
+        '</div>' +
+        '<div id="gms-wrap" style="flex:1;min-height:0;display:flex;justify-content:center;align-items:center;overflow:hidden">' +
+        '<div class="game-ms-board" id="gms-board"></div>' +
+        '</div>' +
+        '</div>';
+      var board = $('gms-board');
+      if (board) board.addEventListener('click', msCellClick);
+      var mdown = function (e) {
+        if (e.button === 2) {
+          var cell = e.target && e.target.closest ? e.target.closest('.ms-cell') : null;
+          if (cell) { e.preventDefault(); msCellFlag(cell); }
+        }
+      };
+      var mctx = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      stage.addEventListener('mousedown', mdown);
+      stage.addEventListener('contextmenu', mctx);
+      var brs = $('gms-restart'); if (brs) brs.addEventListener('click', msStart);
+      msResize();
+      msStart();
+      function msFit() { msResize(); }
+      return {
+        start: function () {},
+        fit: msFit,
+        detach: function () {
+          msStopTimer();
+          stage.removeEventListener('mousedown', mdown);
+          stage.removeEventListener('contextmenu', mctx);
+          stage.innerHTML = '';
+        }
+      };
+    }
+
     function chGmrgShow(stage) {
       function $(id) { var e = stage && stage.querySelector('#' + id); return e || (document.getElementById ? document.getElementById(id) : null); }
       gmrgLoadIcon();
@@ -6494,7 +7422,7 @@
           { url: 'https://www.baidu.com', title: '百度' },
           { url: 'https://www.bing.com', title: '必应' },
           { url: 'https://www.bilibili.com', title: '哔哩哔哩' },
-          { url: 'https://mail.qq.com', title: 'QQ邮箱' },
+          { url: 'https://douyin.com', title: '抖音' },
           { url: 'https://github.com', title: 'GitHub' }
         ];
       }

@@ -650,6 +650,7 @@ body.dark .avatar-popup {
 }
 .game-entry-name { font-size: 14px; font-weight: 700; color: var(--text); }
 .game-entry-icon.ttt { font-size: 46px; }
+.game-entry-icon.ms { font-size: 46px; }
 
 /* 外部应用库 */
 .games-library-top {
@@ -948,6 +949,42 @@ body.with-bg .games-icon-picker { background: var(--glass-bg); backdrop-filter: 
   0%, 100% { opacity: .35; transform: scale(.92); }
   50% { opacity: .9; transform: scale(1); }
 }
+.game-ms-timer {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap;
+}
+.game-ms-board {
+  display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px;
+  width: auto; max-width: calc(100% - 32px); margin: 16px auto; padding: 12px; box-sizing: border-box;
+  background: transparent; border: 1px solid var(--border); border-radius: 12px;
+  touch-action: none; user-select: none; font-family: 'Microsoft YaHei', '微软雅黑', sans-serif;
+  grid-template-columns: repeat(var(--ms-cols, 9), 1fr); grid-template-rows: repeat(var(--ms-rows, 9), 1fr);
+}
+.ms-cell {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; aspect-ratio: 1 / 1; min-height: 0; min-width: 0;
+  border-radius: 4px; box-sizing: border-box; cursor: pointer;
+  background: rgba(127, 127, 127, .18);
+  border: 1px solid var(--border);
+  font-size: 1em; line-height: 1; font-weight: 800;
+}
+.ms-cell.open {
+  background: transparent; cursor: default;
+  border: 1px solid var(--border);
+}
+.ms-cell.mine { color: var(--text); }
+.ms-cell.flag { color: #fca5a5; }
+.ms-cell i { font-size: .9em; line-height: 1; }
+.ms-cell.wrong { color: #f87171; }
+.ms-cell.wrong i { text-decoration: line-through; }
+.ms-cell.n1 { color: #60a5fa; }
+.ms-cell.n2 { color: #4ade80; }
+.ms-cell.n3 { color: #f87171; }
+.ms-cell.n4 { color: #a78bfa; }
+.ms-cell.n5 { color: #fbbf24; }
+.ms-cell.n6 { color: #22d3ee; }
+.ms-cell.n7 { color: #f472b6; }
+.ms-cell.n8 { color: #94a3b8; }
 .game-2048-toolbar {
   display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap;
   width: min(420px, calc(100% - 32px)); margin: 14px auto 0; padding: 10px; box-sizing: border-box;
@@ -993,6 +1030,57 @@ body.with-bg .games-icon-picker { background: var(--glass-bg); backdrop-filter: 
   overflow: hidden;
   box-sizing: border-box;
 }
+.card#game-ms-view.game-ms-open {
+  position: absolute;
+  inset: 0;
+  z-index: 99;
+  width: auto;
+  margin: 0;
+  border-radius: 0;
+  display: flex !important;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.card#game-ms-view.game-ms-open .game-ttt-topbar {
+  position: sticky; top: 0; z-index: 5; flex-shrink: 0; background: inherit;
+}
+.card#game-ms-menu-view.game-ms-menu-open {
+  position: absolute;
+  inset: 0;
+  z-index: 99;
+  width: auto;
+  margin: 0;
+  border-radius: 0;
+  display: flex !important;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.card#game-ms-menu-view.game-ms-menu-open .game-ttt-topbar {
+  position: sticky; top: 0; z-index: 5; flex-shrink: 0; background: inherit;
+}
+.game-ms-custom {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 14px 20px; margin-top: 8px; box-sizing: border-box;
+  background: rgba(127,127,127,.08); border: 1px solid var(--border); border-radius: 12px;
+  width: min(380px, calc(100% - 32px));
+}
+.game-ms-custom-title { font-size: 14px; font-weight: 700; color: var(--text); }
+.game-ms-custom-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.game-ms-custom-row label { font-size: 13px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+.game-ms-custom-row input {
+  width: 60px; padding: 6px 8px; box-sizing: border-box;
+  border: 1.5px solid var(--border); border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.55); color: var(--text); font-size: 14px; text-align: center;
+  outline: none; font-family: inherit;
+}
+body.dark .game-ms-custom-row input {
+  background: rgba(15,17,22,0.6);
+}
+.game-ms-custom-row input:focus { border-color: var(--theme); }
 .card#games-config-view.game-config-open {
   position: absolute;
   inset: 0;
@@ -2341,7 +2429,14 @@ body.with-bg .card#game-ttt-menu-view.game-ttt-menu-open,
 body.with-bg .card#game-ttt-view.game-ttt-open,
 body.with-bg .card#game-lttt-view.game-ttt-open,
 body.with-bg .card#game-mrg-menu-view.game-mrg-menu-open,
-body.with-bg .card#game-mrg-view.game-mrg-open {
+body.with-bg .card#game-mrg-view.game-mrg-open,
+body.with-bg .card#game-ms-menu-view.game-ms-menu-open {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+body.with-bg .card#game-ms-view.game-ms-open {
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -2775,14 +2870,23 @@ body.with-bg .card-style-adv-preview {
 .weather-pop .wp-hours-pane, .ch-weather-body .wp-hours-pane {
   flex: 0 0 100%;
   display: flex;
-  gap: 12px;
+  gap: 15px;
   width: 100%;
-  padding: 0 36px 0 20px;
+  padding: 0 36px 0 28px;
   box-sizing: border-box;
+}
+.ch-weather-body .wp-hours .wp-hours-track .wp-hours-pane {
+  gap: 0;
+  padding: 0 4px 0 22px !important;
+  justify-content: space-between;
 }
 .weather-pop .wp-hours-pane i, .ch-weather-body .wp-hours-pane i {
   flex: 1 1 0;
-  text-align: center;
+  width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 10px;
   line-height: 1.4;
   color: var(--theme, #3b82f6) !important;
@@ -2790,6 +2894,14 @@ body.with-bg .card-style-adv-preview {
 .weather-pop .wp-hours-pane span, .ch-weather-body .wp-hours-pane span {
   flex: 1 1 0;
   pointer-events: none;
+}
+.ch-weather-body .wp-hours .wp-hours-track .wp-hours-pane i {
+  flex: 0 0 auto !important;
+  width: auto !important;
+}
+.ch-weather-body .wp-hours .wp-hours-track .wp-hours-pane span {
+  flex: 0 0 0 !important;
+  min-width: 0 !important;
 }
 .weather-pop .wp-chart {
   display: block;

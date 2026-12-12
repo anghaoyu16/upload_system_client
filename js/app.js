@@ -1711,9 +1711,24 @@
     }
   }
 
+  function waitUserInfo(maxWait) {
+    return new Promise(function (resolve) {
+      if (userInfo) { resolve(userInfo); return; }
+      var waited = 0;
+      var itv = setInterval(function () {
+        waited += 150;
+        if (userInfo || waited >= (maxWait || 8000)) {
+          clearInterval(itv);
+          resolve(userInfo);
+        }
+      }, 150);
+    });
+  }
+
   window.renderWorkTreeWidget = async function (container, prefix) {
     if (!container) return;
     if (!token) { container.innerHTML = '<div class="empty-state">请先登录</div>'; return; }
+    await waitUserInfo();
     try {
       var data = await apiFetch('/api/work/tree');
       container.innerHTML = renderTree(data, 'work', prefix || '');
@@ -1738,6 +1753,7 @@
   window.renderResourceTreeWidget = async function (container, prefix) {
     if (!container) return;
     if (!token) { container.innerHTML = '<div class="empty-state">请先登录</div>'; return; }
+    await waitUserInfo();
     try {
       var data = await apiFetch('/api/resource/tree', { noRetry: true });
       container.innerHTML = renderTree(data, 'resource', prefix || '');
@@ -5074,7 +5090,7 @@
       weatherPop.addEventListener('mouseenter', () => {
         if (weatherHideTimer) { clearTimeout(weatherHideTimer); weatherHideTimer = null; }
       });
-      weatherPop.addEventListener('mouseleave', () => hideWeatherPop(1000));
+      weatherPop.addEventListener('mouseleave', () => hideWeatherPop(200));
       weatherPop.addEventListener('click', (e) => {
         const nav = e.target.closest('.wp-nav');
         const btn = e.target.closest('.wp-day-btn');
@@ -5204,7 +5220,7 @@
       }, delay || 0);
     }
     weatherBtnEl.addEventListener('mouseenter', showWeatherPop);
-    weatherBtnEl.addEventListener('mouseleave', () => hideWeatherPop(1000));
+    weatherBtnEl.addEventListener('mouseleave', () => hideWeatherPop(200));
 
     $('refresh-btn').addEventListener('click', async () => {
       if (currentPage === 'xxt') {
@@ -8032,7 +8048,7 @@
       new MutationObserver(function() {
         if (gamesView.classList.contains('active')) {
           if (window.chGames) window.chGames.detach();
-          g2048Init(); gtttInit(); gltttInit(); gmrgInit();
+          g2048Init(); gtttInit(); gltttInit(); gmrgInit(); minesweeperInit();
         }
       }).observe(gamesView, { attributes: true, attributeFilter: ['class'] });
     }
@@ -8040,6 +8056,7 @@
     gtttInit();
     gltttInit();
     gmrgInit();
+    minesweeperInit();
     var appsIconCache = {};
     var gamesConfigIdx = -1;
 
@@ -9595,6 +9612,255 @@
     }
 
     // ============ 合成小游戏 ============
+    var msInited = false;
+    var msRows = 9, msCols = 9, msMines = 10;
+    var msGrid = null, msOpen = null, msFlag = null;
+    var msOver = false, msWin = false, msTimerId = null;
+    var msFlags = 0, msOpenCount = 0, msSecond = 0;
+
+    function msGen(sr, sc) {
+      var grid;
+      for (var tries = 0; tries < 200; tries++) {
+        grid = [];
+        var placed = 0;
+        for (var r = 0; r < msRows; r++) grid[r] = [];
+        while (placed < msMines) {
+          var rr = Math.floor(Math.random() * msRows);
+          var cc = Math.floor(Math.random() * msCols);
+          if ((rr === sr && cc === sc) || grid[rr][cc] === -1) continue;
+          grid[rr][cc] = -1; placed++;
+        }
+        for (var i = 0; i < msRows; i++)
+          for (var j = 0; j < msCols; j++) {
+            if (grid[i][j] !== -1) grid[i][j] = msCountNear(grid, i, j);
+          }
+        if (grid[sr][sc] === 0) return grid;
+      }
+      return grid;
+    }
+
+    function msCountNear(grid, r, c) {
+      var n = 0;
+      for (var dr = -1; dr <= 1; dr++)
+        for (var dc = -1; dc <= 1; dc++) {
+          var rr = r + dr, cc = c + dc;
+          if (rr >= 0 && rr < msRows && cc >= 0 && cc < msCols && grid[rr][cc] === -1) n++;
+        }
+      return n;
+    }
+
+    function minesweeperInit() {
+      if (msInited) return;
+      msInited = true;
+      var entry = $('game-ms-entry');
+      var menuView = $('game-ms-menu-view');
+      var gameView = $('game-ms-view');
+      var homeView = $('games-home-view');
+      var board = $('game-ms-board');
+      if (!entry || !menuView || !gameView || !homeView || !board) return;
+
+      entry.addEventListener('click', function() {
+        homeView.style.display = 'none';
+        var msAppV = $('games-app-view'); if (msAppV) msAppV.style.display = 'none';
+        gamesSetLauncherVisible(false);
+        menuView.classList.add('game-ms-menu-open');
+      });
+
+      function msMenuBack() {
+        menuView.classList.remove('game-ms-menu-open');
+        homeView.style.display = '';
+        var msAppB = $('games-app-view'); if (msAppB) msAppB.style.display = '';
+        gamesSetLauncherVisible(true);
+      }
+      var menuBack = $('game-ms-menu-back');
+      if (menuBack) menuBack.addEventListener('click', msMenuBack);
+      var backBottom = $('game-ms-back-bottom');
+      if (backBottom) backBottom.addEventListener('click', msMenuBack);
+
+      var btnEasy = $('game-ms-btn-easy');
+      var btnMedium = $('game-ms-btn-medium');
+      var btnHard = $('game-ms-btn-hard');
+      if (btnEasy) btnEasy.addEventListener('click', function() { msEnter(9, 9, 10); });
+      if (btnMedium) btnMedium.addEventListener('click', function() { msEnter(16, 16, 40); });
+      if (btnHard) btnHard.addEventListener('click', function() { msEnter(24, 30, 99); });
+
+      var btnCustom = $('game-ms-btn-custom');
+      if (btnCustom) btnCustom.addEventListener('click', function() {
+        var dlg = $('game-ms-custom-modal');
+        if (dlg) dlg.classList.add('show');
+      });
+      function msCustomClose() {
+        var dlg = $('game-ms-custom-modal');
+        if (dlg) dlg.classList.remove('show');
+      }
+      var msCustomOk = $('game-ms-modal-confirm');
+      if (msCustomOk) msCustomOk.addEventListener('click', function() {
+        var rows = parseInt($('game-ms-custom-rows').value, 10);
+        var cols = parseInt($('game-ms-custom-cols').value, 10);
+        var mines = parseInt($('game-ms-custom-mines').value, 10);
+        if (!rows || !cols || !mines || rows < 1 || cols < 1 || mines < 1) return;
+        rows = Math.min(rows, 24); cols = Math.min(cols, 30); mines = Math.min(mines, 99);
+        if (mines >= rows * cols) mines = rows * cols - 1;
+        msCustomClose();
+        msEnter(rows, cols, mines);
+      });
+      var msCustomCancel = $('game-ms-modal-cancel');
+      if (msCustomCancel) msCustomCancel.addEventListener('click', msCustomClose);
+      var dlgOverlay = $('game-ms-custom-modal');
+      if (dlgOverlay) dlgOverlay.addEventListener('click', function(e) {
+        if (e.target === dlgOverlay) msCustomClose();
+      });
+
+      var backBtn = $('game-ms-back');
+      if (backBtn) backBtn.addEventListener('click', function() {
+        msStopTimer();
+        gameView.classList.remove('game-ms-open');
+        homeView.style.display = '';
+        var msAppB2 = $('games-app-view'); if (msAppB2) msAppB2.style.display = '';
+        gamesSetLauncherVisible(true);
+      });
+
+      var restartBtn = $('game-ms-restart');
+      if (restartBtn) restartBtn.addEventListener('click', msStart);
+
+      board.addEventListener('click', msCellClick);
+      window.msFlagCell = msCellFlag;
+    }
+
+    function msEnter(rows, cols, mines) {
+      msRows = rows; msCols = cols; msMines = mines;
+      var menuView = $('game-ms-menu-view');
+      var gameView = $('game-ms-view');
+      if (menuView) menuView.classList.remove('game-ms-menu-open');
+      if (gameView) gameView.classList.add('game-ms-open');
+      msResize();
+      msStart();
+    }
+
+    function msResize() {
+      var board = $('game-ms-board');
+      if (!board) return;
+      var wrap = board.parentElement;
+      var availW = Math.max(120, wrap.clientWidth - 48);
+      var availH = Math.max(160, (wrap.clientHeight || 600) - 120);
+      var gap = 4;
+      var cellW = Math.floor((availW - gap * (msCols - 1)) / msCols);
+      var cellH = Math.floor((availH - gap * (msRows - 1)) / msRows);
+      var cell = Math.max(10, Math.min(cellW, cellH, 40));
+      board.style.gridTemplateColumns = 'repeat(' + msCols + ', ' + cell + 'px)';
+      board.style.gridTemplateRows = 'repeat(' + msRows + ', ' + cell + 'px)';
+      board.style.fontSize = Math.max(9, Math.round(cell * 0.55)) + 'px';
+    }
+
+    function msStart() {
+      msStopTimer();
+      msSecond = 0;
+      msGrid = null; msOver = false; msWin = false; msFlags = 0; msOpenCount = 0;
+      var t = $('game-ms-timer'); if (t) t.textContent = '0s';
+      msOpen = []; msFlag = [];
+      for (var r = 0; r < msRows; r++) {
+        msOpen[r] = []; msFlag[r] = [];
+        for (var c = 0; c < msCols; c++) { msOpen[r][c] = false; msFlag[r][c] = false; }
+      }
+      msRender();
+      msStatus();
+      msTimerId = setInterval(msTick, 1000);
+    }
+
+    function msTick() { msSecond++; var t = $('game-ms-timer'); if (t) t.textContent = msSecond + 's'; }
+    function msStopTimer() { if (msTimerId) { clearInterval(msTimerId); msTimerId = null; } }
+
+    function msCellClick(e) {
+      if (msOver || msWin) return;
+      var cell = e.target;
+      if (!cell || !cell.classList || !cell.classList.contains('ms-cell')) return;
+      var r = parseInt(cell.getAttribute('data-r'), 10), c = parseInt(cell.getAttribute('data-c'), 10);
+      if (msOpen[r][c] || msFlag[r][c]) return;
+      if (!msGrid) msGrid = msGen(r, c);
+      if (msGrid[r][c] === -1) { msLose(); return; }
+      msFloodOpen(r, c);
+      msRender();
+      if (msOpenCount === msRows * msCols - msMines) msWinGame();
+      msStatus();
+    }
+
+    function msCellFlag(target) {
+      if (msOver || msWin) return;
+      var cell = target && target.closest ? target.closest('.ms-cell') : null;
+      if (!cell) return;
+      var r = parseInt(cell.getAttribute('data-r'), 10), c = parseInt(cell.getAttribute('data-c'), 10);
+      if (msOpen[r][c]) return;
+      msFlag[r][c] = !msFlag[r][c];
+      msFlags += msFlag[r][c] ? 1 : -1;
+      msRender();
+      msStatus();
+    }
+
+    function msFloodOpen(r, c) {
+      if (r < 0 || r >= msRows || c < 0 || c >= msCols) return;
+      if (msOpen[r][c] || msFlag[r][c] || msGrid[r][c] === -1) return;
+      msOpen[r][c] = true; msOpenCount++;
+      if (msGrid[r][c] === 0) {
+        for (var dr = -1; dr <= 1; dr++)
+          for (var dc = -1; dc <= 1; dc++)
+            if (dr || dc) msFloodOpen(r + dr, c + dc);
+      }
+    }
+
+    function msLose() {
+      if (msOver) return;
+      msOver = true; msWin = false;
+      msStopTimer();
+      for (var r = 0; r < msRows; r++)
+        for (var c = 0; c < msCols; c++)
+          if (msGrid[r][c] === -1) msOpen[r][c] = true;
+      msRender();
+      msStatus();
+    }
+
+    function msWinGame() {
+      if (msOver) return;
+      msOver = true; msWin = true;
+      msStopTimer();
+      for (var r = 0; r < msRows; r++)
+        for (var c = 0; c < msCols; c++)
+          if (msGrid[r][c] === -1 && !msFlag[r][c]) { msFlag[r][c] = true; msFlags++; }
+      msRender();
+      msStatus();
+    }
+
+    function msRender() {
+      var board = $('game-ms-board');
+      if (!board) return;
+      var html = '';
+      for (var r = 0; r < msRows; r++) {
+        for (var c = 0; c < msCols; c++) {
+          var cls = 'ms-cell', txt = '';
+          if (msOpen[r][c]) {
+            cls += ' open';
+            if (msGrid && msGrid[r][c] === -1) { cls += ' mine'; txt = '<i class="fa-solid fa-bomb"></i>'; }
+            else if (msGrid && msGrid[r][c] > 0) { cls += ' n' + msGrid[r][c]; txt = msGrid[r][c]; }
+          } else if (msFlag[r][c]) {
+            cls += ' flag';
+            if (msOver && msGrid && msGrid[r][c] !== -1) { cls += ' wrong'; txt = '<i class="fa-solid fa-xmark"></i>'; }
+            else txt = '<i class="fa-solid fa-flag"></i>';
+          } else if (msOver && msGrid && msGrid[r][c] === -1) {
+            cls += ' mine'; txt = '<i class="fa-solid fa-bomb"></i>';
+          }
+          html += '<div class="' + cls + '" data-r="' + r + '" data-c="' + c + '" onmousedown="if(event.button===2){event.preventDefault();window.msFlagCell(this);}" oncontextmenu="event.preventDefault();event.stopPropagation();">' + txt + '</div>';
+        }
+      }
+      board.innerHTML = html;
+    }
+
+    function msStatus() {
+      var st = $('game-ms-status');
+      if (!st) return;
+      var t = $('game-ms-timer');
+      if (msOver) st.textContent = msWin ? ('胜利！用时 ' + (t ? t.textContent : '?')) : '踩雷了，点重新开始';
+      else st.textContent = '剩余 ' + (msMines - msFlags) + ' 雷';
+    }
+
     var gmrgInited = false;
     var gmrg = null;
     var gmrgIcon = null;
@@ -10424,6 +10690,7 @@
     }
 
     document.addEventListener('contextmenu', function(e) {
+      if (e.target && e.target.closest && e.target.closest('#game-ms-view')) return;
       showCtxMenu(e.clientX, e.clientY);
     });
 

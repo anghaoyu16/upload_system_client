@@ -1087,7 +1087,7 @@ ipcMain.handle('port-check', async (event, port) => {
     });
 });
 // 服务管理卡片：按端口结束占用进程（netstat 查 PID + taskkill）
-ipcMain.handle('port-kill', async (event, port) => {
+ipcMain.handle('port-kill', async (event, port, admin) => {
     const { exec } = require('child_process');
     const p = parseInt(port);
     if (!p || p < 1 || p > 65535) return { ok: false, msg: '端口无效' };
@@ -1110,9 +1110,17 @@ ipcMain.handle('port-kill', async (event, port) => {
     let failed = [];
     for (const pid of pids) {
         const r = await new Promise((resolve) => {
-            exec('taskkill /F /T /PID ' + pid, { encoding: 'buffer', shell: true }, (err, stdout, stderr) => {
-                if (err) { resolve(false); } else { resolve(true); }
-            });
+            if (admin) {
+                const psCmd = 'Start-Process -FilePath "taskkill.exe" -ArgumentList "/F","/T","/PID","' + pid + '" -Verb RunAs -Wait';
+                const enc = Buffer.from(psCmd, 'utf16le').toString('base64');
+                exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + enc, { encoding: 'buffer', shell: true }, (err, stdout, stderr) => {
+                    if (err) { resolve(false); } else { resolve(true); }
+                });
+            } else {
+                exec('taskkill /F /T /PID ' + pid, { encoding: 'buffer', shell: true }, (err, stdout, stderr) => {
+                    if (err) { resolve(false); } else { resolve(true); }
+                });
+            }
         });
         if (!r) failed.push(pid);
     }
@@ -1174,28 +1182,51 @@ ipcMain.handle('games-launch', async (event, cfg) => {
         let args = [];
         let useTerminal = false;
         let runAsAdmin = false;
+        let runCmd = '';
         if (typeof cfg === 'object' && cfg) {
             filePath = typeof cfg.path === 'string' ? cfg.path : '';
+            runCmd = typeof cfg.cmd === 'string' ? String(cfg.cmd).trim() : '';
             args = Array.isArray(cfg.args) ? cfg.args.filter(a => typeof a === 'string') : [];
             useTerminal = !!cfg.useTerminal;
             runAsAdmin = !!cfg.runAsAdmin;
         } else if (typeof cfg === 'string') {
             filePath = cfg;
         }
-        if (!filePath) return { ok: false, msg: '路径无效' };
-        if (!fs.existsSync(filePath)) return { ok: false, msg: '文件不存在' };
+        if (!filePath && !runCmd) return { ok: false, msg: '路径无效' };
+        if (filePath && !fs.existsSync(filePath)) return { ok: false, msg: '文件不存在' };
         let proc;
         if (runAsAdmin) {
             const esc = (s) => String(s).replace(/"/g, '""');
-            let psCmd = 'Start-Process -FilePath "' + esc(filePath) + '"';
-            if (args.length) psCmd += ' -ArgumentList ' + args.map(a => '"' + esc(a) + '"').join(',');
-            psCmd += ' -Verb RunAs';
+            const cq = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+            let cmdLine, psCmd;
+            if (runCmd) {
+                psCmd = 'Start-Process -FilePath "cmd.exe" -ArgumentList "/c",' + cq(runCmd) + ' -Verb RunAs';
+            } else {
+                const dir = filePath.replace(/[\\\/][^\\\/]*$/, '');
+                cmdLine = cq(filePath);
+                if (dir && dir !== filePath) cmdLine = 'cd /d ' + cq(dir) + ' && ' + cmdLine;
+                if (args.length) cmdLine += ' ' + args.map(cq).join(' ');
+                psCmd = 'Start-Process -FilePath "cmd.exe" -ArgumentList "/c",' + cq(cmdLine) + ' -Verb RunAs';
+            }
             const enc = Buffer.from(psCmd, 'utf16le').toString('base64');
-            proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { detached: false, stdio: 'ignore', windowsHide: false });
+            const granted = await new Promise((resolve) => {
+                const { exec } = require('child_process');
+                exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + enc, { encoding: 'buffer', shell: true, windowsHide: false }, (err, stdout, stderr) => {
+                    resolve(!err);
+                });
+            });
+            if (!granted) return { ok: false, msg: '管理员授权被取消或失败' };
+            return { ok: true };
+        } else if (runCmd) {
+            const wtArgs = ['-w', 'new', 'cmd', '/c', runCmd];
+            proc = spawn('wt.exe', wtArgs, { detached: false, stdio: 'inherit', windowsHide: false, windowsVerbatimArguments: true });
         } else if (useTerminal) {
             const cq = (s) => '"' + String(s).replace(/"/g, '""') + '"';
             // wt 新窗口运行 cmd /c 启动目标，等同手动 wt.exe -w new cmd /c "路径"，日志显示在 wt 窗口内
-            const wtArgs = ['-w', 'new', 'cmd', '/c', cq(filePath)].concat(args.map(a => cq(a)));
+            const dir = path.dirname(filePath);
+            let cmdLine = cq(filePath);
+            if (dir && dir !== filePath) cmdLine = 'cd /d ' + cq(dir) + ' && ' + cmdLine;
+            const wtArgs = ['-w', 'new', 'cmd', '/c', cmdLine].concat(args.map(a => cq(a)));
             console.log('[launch-debug] exe         :', filePath);
             console.log('[launch-debug] spawn args  :', JSON.stringify(wtArgs));
             console.log('[launch-debug] full cmd    :', 'wt.exe ' + wtArgs.join(' '));
@@ -1217,6 +1248,46 @@ ipcMain.handle('games-launch', async (event, cfg) => {
         dialog.showErrorBox('启动失败', String(e && e.message || e));
         return { ok: false, msg: String(e && e.message || e) };
     }
+});
+// 服务管理卡片：重启服务 —— 在同一个会话内先按端口停止进程再启动服务
+// 管理员模式：提升的 PowerShell 会话内完成 停止+启动，仅弹一次 UAC，授权通过后才执行后续命令
+ipcMain.handle('service-restart', async (event, cfg) => {
+    const { exec } = require('child_process');
+    const p = parseInt(cfg && cfg.port);
+    if (!p || p < 1 || p > 65535) return { ok: false, msg: '端口无效' };
+    const isAdmin = !!(cfg && cfg.admin);
+    const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+    const stopPs = 'Get-NetTCPConnection -LocalPort ' + p + ' -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { taskkill /F /T /PID $_ | Out-Null }';
+    let startPs;
+    if (cfg && typeof cfg.cmd === 'string' && String(cfg.cmd).trim()) {
+        startPs = 'Start-Process -FilePath "cmd.exe" -ArgumentList "/c",' + q(String(cfg.cmd).trim());
+    } else if (cfg && cfg.path) {
+        const fp = String(cfg.path);
+        const dir = fp.replace(/[\\\/][^\\\/]*$/, '');
+        let cmdLine = '"' + fp.replace(/"/g, '""') + '"';
+        if (dir && dir !== fp) cmdLine = 'cd /d "' + dir.replace(/"/g, '""') + '" && ' + cmdLine;
+        if (Array.isArray(cfg.args) && cfg.args.length) cmdLine += ' ' + cfg.args.map((a) => '"' + String(a).replace(/"/g, '""') + '"').join(' ');
+        startPs = 'Start-Process -FilePath "cmd.exe" -ArgumentList "/c",' + q(cmdLine);
+    } else {
+        return { ok: false, msg: '未提供启动脚本' };
+    }
+    const psBody = stopPs + '; ' + startPs;
+    const enc = Buffer.from(psBody, 'utf16le').toString('base64');
+    if (!isAdmin) {
+        const done = await new Promise((resolve) => {
+            exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + enc, { encoding: 'buffer', shell: true, windowsHide: true }, (err) => resolve(!err));
+        });
+        return { ok: done, msg: done ? '' : '执行失败' };
+    }
+    const outer = 'Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-EncodedCommand","' + enc + '" -Verb RunAs -Wait';
+    const outerEnc = Buffer.from(outer, 'utf16le').toString('base64');
+    const granted = await new Promise((resolve) => {
+        exec('powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + outerEnc, { encoding: 'buffer', shell: true, windowsHide: false }, (err, stdout, stderr) => {
+            resolve(!err);
+        });
+    });
+    if (!granted) return { ok: false, msg: '管理员授权被取消或失败' };
+    return { ok: true };
 });
 let iconCacheDir = null;
 function iconCachePath(p) {
@@ -2013,22 +2084,32 @@ if (!gotTheLock) {
         });
         mainWindow.webContents.on('before-input-event', (e, input) => {
             if (input.type !== 'keyDown') return;
+            const notifyPage = (key) => mainWindow.webContents.send('window-key-shortcut', {
+                key: (typeof key === 'string' && key) ? key : input.key,
+                code: input.code, control: !!input.control, shift: !!input.shift, alt: !!input.alt, meta: !!input.meta
+            });
             if (input.key === 'Escape' && !input.control && !input.alt && !input.meta && escHideEnabled) {
+                notifyPage('Escape');
                 mainWindow.hide();
             }
             if (input.key === 'F9' && !input.control && !input.alt && !input.meta && !input.shift) {
+                notifyPage('F9');
                 mainWindow.webContents.send('xxt-tab-shortcut-triggered');
             }
             if (input.key === 'F3' && !input.control && !input.alt && !input.meta && !input.shift) {
+                notifyPage('F3');
                 mainWindow.webContents.send('mmd-mini-toggle-triggered');
             }
             if (input.key === 'F1' && !input.control && !input.alt && !input.meta && !input.shift) {
+                notifyPage('F1');
                 mainWindow.webContents.send('chaoxing-skin-shortcut-triggered');
             }
             if (input.key === 'F10' && !input.control && !input.alt && !input.meta && !input.shift) {
+                notifyPage('F10');
                 mainWindow.webContents.send('browser-hide-shortcut-triggered');
             }
             if (input.key === 'F11' && !input.control && !input.alt && !input.meta && !input.shift) {
+                notifyPage('F11');
                 mainWindow.setFullScreen(!mainWindow.isFullScreen());
                 mainWindow.webContents.send('fullscreen-changed', mainWindow.isFullScreen());
             }
@@ -3116,6 +3197,26 @@ if (process.argv.includes('--hidden')) {
 
     app.on('web-contents-created', (event, contents) => {
         if (contents.getType() === 'webview') {
+            contents.on('before-input-event', (e, input) => {
+                if (input.type !== 'keyDown') return;
+                if (!mainWindow || mainWindow.isDestroyed()) return;
+                const notifyPage = (key) => mainWindow.webContents.send('window-key-shortcut', {
+                    key: key || input.key,
+                    code: input.code, control: !!input.control, shift: !!input.shift, alt: !!input.alt, meta: !!input.meta
+                });
+                const bare = !input.control && !input.alt && !input.meta && !input.shift;
+                if (bare && input.key === 'F9') { notifyPage('F9'); mainWindow.webContents.send('xxt-tab-shortcut-triggered'); }
+                if (bare && input.key === 'F3') { notifyPage('F3'); mainWindow.webContents.send('mmd-mini-toggle-triggered'); }
+                if (bare && input.key === 'F1') { notifyPage('F1'); mainWindow.webContents.send('chaoxing-skin-shortcut-triggered'); }
+                if (bare && input.key === 'F10') { notifyPage('F10'); mainWindow.webContents.send('browser-hide-shortcut-triggered'); }
+                if (bare && input.key === 'F11') { notifyPage('F11'); mainWindow.setFullScreen(!mainWindow.isFullScreen()); }
+                if (bare && input.key === 'Escape' && escHideEnabled) { notifyPage('Escape'); mainWindow.hide(); }
+                if (input.control && !input.alt && !input.meta) {
+                    const isZoomIn = input.code === 'Equal' || input.code === 'NumpadAdd';
+                    const isZoomOut = input.code === 'Minus' || input.code === 'NumpadSubtract';
+                    if (isZoomIn || isZoomOut) notifyPage(input.key);
+                }
+            });
             contents.on('will-navigate', (e, url) => {
                 if (!/^https?:\/\//.test(url) && url !== 'about:blank' && url !== 'about:blank#blocked') {
                     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {

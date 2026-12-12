@@ -115,7 +115,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     gamesLaunchExternal: (payload) => ipcRenderer.invoke('games-launch-external', payload),
 
     portCheck: (port) => ipcRenderer.invoke('port-check', port),
-    portKill: (port) => ipcRenderer.invoke('port-kill', port),
+    portKill: (port, admin) => ipcRenderer.invoke('port-kill', port, admin),
+    serviceRestart: (cfg) => ipcRenderer.invoke('service-restart', cfg),
 
     saveBackgroundFile: (filePath, filename) => {
         return ipcRenderer.invoke('save-background-file', filePath, filename);
@@ -191,6 +192,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setExtShortcutEnabled: (enable) => ipcRenderer.send('set-ext-shortcut-enabled', enable),
     setExtShortcutKey: (shortcut) => ipcRenderer.send('set-ext-shortcut-key', shortcut),
     onExtShortcutTriggered: (callback) => ipcRenderer.on('ext-shortcut-triggered', () => callback()),
+    onWindowKeyShortcut: (callback) => ipcRenderer.on('window-key-shortcut', (event, info) => callback(info)),
     setAlwaysOnTopShortcutEnabled: (enable) => ipcRenderer.send('set-always-on-top-shortcut-enabled', enable),
     setAlwaysOnTopShortcutKey: (shortcut) => ipcRenderer.send('set-always-on-top-shortcut-key', shortcut),
     setBrowserHideShortcutEnabled: (enable) => ipcRenderer.send('set-browser-hide-shortcut-enabled', enable),
