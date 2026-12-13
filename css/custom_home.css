@@ -99,6 +99,94 @@
   }
   .ch-tip-inner:hover .ch-tip-refresh { opacity: 1; }
   .ch-tip-refresh:hover { color: var(--theme, #2a5298); }
+  .ch-cd-zoom {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding: 4px;
+  }
+  .ch-cd-inner {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    zoom: var(--ch-work-scale, var(--ch-work-zoom, 1));
+    font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  }
+  .ch-cd-empty {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-secondary, #999);
+    text-align: center;
+    padding: 0 10px;
+  }
+  .ch-cd-set-btn {
+    padding: 8px 22px;
+    border: 1px solid var(--theme, #2a5298);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--theme, #2a5298);
+    font-family: "Microsoft YaHei", "SimHei", sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform .2s, box-shadow .2s;
+  }
+  .ch-cd-set-btn:hover {
+    transform: scale(1.06);
+    box-shadow: 0 4px 14px rgba(42,82,152,.35);
+  }
+  .ch-cd-boom {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .ch-cd-boom-p {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    opacity: 0;
+    animation: chCdBoomFly .8s ease-out forwards;
+  }
+  @keyframes chCdBoomFly {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.3); }
+  }
+  .ch-cd-name {
+    font-size: 14px;
+    font-weight: 800;
+    font-family: "Microsoft YaHei", "SimHei", sans-serif;
+    color: var(--text, #e8e8e8);
+    text-align: center;
+    padding: 0 10px;
+    word-break: break-all;
+    line-height: 1.4;
+  }
+  .ch-cd-num {
+    font-size: 30px;
+    font-weight: 900;
+    font-family: "Microsoft YaHei", "SimHei", sans-serif;
+    color: var(--theme, #2a5298);
+    text-align: center;
+    padding: 0 10px;
+    line-height: 1.3;
+    word-break: break-all;
+  }
+  .ch-cd-date {
+    font-size: 12px;
+    font-weight: 700;
+    font-family: "Microsoft YaHei", "SimHei", sans-serif;
+    color: var(--text-secondary, #999);
+    text-align: center;
+  }
   .ch-memo-inner {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -252,6 +340,29 @@
 .ch-ai-reset-btn { right: 56px; }
 .ch-ai-hist-btn { right: 84px; }
 .ch-cmd-reset { right: 56px; }
+.ch-cd-edit {
+  position: absolute;
+  right: 56px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--card-bg, rgba(127,127,127,.35));
+  color: var(--card-text, #ccc);
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, background .15s, color .15s;
+  z-index: 4;
+}
+.ch-grid-card[data-type="countdown"] .ch-card-config { right: 28px; }
 .ch-cmd-rename {
   position: relative;
   display: inline-flex;
@@ -277,10 +388,73 @@
 .ch-grid-card:hover .ch-card-config,
 .ch-grid-card:hover .ch-ai-hist-btn,
 .ch-grid-card:hover .ch-ai-reset-btn,
+.ch-grid-card:hover .ch-cd-edit,
 .ch-grid-card:hover .ch-cmd-rename,
 .ch-grid-card:hover .ch-cmd-reset { opacity: 1; }
 .ch-card-refresh:hover { background: rgba(76,220,130,.9); color: #fff; }
 .ch-card-config:hover { background: rgba(120,170,255,.9); color: #fff; }
+.ch-cd-edit:hover { background: rgba(120,170,255,.9); color: #fff; }
+.ch-cd-cal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 10002;
+  background: rgba(0,0,0,.45);
+  opacity: 0;
+  animation: chCdMaskIn .18s ease forwards;
+}
+.ch-cd-cal-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(.92);
+  z-index: 10003;
+  width: 240px;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--card-bg, #1e1e28);
+  border: 1px solid var(--border, rgba(255,255,255,.2));
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.4);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+}
+.ch-cd-cal-panel .ch-cal-days { min-height: 120px; flex: 1 1 0; }
+.ch-cd-cal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+@keyframes chCdMaskIn { from { opacity: 0; } to { opacity: 1; } }
+.ch-cd-cal-panel { animation: chCdCalIn .18s ease forwards; }
+@keyframes chCdCalIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.92); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+#ch-cd-dlg .ch-cd-name-inp,
+#ch-cd-dlg .ch-cd-time-inp {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--border, rgba(255,255,255,.25));
+  border-radius: 6px;
+  background: var(--card-bg, rgba(127,127,127,.12));
+  color: var(--text, #e8e8e8);
+  font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  font-size: 14px;
+}
+#ch-cd-dlg .ch-cd-name-inp:focus,
+#ch-cd-dlg .ch-cd-time-inp:focus {
+  outline: none;
+  border-color: var(--theme, #2a5298);
+}
+#ch-cd-dlg .ch-cd-date-btn {
+  white-space: nowrap;
+  min-width: 120px;
+}
+.ch-cd-edit:hover { background: rgba(120,170,255,.9); color: #fff; }
 .ch-ai-hist-btn:hover { background: rgba(120,170,255,.9); color: #fff; }
 .ch-ai-reset-btn:hover { background: rgba(255,180,90,.9); color: #fff; }
 .ch-cmd-reset:hover { background: rgba(255,180,90,.9); color: #fff; }

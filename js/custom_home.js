@@ -24,6 +24,7 @@
     'cmd': { minW: 4, minH: 3, maxW: 32, maxH: 20 },
     'svc': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'tip': { minW: 3, minH: 2, maxW: 32, maxH: 16 },
+    'countdown': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
   };
   var CH_SET_META = {
     theme: { name: '主题颜色', icon: 'fa-palette', desc: '主题色与深色模式' },
@@ -99,7 +100,7 @@
       var sz = chGridSize(c);
       var den = c.dataset.type === 'mc-account' ? 6 : 4;
       c.style.setProperty('--mla-s', chMlaScale(sz.w, sz.h, den));
-      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd' || c.dataset.type === 'quik' || c.dataset.type === 'svc' || c.dataset.type === 'tip') chTreeZoom(c);
+      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd' || c.dataset.type === 'quik' || c.dataset.type === 'svc' || c.dataset.type === 'tip' || c.dataset.type === 'countdown') chTreeZoom(c);
       if (c.dataset.type === 'quik') chQuikRelayout(c);
       else if (c.dataset.type === 'games') {
         var gst = c.querySelector('.ch-games-stage');
@@ -911,6 +912,242 @@
         chRenderCalendarBody(card);
       });
     })(dls[dl]);
+  }
+  function chAddCountdownCard(silent) {
+    var grid = root();
+    if (!grid) return;
+    var cid = 'countdown-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeCountdownCard(cid, silent);
+  }
+  function chMakeCountdownCard(cid, silent) {
+    var grid = root();
+    if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'countdown';
+    card.dataset.dw = '6';
+    card.dataset.dh = '3';
+    var saved = chGridCards[cid] || {};
+    var rc = chPlaceRect(saved, 6, 3, 3, 3, 32, 16);
+    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
+    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.style.gridColumn = col + ' / span ' + w;
+    card.style.gridRow = row + ' / span ' + h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-calendar-days"></i> 倒计日<button type="button" class="ch-cd-edit" title="编辑"><i class="fa-solid fa-pen"></i></button><button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-cd-zoom"><div class="ch-cd-inner"></div></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    chTreeZoom(card);
+    chRenderCountdownBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 倒计日 卡片', '已添加卡片', 'success');
+  }
+  function chCountTarget(cd) {
+    if (!cd || !cd.date || !cd.name) return null;
+    var m = String(cd.date).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (!m) return null;
+    var t = String(cd.time || '00:00').match(/(\d{1,2}):(\d{2})/);
+    return { name: String(cd.name).trim(), t: new Date(+m[1], +m[2] - 1, +m[3], t ? +t[1] : 0, t ? +t[2] : 0, 0, 0) };
+  }
+  function chRenderCountdownBody(card) {
+    if (!card) return;
+    var cid = card.dataset.cardId || '';
+    var box = card.querySelector('.ch-cd-inner');
+    if (!box) return;
+    function draw() {
+      if (!document.getElementById('ch-card-' + cid)) return;
+      var saved = chGridCards[cid] || {};
+      var ct = chCountTarget(saved.cd);
+      if (!ct) {
+        box.innerHTML = '<button type="button" class="ch-cd-set-btn">＋ 添加事件</button>';
+        var sb = box.querySelector('.ch-cd-set-btn');
+        if (sb) sb.addEventListener('click', function () { chCountdownDlg(card); });
+        return;
+      }
+      var diff = ct.t.getTime() - Date.now();
+      if (diff > 0 && card.__cdDone) card.__cdDone = false;
+      var h, d = 0;
+      if (diff <= 0) {
+        h = '已到期';
+        if (!card.__cdDone) { card.__cdDone = true; chCdBoom(card); }
+      }
+      else if (diff <= 86400000) {
+        var hh = Math.floor(diff / 3600000), mi = Math.floor(diff % 3600000 / 60000), ss = Math.floor(diff % 60000 / 1000);
+        h = (hh > 0 ? hh + '时' : '') + (mi > 0 ? mi + '分' : '') + ss + '秒';
+      } else { d = Math.ceil(diff / 86400000); }
+      box.innerHTML = '<div class="ch-cd-name">距离 ' + chEsc(ct.name) + ' 还剩</div>' +
+        '<div class="ch-cd-num">' + (d > 0 ? '<span>' + d + '</span> 天' : '<span>' + h + '</span>') + '</div>';
+    }
+    draw();
+    if (card.__cdTimer) clearInterval(card.__cdTimer);
+    card.__cdTimer = setInterval(draw, 1000);
+  }
+  function chCdBoom(card) {
+    var zoom = card.querySelector('.ch-cd-zoom');
+    if (!zoom || zoom.querySelector('.ch-cd-boom')) return;
+    var sc = parseFloat(card.style.getPropertyValue('--ch-work-scale')) || 1;
+    var wrap = document.createElement('div');
+    wrap.className = 'ch-cd-boom';
+    var colors = ['#ff5f5f', '#ffb347', '#ffe066', '#7ee081', '#5fb8ff', '#c07fff', '#ff9ff3'];
+    for (var i = 0; i < 30; i++) {
+      var p = document.createElement('span');
+      var siz = 5;
+      p.style.position = 'absolute';
+      p.style.left = '50%';
+      p.style.bottom = (6 * sc) + 'px';
+      p.style.width = (siz * sc) + 'px';
+      p.style.height = (siz * sc) + 'px';
+      p.style.margin = '0 0 0 ' + (-siz * sc / 2) + 'px';
+      p.style.borderRadius = '50%';
+      p.style.background = colors[i % colors.length];
+      p.style.opacity = '1';
+      wrap.appendChild(p);
+      var side = Math.random() < 0.5 ? -1 : 1;
+      var T = 850 + Math.random() * 350;
+      var up = (22 + Math.random() * 30) * sc;
+      var fall = (14 + Math.random() * 22) * sc;
+      var vx = side * (24 + Math.random() * 40) / T * sc;
+      var vy = 2 * up / T * (1 + Math.sqrt(1 + fall / up));
+      var g = vy * vy / (2 * up);
+      var kfs = [];
+      for (var j = 0; j <= 24; j++) {
+        var tj = j / 24;
+        var X = vx * tj * T;
+        var Y = vy * tj * T - 0.5 * g * tj * tj * T * T;
+        kfs.push({
+          transform: 'translate(' + X.toFixed(1) + 'px,' + (-Y).toFixed(1) + 'px)',
+          opacity: tj < 0.85 ? 1 : Math.max(0, 1 - (tj - 0.85) / 0.15),
+          offset: tj
+        });
+      }
+      p.animate(kfs, { duration: T, delay: Math.random() * 160, easing: 'linear', fill: 'forwards' });
+    }
+    zoom.appendChild(wrap);
+    setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 1350);
+  }
+  function chCdPickDate(done, cur) {
+    if (!done) return;
+    var mask = document.createElement('div');
+    mask.className = 'ch-cd-cal-mask';
+    var panel = document.createElement('div');
+    panel.className = 'ch-cd-cal-panel';
+    document.body.appendChild(mask);
+    document.body.appendChild(panel);
+    var today = new Date();
+    var cm = cur ? String(cur).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/) : null;
+    var sv = cm ? { y: +cm[1], m: +cm[2] - 1, d: +cm[3] } : { y: today.getFullYear(), m: today.getMonth(), d: today.getDate() };
+    var WEEKS = ['一', '二', '三', '四', '五', '六', '日'];
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function close() {
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+      if (panel.parentNode) panel.parentNode.removeChild(panel);
+    }
+    function render() {
+      var y = sv.y, m = sv.m;
+      var days = new Date(y, m + 1, 0).getDate();
+      var ws = (new Date(y, m, 1).getDay() + 6) % 7;
+      var pd = new Date(y, m, 0).getDate();
+      var cells = '';
+      for (var i = 0; i < ws; i++) cells += '<span class="ch-cal-day other" data-d="' + (pd - ws + 1 + i) + '" data-o="-1">' + (pd - ws + 1 + i) + '</span>';
+      for (var d = 1; d <= days; d++) {
+        var isT = y === today.getFullYear() && m === today.getMonth() && d === today.getDate();
+        cells += '<span class="ch-cal-day' + (isT ? ' today' : '') + (sv.y === y && sv.m === m && sv.d === d ? ' selected' : '') + '" data-d="' + d + '">' + d + '</span>';
+      }
+      for (var nd = 1, tc = ws + days; tc % 7 !== 0; nd++, tc++) cells += '<span class="ch-cal-day other" data-d="' + nd + '" data-o="1">' + nd + '</span>';
+      panel.innerHTML =
+        '<div class="ch-cal-head"><button type="button" class="ch-cal-nav" data-dir="-1"><i class="fa-solid fa-chevron-left"></i></button><span class="ch-cal-title">' + y + '年' + (m + 1) + '月</span><button type="button" class="ch-cal-nav" data-dir="1"><i class="fa-solid fa-chevron-right"></i></button></div>' +
+        '<div class="ch-cal-week">' + WEEKS.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+        '<div class="ch-cal-days">' + cells + '</div>' +
+        '<div class="ch-cd-cal-foot"><button type="button" class="ch-cd-cal-ok btn btn-primary btn-sm">确定</button><button type="button" class="ch-cd-cal-cancel btn btn-outline btn-sm">取消</button></div>';
+      var nbs = panel.querySelectorAll('.ch-cal-nav');
+      for (var k = 0; k < nbs.length; k++) (function (btn) {
+        btn.addEventListener('click', function () {
+          sv.m += +(btn.getAttribute('data-dir') || '0');
+          if (sv.m < 0) { sv.m = 11; sv.y--; } else if (sv.m > 11) { sv.m = 0; sv.y++; }
+          render();
+        });
+      })(nbs[k]);
+      var dcs = panel.querySelectorAll('.ch-cal-day[data-d]');
+      for (var j = 0; j < dcs.length; j++) (function (el) {
+        el.addEventListener('click', function () {
+          var o = +(el.getAttribute('data-o') || '0');
+          var dd = +el.getAttribute('data-d');
+          if (o) {
+            sv.m += o;
+            if (sv.m < 0) { sv.m = 11; sv.y--; } else if (sv.m > 11) { sv.m = 0; sv.y++; }
+          }
+          sv.d = dd;
+          close();
+          done(sv.y + '-' + pad(sv.m + 1) + '-' + pad(sv.d));
+        });
+      })(dcs[j]);
+      var okBtn = panel.querySelector('.ch-cd-cal-ok');
+      var caBtn = panel.querySelector('.ch-cd-cal-cancel');
+      if (caBtn) caBtn.addEventListener('click', close);
+      if (okBtn) okBtn.addEventListener('click', function () {
+        close();
+        done(sv.y + '-' + pad(sv.m + 1) + '-' + pad(sv.d));
+      });
+    }
+    mask.addEventListener('click', close);
+    render();
+  }
+  function chCountdownDlg(card) {
+    if (!card) return;
+    var cid = card.dataset.cardId || '';
+    var saved = chGridCards[cid] || {};
+    var cd = saved.cd || {};
+    var old = document.getElementById('ch-cd-dlg');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'ch-cd-dlg';
+    var dlg = document.createElement('div');
+    dlg.className = 'modal-content';
+    dlg.style.minWidth = '380px';
+    dlg.style.maxWidth = '460px';
+    dlg.innerHTML =
+      '<h3>倒计日事件</h3>' +
+      '<div class="ch-config-body">' +
+        '<div class="ch-config-row"><span>事件名称</span><input type="text" class="ch-cd-name-inp" maxlength="40" placeholder="必填" value="' + chEsc(cd.name || '') + '"></div>' +
+        '<div class="ch-config-row"><span>日期</span><button type="button" class="ch-cd-date-btn btn btn-outline">' + (cd.date ? chEsc(cd.date) : '选择日期') + '</button></div>' +
+        '<div class="ch-config-row"><span>时间</span><input type="time" class="ch-cd-time-inp" value="' + chEsc(cd.time || '00:00') + '"></div>' +
+      '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn btn-outline" id="ch-cd-cancel">取消</button><button type="button" class="btn btn-primary" id="ch-cd-ok">确定</button></div>';
+    ov.appendChild(dlg);
+    document.body.appendChild(ov);
+    ov.classList.add('show');
+    var nameInp = dlg.querySelector('.ch-cd-name-inp');
+    var dateBtn = dlg.querySelector('.ch-cd-date-btn');
+    var timeInp = dlg.querySelector('.ch-cd-time-inp');
+    var closeDlg = function () {
+      ov.classList.remove('show');
+      setTimeout(function () { if (ov.parentNode) ov.parentNode.removeChild(ov); }, 180);
+    };
+    dateBtn.addEventListener('click', function () {
+      chCdPickDate(function (ds) { dateBtn.textContent = ds; }, cd.date);
+    });
+    dlg.querySelector('#ch-cd-cancel').addEventListener('click', closeDlg);
+    dlg.querySelector('#ch-cd-ok').addEventListener('click', function () {
+      var n = String(nameInp.value || '').trim();
+      if (!n) { toast('提示', '请输入事件名称', 'error', 2000, false); nameInp.focus(); return; }
+      var dts = String(dateBtn.textContent || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dts)) { toast('提示', '请选择日期', 'error', 2000, false); return; }
+      saved.cd = { name: n, date: dts, time: timeInp.value || '00:00' };
+      chGridCards[cid] = saved;
+      chGridSave();
+      closeDlg();
+      chRenderCountdownBody(card);
+      toast('已保存', '倒计日事件已更新', 'success');
+    });
+    nameInp.focus();
   }
   function chAddWeatherCard(silent) {
     var grid = root();
@@ -1933,7 +2170,7 @@
     chSysRender(card);
     chSysTick(card);
     if (card.__sysTimer) clearInterval(card.__sysTimer);
-    card.__sysTimer = setInterval(function () { chSysTick(card); }, 1000);
+    card.__sysTimer = setInterval(function () { chSysTick(card); }, 2000);
   }
   var chAiCfgKey = 'ch-ai-cfg';
   function chAiLoadCfg() {
@@ -3045,6 +3282,7 @@
       'desktop-clone': '桌面分身设置',
       'sys': '系统信息设置',
       'memo': '便签设置',
+      'countdown': '倒计日设置',
       'cmd': '命令行设置',
       'quik': '快速启动设置',
       'tip': '小提示设置'
@@ -3561,6 +3799,7 @@
     }
     pc.appendChild(pcItem('fa-cloud-sun', '天气', '7天天气预报曲线', function () { chAddWeatherCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-calendar-days', '日历', '月历视图，今天高亮，可翻月', function () { chAddCalendarCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcItem('fa-calendar-days', '倒计日', '目标日期倒计时', function () { chAddCountdownCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-globe', '浏览器', '独立浏览器页面，多标签', function () { chAddBrowserCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-robot', 'AI智能体', '与AI智能体对话', function () { chAddAiCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-note-sticky', '便签', '随手记录文本内容', function () { chAddMemoCard(); chHidePc(); chRenderPcPos(btn); }));
@@ -3658,6 +3897,7 @@
     }
     if (card.dataset.type === 'sys' && card.__sysTimer) { clearInterval(card.__sysTimer); card.__sysTimer = null; }
     if (card.dataset.type === 'svc' && card.__svcTimer) { clearInterval(card.__svcTimer); card.__svcTimer = null; }
+    if (card.dataset.type === 'countdown' && card.__cdTimer) { clearInterval(card.__cdTimer); card.__cdTimer = null; }
     card.parentNode && card.parentNode.removeChild(card);
     if (cid && chGridCards[cid]) { delete chGridCards[cid]; chGridSave(); }
     var arr = [];
@@ -3691,6 +3931,7 @@
       else if (cid.indexOf('ai-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeAiCard(cid, true);
       else if (cid.indexOf('weather-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeWeatherCard(cid, true);
       else if (cid.indexOf('calendar-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCalendarCard(cid, true);
+      else if (cid.indexOf('countdown-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCountdownCard(cid, true);
       else if (cid.indexOf('memo-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeMemoCard(cid, true);
       else if (cid.indexOf('tip-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeTipCard(cid, true);
       else if (cid.indexOf('cmd-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCmdCard(cid, true);
@@ -3721,8 +3962,10 @@
       chActiveCard = card;
       var rm = e.target.closest ? e.target.closest('.ch-card-remove') : null;
       if (rm) {
-        if (card && card.dataset.type === 'memo') {
-          showConfirm('移除便签', '确定要移除该便签卡片吗？\n\n移除后便签内的数据将丢失且不可恢复！', '移除').then(function (ok) {
+        if (card && (card.dataset.type === 'memo' || card.dataset.type === 'countdown')) {
+          var rmT = card.dataset.type === 'memo' ? '移除便签' : '移除倒计日';
+          var rmM = card.dataset.type === 'memo' ? '确定要移除该便签卡片吗？\n\n移除后便签内的数据将丢失且不可恢复！' : '确定要移除该倒计日卡片吗？\n\n移除后倒计日事件将丢失且不可恢复！';
+          showConfirm(rmT, rmM, '移除').then(function (ok) {
             if (ok) chRemoveCard(card);
           });
         } else { chRemoveCard(card); }
@@ -3797,6 +4040,8 @@
         toast('提示', '已重启命令行进程', 'info', 1500, false);
         return;
       }
+      var cde = e.target.closest ? e.target.closest('.ch-cd-edit') : null;
+      if (cde && card && card.dataset.type === 'countdown') { chCountdownDlg(card); return; }
       var cf = e.target.closest ? e.target.closest('.ch-card-config') : null;
       if (cf) { chOpenWorkConfig(card); return; }
       var rf = e.target.closest ? e.target.closest('.ch-card-refresh') : null;
@@ -3888,7 +4133,7 @@
             var sDen = card.dataset.type === 'mc-account' ? 6 : 4;
             card.style.setProperty('--mla-s', chMlaScale(nw, nh, sDen));
           }
-          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'tip') chTreeZoom(card);
+          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'tip' || card.dataset.type === 'countdown') chTreeZoom(card);
           if (card.dataset.type === 'quik') chQuikRelayout(card, nw, nh);
           if (card.dataset.type === 'games' && window.chGames) window.chGames.fit();
           if (card.dataset.type === 'browser') { var bf1 = card.querySelector('.ch-games-stage'); if (bf1 && bf1.__chGame && bf1.__chGame.fit) bf1.__chGame.fit(); }
@@ -3914,7 +4159,7 @@
         chGridSave();
         if (hd && card.dataset.type === 'mc-last') chRenderMcLastBody(card, parseInt(mw, 10), parseInt(mh, 10));
         if (hd && card.dataset.type === 'mc-account') chRenderMcAccountBody(card);
-        if (hd && (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting')) chTreeZoom(card);
+        if (hd && (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'countdown')) chTreeZoom(card);
         if (hd && card.dataset.type === 'games' && window.chGames) window.chGames.fit();
         if (hd && card.dataset.type === 'browser') { var bf2 = card.querySelector('.ch-games-stage'); if (bf2 && bf2.__chGame && bf2.__chGame.fit) bf2.__chGame.fit(); }
         if (hd && card.dataset.type === 'sys') chSysRelayout(card, parseInt(mw, 10), parseInt(mh, 10));

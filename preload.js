@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     setAutoStart: (enable) => ipcRenderer.send('set-auto-start', enable),
     getAutoStart: () => ipcRenderer.invoke('get-auto-start'),
+    setFullscreenStart: (enable) => ipcRenderer.send('set-fullscreen-start', enable),
+    getFullscreenStart: () => ipcRenderer.invoke('get-fullscreen-start'),
     getAppVersion: () => ipcRenderer.invoke('get-app-version'),
     setTitle: (title) => ipcRenderer.send('set-title', title),
 

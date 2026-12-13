@@ -59,6 +59,7 @@
   let runningTaskTimer = null;
   let fetchAbortController = new AbortController();
   let autoStart = localStorage.getItem('autoStart') === 'true';
+  let fullscreenStart = false;
   let appTitle = localStorage.getItem('appTitle') || '作业上传系统';
   let appVersion = 'v1.4.3';
   let appbetaVersion = '1.4.3_beta_1';
@@ -3864,6 +3865,15 @@
     showToast(autoStart ? '已开启开机自启' : '已关闭开机自启', '', 'info');
   }
 
+  function toggleFullscreenStart() {
+    fullscreenStart = $('fullscreen-start-toggle').checked;
+    localStorage.setItem('fullscreenStart', fullscreenStart);
+    if (API && API.setFullscreenStart) {
+      API.setFullscreenStart(fullscreenStart);
+    }
+    showToast(fullscreenStart ? '已开启每次全屏启动' : '已关闭每次全屏启动', '', 'info');
+  }
+
   // ========== Python 页面 ==========
   var pythonTabs = [];
   var pythonActiveTab = -1;
@@ -5033,6 +5043,17 @@
     }
 
     $('auto-start-toggle').checked = autoStart;
+    if (API && API.getFullscreenStart) {
+      API.getFullscreenStart().then(function(v) {
+        fullscreenStart = !!v;
+        $('fullscreen-start-toggle').checked = fullscreenStart;
+        if (fullscreenStart && typeof toggleBigScreen === 'function') toggleBigScreen();
+      });
+    } else {
+      fullscreenStart = localStorage.getItem('fullscreenStart') === 'true';
+      $('fullscreen-start-toggle').checked = fullscreenStart;
+      if (fullscreenStart && typeof toggleBigScreen === 'function') toggleBigScreen();
+    }
 
     $('btn-back').addEventListener('click', () => {
       if (currentPage === 'xxt') {
@@ -6678,6 +6699,7 @@
     document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t3) { updateCardStyleRows(t3); });
 
     $('auto-start-toggle').addEventListener('change', toggleAutoStart);
+    $('fullscreen-start-toggle').addEventListener('change', toggleFullscreenStart);
 
     initLocalXxtCredsEditor();
 
@@ -10618,8 +10640,49 @@
     }
 
     var _appFullscreen = API && API.isFullscreen ? API.isFullscreen() : false;
+    var _bigScreen = false;
     if (API && API.onFullscreenChanged) {
-      API.onFullscreenChanged(function(state) { _appFullscreen = state; });
+      API.onFullscreenChanged(function(state) {
+        _appFullscreen = state;
+        if (!state && _bigScreen) {
+          _bigScreen = false;
+          document.body.classList.remove('big-screen-mode');
+          document.removeEventListener('mousemove', bigScreenEdgeCheck);
+          var tb = document.getElementById('titlebar');
+          var sb = document.getElementById('sidebar');
+          if (tb) tb.classList.remove('big-screen-edge-visible');
+          if (sb) sb.classList.remove('big-screen-edge-visible');
+        }
+      });
+    }
+
+    function bigScreenEdgeCheck(e) {
+      var tb = document.getElementById('titlebar');
+      var sb = document.getElementById('sidebar');
+      if (tb) {
+        var topTh = tb.classList.contains('big-screen-edge-visible') ? tb.offsetHeight + 16 : 16;
+        tb.classList.toggle('big-screen-edge-visible', e.clientY <= topTh);
+      }
+      if (sb) {
+        var leftTh = sb.classList.contains('big-screen-edge-visible') ? sb.offsetWidth + 16 : 16;
+        sb.classList.toggle('big-screen-edge-visible', e.clientX <= leftTh);
+      }
+    }
+
+    function toggleBigScreen() {
+      _bigScreen = !_bigScreen;
+      document.body.classList.toggle('big-screen-mode', _bigScreen);
+      if (_bigScreen) {
+        document.addEventListener('mousemove', bigScreenEdgeCheck);
+        if (API && API.toggleFullscreen && !_appFullscreen) API.toggleFullscreen();
+      } else {
+        document.removeEventListener('mousemove', bigScreenEdgeCheck);
+        var tb = document.getElementById('titlebar');
+        var sb = document.getElementById('sidebar');
+        if (tb) tb.classList.remove('big-screen-edge-visible');
+        if (sb) sb.classList.remove('big-screen-edge-visible');
+        if (API && API.toggleFullscreen && _appFullscreen) API.toggleFullscreen();
+      }
     }
 
     function showCtxMenu(x, y, optWv, ctxData) {
@@ -10662,7 +10725,8 @@
       }
       items.push(
         { label: '重新加载', icon: 'fa-solid fa-arrows-rotate', disabled: false, action: function() { if (updateInstallerPath && API && API.installUpdate) API.installUpdate(updateInstallerPath); else if (API && API.relaunchApp) API.relaunchApp(); else location.reload(); } },
-        { label: (isFS ? '退出全屏' : '全屏'), icon: 'fa-solid fa-' + (isFS ? 'compress' : 'expand'), disabled: false, action: function() { if (API && API.toggleFullscreen) API.toggleFullscreen(); } }
+        { label: (isFS ? '退出全屏' : '全屏'), icon: 'fa-solid fa-' + (isFS ? 'compress' : 'expand'), disabled: false, action: function() { if (API && API.toggleFullscreen) API.toggleFullscreen(); } },
+        { label: (_bigScreen ? '退出大屏幕模式' : '大屏幕模式'), icon: 'fa-solid fa-' + (_bigScreen ? 'compress' : 'tv'), disabled: false, action: toggleBigScreen }
       );
       items.forEach(function(item) {
         if (!item) { var sep = document.createElement('div'); sep.className = 'context-sep'; menuEl.appendChild(sep); return; }

@@ -378,6 +378,12 @@ body.demo-mode.demo-cursor-jump #titlebar * { -webkit-app-region: no-drag !impor
   z-index: 9;
 }
 
+#titlebar, #sidebar { transition: transform 0.35s ease, margin-top 0.35s ease, margin-left 0.35s ease; }
+body.big-screen-mode #titlebar { transform: translateY(-100%); margin-top: calc(-1 * var(--titlebar-h)); pointer-events: none; }
+body.big-screen-mode #sidebar { transform: translateX(-100%); margin-left: calc(-1 * var(--sidebar-w)); pointer-events: none; }
+body.big-screen-mode #titlebar.big-screen-edge-visible { transform: translateY(0); margin-top: 0; pointer-events: auto; }
+body.big-screen-mode #sidebar.big-screen-edge-visible { transform: translateX(0); margin-left: 0; pointer-events: auto; }
+
 .sidebar-nav {
   display: flex;
   flex-direction: column;

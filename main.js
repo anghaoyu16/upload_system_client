@@ -601,7 +601,12 @@ ipcMain.handle('storage-clear-cache', () => clearAppCache());
 
 // ---- 自定义主页: 系统信息 / AI CLI 会话 ----
 const chShells = new Map();
+let chSysCache = { t: 0, data: null };
 function chGetSystemInfo() {
+    const nowC = Date.now();
+    if (chSysCache.data && nowC - chSysCache.t < 1000) {
+        return Promise.resolve(JSON.parse(JSON.stringify(chSysCache.data)));
+    }
     return new Promise((resolve) => {
         try {
             const memTotal = os.totalmem(), memFree = os.freemem(), memUsed = memTotal - memFree;
@@ -632,6 +637,7 @@ function chGetSystemInfo() {
                 }
                 const netBytes = j.net || 0;
                 base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计', speed: j.spd || 0 };
+                chSysCache = { t: Date.now(), data: base };
                 resolve(base);
             });
         } catch (e) { resolve({ error: e.message }); }
@@ -2030,6 +2036,13 @@ if (!gotTheLock) {
     function createWindow() {
         const shouldShow = !process.argv.includes('--hidden');
         if (mainWindow && !mainWindow.isDestroyed()) return;
+        let fullscreenStart = false;
+        try {
+            const fullscreenPath = path.join(app.getPath('userData'), 'fullscreen-start.json');
+            if (fs.existsSync(fullscreenPath)) {
+                fullscreenStart = JSON.parse(fs.readFileSync(fullscreenPath, 'utf-8')).enabled === true;
+            }
+        } catch (e) {}
         mainWindow = new BrowserWindow({
             frame: false, 
             width: 1200,
@@ -2037,6 +2050,7 @@ if (!gotTheLock) {
             minWidth: 900,
             minHeight: 620,
             show: false,
+            fullscreen: shouldShow && fullscreenStart,
             transparent: windowTransparent,
             roundedCorners: !windowTransparent,
             backgroundMaterial: windowTransparent ? 'none' : (acrylicEnabled ? 'acrylic' : 'none'),
@@ -3729,6 +3743,21 @@ if (process.argv.includes('--hidden')) {
         ipcMain.handle('get-auto-start', () => {
             const settings = app.getLoginItemSettings();
             return settings.openAtLogin;
+        });
+
+        ipcMain.on('set-fullscreen-start', (event, enable) => {
+            const configPath = path.join(app.getPath('userData'), 'fullscreen-start.json');
+            fs.writeFileSync(configPath, JSON.stringify({ enabled: !!enable }));
+        });
+
+        ipcMain.handle('get-fullscreen-start', () => {
+            const configPath = path.join(app.getPath('userData'), 'fullscreen-start.json');
+            try {
+                if (fs.existsSync(configPath)) {
+                    return JSON.parse(fs.readFileSync(configPath, 'utf-8')).enabled === true;
+                }
+            } catch (e) {}
+            return false;
         });
 
         ipcMain.on('set-chaoxing-skin', (event, enabled) => {
