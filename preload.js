@@ -158,6 +158,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getRdpConfig: () => ipcRenderer.invoke('rdp-config-get'),
     setRdpConfig: (cfg) => ipcRenderer.invoke('rdp-config-set', cfg),
     getScreenSize: () => ipcRenderer.invoke('get-screen-size'),
+    winGetBounds: () => ipcRenderer.invoke('win-bounds-get'),
+    winSetBounds: (bounds) => ipcRenderer.invoke('win-bounds-set', bounds),
     showChildSession: () => ipcRenderer.send('child-session-show'),
     hideChildSession: () => ipcRenderer.send('child-session-hide'),
     logoffChildSession: () => ipcRenderer.send('child-session-logoff'),

@@ -2973,7 +2973,6 @@ body.with-bg .card-style-adv-preview {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
-  justify-content: center;
   overflow: hidden;
 }
 .ch-cal-body {
@@ -2985,7 +2984,8 @@ body.with-bg .card-style-adv-preview {
   gap: 4px;
   padding: 4px 0 0;
   box-sizing: border-box;
-  zoom: var(--ch-work-scale, var(--ch-work-zoom, 1));
+  scale: var(--ch-work-scale, var(--ch-work-zoom, 1));
+  transform-origin: center top;
 }
 .ch-cal-head {
   flex: 0 0 auto;

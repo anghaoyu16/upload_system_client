@@ -2195,6 +2195,26 @@ ipcMain.handle('window-is-maximized', () => {
     return mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized();
 });
 
+ipcMain.handle('win-bounds-get', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        const b = mainWindow.getBounds();
+        return { x: b.x, y: b.y, width: b.width, height: b.height };
+    }
+    return null;
+});
+ipcMain.handle('win-bounds-set', (event, bounds) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        const b = mainWindow.getBounds();
+        const nb = {};
+        nb.x = (typeof bounds.x === 'number') ? bounds.x : b.x;
+        nb.y = (typeof bounds.y === 'number') ? bounds.y : b.y;
+        nb.width = Math.max(100, (typeof bounds.width === 'number') ? bounds.width : b.width);
+        nb.height = Math.max(100, (typeof bounds.height === 'number') ? bounds.height : b.height);
+        try { mainWindow.setBounds(nb); return true; } catch (e) { return false; }
+    }
+    return false;
+});
+
 ipcMain.handle('open-external', (event, url) => {
     console.log('[Main] open-external:', url);
     if (!notifyBlockedProtocol(mainWindow, url)) {

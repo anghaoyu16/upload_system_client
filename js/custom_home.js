@@ -118,7 +118,9 @@
         var szB = chGridSize(c);
         var sB = parseFloat(chMlaScale(szB.w, szB.h, 4)) || 1;
         var savedB = chGridCards[c.dataset.cardId] || {};
+        var zB = savedB.zoom !== undefined ? savedB.zoom : (parseFloat(c.style.getPropertyValue('--ch-work-zoom')) || 1);
         c.style.setProperty('--ch-work-scale', '1');
+        c.style.setProperty('--ch-brz', (zB * sB).toFixed(3));
         if (bst && !bst.firstElementChild) chRenderGamesBody(c);
         else if (bst && bst.__chGame && bst.__chGame.fit) bst.__chGame.fit();
       }
@@ -7852,16 +7854,21 @@
         var zbf = chGridCards[cardId] || {};
         var zf = zbf.zoom !== undefined ? zbf.zoom : (parseFloat(hc.style.getPropertyValue('--ch-work-zoom')) || 1);
         var bz = zbf.bzoom !== undefined ? zbf.bzoom : (parseFloat(hc.style.getPropertyValue('--ch-brw-zoom')) || 1);
-        var net = (0.5 * zf * bz * sf) || 0.5;
+        var cscale = (zf * sf) || 1;
         hc.style.setProperty('--ch-work-scale', '1');
-        hc.style.setProperty('--ch-brz', zf.toFixed(3));
+        hc.style.setProperty('--ch-brz', cscale.toFixed(3));
         hc.style.setProperty('--ch-brw-zoom', bz.toFixed(3));
-        for (var fi = 0; fi < chT.length; fi++) {
-          var fw = chT[fi].webview;
-          if (fw && typeof fw.setZoomFactor === 'function') {
-            try { fw.setZoomFactor(net); } catch (e) {}
+        chT.forEach(function (t) {
+          var fw = t.webview;
+          if (fw && typeof fw.insertCSS === 'function') {
+            try {
+              fw.insertCSS('html{zoom:' + bz.toFixed(3) + '!important;}').then(function (k) {
+                if (fw.__chBrwZoomKey) { try { fw.removeInsertedCSS(fw.__chBrwZoomKey); } catch (e) {} }
+                fw.__chBrwZoomKey = k;
+              }).catch(function () {});
+            } catch (e) {}
           }
-        }
+        });
       }
       start();
       return { start: start, fit: fit, detach: function () { stop(); stage.innerHTML = ''; } };
