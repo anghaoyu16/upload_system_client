@@ -507,7 +507,7 @@ async function sendMessage(modelId, userMessage, stream, onStreamChunk) {
   const abortCtrl = new AbortController();
 
   while (roundCount <= maxRounds) {
-    const isStreamRound = !!(stream && roundCount === 0);
+    const isStreamRound = !!stream;
     console.log('[AI DIAG] sendMessage round=' + roundCount + ' isStream=' + isStreamRound + ' msgCount=' + messages.length);
     const result = await _callAI(config, messages, isStreamRound, (chunk, full) => {
       if (onStreamChunk) onStreamChunk(full);
@@ -531,11 +531,38 @@ async function sendMessage(modelId, userMessage, stream, onStreamChunk) {
     for (const tc of toolCalls) {
       const tr = await executeTool(tc.name, tc.arguments || {});
       messages.push({ role: 'system', content: '工具[' + tc.name + ']结果: ' + JSON.stringify(tr) });
+      try {
+        await saveChatHistory(modelId, messages);
+        const curWin = document.getElementById('mmd-ai-chat-win-' + modelId);
+        if (curWin && curWin.style.display !== 'none') {
+          await _loadMsgsToWin(curWin, modelId);
+        }
+      } catch (e) {}
     }
   }
 
   const saved = await saveChatHistory(modelId, messages);
   console.log('[AI DIAG] sendMessage DONE saved=' + saved + ' replyLen=' + finalReply.length + ' totalMsgs=' + messages.length);
+
+  var curWin = document.getElementById('mmd-ai-chat-win-' + modelId);
+  if (curWin && curWin.style.display !== 'none') {
+    try { await _loadMsgsToWin(curWin, modelId); } catch (e) {}
+  }
+  var curBubble = document.getElementById('mmd-ai-bubble-' + modelId);
+  if (curBubble && curBubble.classList.contains('show')) {
+    var bt = finalReply || '';
+    try { var pb = JSON.parse(bt); bt = pb.reply || bt; } catch (e) {}
+    var bin = curBubble.querySelector('.mmd-ai-bubble-inner');
+    if (bin) {
+      bin.innerHTML = _renderMD(bt);
+      if (_bubbleTimers[modelId]) clearTimeout(_bubbleTimers[modelId]);
+      _bubbleTimers[modelId] = setTimeout(function() {
+        curBubble.classList.add('hide');
+        curBubble.classList.remove('show');
+      }, 15000);
+    }
+  }
+
   return { reply: finalReply, messages, abortCtrl };
 }
 
@@ -800,6 +827,11 @@ function _setupChatWindow(win, modelData) {
 
     try {
       var r = await sendMessage(modelData.id, msg, true, function(full) {
+        if (!ad.isConnected) {
+          ad = document.createElement('div');
+          ad.className = 'mmd-ai-msg mmd-ai-msg-assistant streaming';
+          msgsC.appendChild(ad);
+        }
         var displayText = full;
         try { var p = JSON.parse(full); displayText = p.reply || full; } catch (e) {
           var m = full.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
@@ -928,6 +960,7 @@ function showAIConfigDialog(modelData) {
         '<div class="mmd-ai-cfg-field"><label>小窗口不透明度 <span id="mmd-ai-mini-opacity-val">100%</span></label><input type="range" id="mmd-ai-mini-opacity" min="1" max="100" step="1" value="100"></div>' +
         '<div class="mmd-ai-cfg-field"><label>base_url</label><input type="url" id="mmd-ai-base-url" placeholder="https://api.deepseek.com"></div>' +
         '<div class="mmd-ai-cfg-field"><label>api_key</label><div class="mmd-ai-key-wrap"><input type="password" id="mmd-ai-api-key" placeholder="sk-..."><button id="mmd-ai-key-tog"><i class="fa-solid fa-eye"></i></button></div></div>' +
+        '<div class="mmd-ai-cfg-field"><label>AI模型<span class="mmd-ai-ml-hint">（从官方接口自动拉取）</span></label><select id="mmd-ai-model"><option value="deepseek-chat">deepseek-chat</option></select></div>' +
         '<div class="mmd-ai-cfg-field"><label>AI模型 回调次数限制</label><input type="number" id="mmd-ai-max-rounds" min="1" max="20" value="5" style="width:80px;"></div>' +
       '</div>' +
       '<div class="mmd-ai-cfg-footer"><button class="btn btn-primary mmd-ai-cfg-save">保存配置</button><button class="btn btn-outline mmd-ai-cfg-cancel">取消</button></div>' +
@@ -946,6 +979,28 @@ function showAIConfigDialog(modelData) {
     document.getElementById('mmd-ai-base-url').value = cfg.base_url || '';
     document.getElementById('mmd-ai-api-key').value = cfg.api_key || '';
     document.getElementById('mmd-ai-max-rounds').value = cfg.maxCallbackRounds || 5;
+    var mdl = document.getElementById('mmd-ai-model');
+    var modelSel = cfg.modelName || 'deepseek-chat';
+    if (!cfg.base_url || !cfg.api_key) { mdl.innerHTML = '<option value="' + (modelSel) + '">' + modelSel + '</option>'; }
+    else {
+      fetch((cfg.base_url.replace(/\/+$/, '')) + '/models', { headers: { 'Authorization': 'Bearer ' + cfg.api_key } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          var arr = (d && d.data) || [];
+          var html = '';
+          var hasCur = false;
+          for (var i = 0; i < arr.length; i++) {
+            var mid = arr[i].id || '';
+            if (!mid) continue;
+            if (mid === modelSel) hasCur = true;
+            html += '<option value="' + mid.replace(/"/g, '&quot;') + '">' + mid.replace(/"/g, '&quot;') + '</option>';
+          }
+          if (!html) { mdl.innerHTML = '<option value="' + modelSel + '">' + modelSel + '</option>'; return; }
+          mdl.innerHTML = html;
+          if (hasCur) mdl.value = modelSel;
+        })
+        .catch(function () { mdl.innerHTML = '<option value="' + modelSel + '">' + modelSel + '</option>'; });
+    }
   });
 
   dlg.querySelector('.mmd-ai-cfg-close').onclick = function() { dlg.remove(); };
@@ -973,6 +1028,7 @@ function showAIConfigDialog(modelData) {
     cfg.personality = document.getElementById('mmd-ai-personality').value;
     cfg.base_url = document.getElementById('mmd-ai-base-url').value;
     cfg.api_key = document.getElementById('mmd-ai-api-key').value;
+    cfg.modelName = document.getElementById('mmd-ai-model').value || cfg.modelName || 'deepseek-chat';
     cfg.maxCallbackRounds = parseInt(document.getElementById('mmd-ai-max-rounds').value) || 5;
     cfg.opacity = parseInt(document.getElementById('mmd-ai-opacity').value) / 100;
     cfg.miniOpacity = parseInt(document.getElementById('mmd-ai-mini-opacity').value) / 100;

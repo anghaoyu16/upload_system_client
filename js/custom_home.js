@@ -1207,7 +1207,16 @@
                 try { window.__weatherBridge.renderChart(box); } catch (e) {}
                 if (h < 20) {
                   var wl = box.querySelector('.wp-chart-wrap');
-                  if (wl) wl.innerHTML = '<div class="ch-weather-empty" style="flex:none"><p>图表区域未取得高度</p></div>';
+                  if (wl) {
+                    if (wl.dataset.wtOrig === undefined) wl.dataset.wtOrig = wl.innerHTML;
+                    wl.innerHTML = '<div class="ch-weather-empty" style="flex:none"><i class="fa-solid fa-chart-line"></i><p>曲线图加载失败</p><button type="button" class="btn btn-primary btn-sm" data-wt-chart-retry>重试</button></div>';
+                    var rbtn = wl.querySelector('[data-wt-chart-retry]');
+                    if (rbtn) rbtn.onclick = function () {
+                      if (wl.dataset.wtOrig) wl.innerHTML = wl.dataset.wtOrig;
+                      if (box.__wtRO && box.__wtRO.observe) box.__wtRO.observe(box);
+                      tryChart(0);
+                    };
+                  }
                 }
               } else {
                 setTimeout(function () { tryChart(tries + 1); }, 250);
@@ -4194,6 +4203,7 @@
         var cmdCards = g2 ? g2.querySelectorAll('.ch-grid-card[data-type="cmd"]') : [];
         requestAnimationFrame(function () {
           for (var i = 0; i < cmdCards.length; i++) chCmdReFit(cmdCards[i]);
+          if (g2) g2.querySelectorAll('[data-wt-chart-retry]').forEach(function (rb) { try { rb.click(); } catch (e) {} });
         });
       });
       mo.observe(pageEl, { attributes: true, attributeFilter: ['class'] });

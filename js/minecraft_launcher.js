@@ -276,7 +276,8 @@
           mla3d.cam.aspect = bw / bh;
           mla3d.cam.updateProjectionMatrix();
           if (mla3d.obj) {
-            mla3d.obj.scale.setScalar(0.72 * (Math.min(bw, bh) / 300));
+            var skSm = gridCards['skin3d'] && gridCards['skin3d'].s ? (gridCards['skin3d'].s / 100) : 1;
+            mla3d.obj.scale.setScalar(0.72 * (Math.min(bw, bh) / 300) * skSm);
             var bb = new THREE.Box3().setFromObject(mla3d.obj);
             var cc = bb.getCenter(new THREE.Vector3());
             mla3d.ctl.target.set(cc.x, cc.y, cc.z);
@@ -304,7 +305,8 @@
       function setObj(imgx, slimx) {
         if (mla3d.obj) mla3d.scene.remove(mla3d.obj);
         mla3d.obj = mlaChar(THREE, imgx, !!slimx);
-        mla3d.obj.scale.setScalar(0.72);
+        var skSm2 = gridCards['skin3d'] && gridCards['skin3d'].s ? (gridCards['skin3d'].s / 100) : 1;
+        mla3d.obj.scale.setScalar(0.72 * skSm2);
         mla3d.scene.add(mla3d.obj);
         if (mla3d.resize) mla3d.resize();
       }
@@ -898,6 +900,11 @@
     if (!box) return;
     Array.prototype.forEach.call(box.querySelectorAll('.mla-grid-card'), function (card) {
       var id = card.getAttribute('data-card') || 'card';
+      if (gridCards[id] && gridCards[id].hidden) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = '';
       if (!card.querySelector('.mla-resize-handle')) {
         card.insertAdjacentHTML('beforeend', '<i class="mla-resize-handle"></i>');
       }
@@ -911,7 +918,9 @@
       }
       card.style.gridColumn = col + ' / span ' + w;
       card.style.gridRow = row + ' / span ' + h;
-      card.style.setProperty('--mla-s', gridScaleOf(id, card, w, h).toFixed(3));
+      var scPct = gridCards[id] && gridCards[id].s ? gridCards[id].s : null;
+      var sc = scPct ? (scPct / 100) : gridScaleOf(id, card, w, h);
+      card.style.setProperty('--mla-s', sc.toFixed(3));
     });
   }
   function bindGridDrag() {
@@ -1006,6 +1015,144 @@
     });
   }
 
+  var GRID_META = {
+    last: { name: '继续游玩', icon: 'fa-gamepad' },
+    mods: { name: '模组列表', icon: 'fa-puzzle-piece' },
+    instmods: { name: '该实例中的模组', icon: 'fa-cubes' },
+    skin3d: { name: '皮肤模型', icon: 'fa-person' }
+  };
+  function mlaCardConfig(card, id) {
+    var old = document.getElementById('mla-card-config');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'mla-card-config';
+    var dlg = document.createElement('div');
+    dlg.className = 'modal-content';
+    dlg.style.minWidth = '360px';
+    var saved = gridCards[id] || {};
+    var cur = Math.round((saved.s || 100) * 100) / 100;
+    dlg.innerHTML =
+      '<h3>' + (GRID_META[id].name || '卡片') + '设置</h3>' +
+      '<div class="ch-config-body">' +
+        '<div class="ch-config-row"><span>内容缩放</span><input type="range" min="25" max="200" step="5" class="mla-config-range"><span class="mla-config-val">' + Math.round(cur) + '%</span></div>' +
+      '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn btn-outline" data-mla-close>关闭</button></div>';
+    ov.appendChild(dlg);
+    document.body.appendChild(ov);
+    ov.classList.add('show');
+    var rg = dlg.querySelector('.mla-config-range');
+    var vl = dlg.querySelector('.mla-config-val');
+    rg.value = Math.round(cur);
+    rg.addEventListener('input', function () {
+      var v = parseInt(rg.value, 10) || 100;
+      vl.textContent = v + '%';
+      gridCards[id] = gridCards[id] || {};
+      gridCards[id].s = v;
+      gridSave();
+      card.style.setProperty('--mla-s', (v / 100).toFixed(3));
+    });
+    dlg.querySelector('[data-mla-close]').addEventListener('click', function () {
+      ov.classList.remove('show');
+      setTimeout(function () { ov.remove(); }, 200);
+    });
+    ov.addEventListener('click', function (e) { if (e.target === ov) { ov.classList.remove('show'); setTimeout(function () { ov.remove(); }, 200); } });
+  }
+  function mlaRemoveCard(card, id) {
+    window.showConfirm('移除卡片', '确定要移除“' + (GRID_META[id].name || id) + '”卡片吗？可通过右下角“+”按钮重新添加。').then(function (ok) {
+      if (!ok || !card) return;
+      gridCards[id] = gridCards[id] || {};
+      gridCards[id].hidden = 1;
+      gridSave();
+      card.style.display = 'none';
+    });
+  }
+  function mlaOpenAddPicker() {
+    var pc = document.getElementById('mla-pick-wrap');
+    if (pc) { mlaHidePick(); return; }
+    pc = document.createElement('div');
+    pc.className = 'ch-pick-wrap';
+    pc.id = 'mla-pick-wrap';
+    document.body.appendChild(pc);
+    var tt = document.createElement('div');
+    tt.className = 'ch-pick-title';
+    tt.textContent = '添加卡片';
+    pc.appendChild(tt);
+    for (var k in GRID_META) {
+      var cc = document.querySelector('.mla-grid-card[data-card="' + k + '"]');
+      var exists = !!(cc && cc.style.display !== 'none');
+      (function (kk, ex) {
+        var r = document.createElement('div');
+        r.className = 'ch-pick-item' + (ex ? ' disabled' : '');
+        r.innerHTML = '<i class="fa-solid ' + GRID_META[kk].icon + '"></i><span class="ch-pick-name">' + GRID_META[kk].name + '</span>' + (ex ? '<span style="margin-left:auto;font-size:11px;color:var(--text-dim,#999);">已添加</span>' : '');
+        if (!ex) {
+          r.addEventListener('click', function () {
+            var c2 = document.querySelector('.mla-grid-card[data-card="' + kk + '"]');
+            if (c2) {
+              if (gridCards[kk]) delete gridCards[kk].hidden;
+              gridSave();
+              c2.style.display = '';
+              renderGridCards();
+            }
+            mlaHidePick();
+          });
+        }
+        pc.appendChild(r);
+      })(k, exists);
+    }
+    pc.classList.add('show');
+    mlaPickPos();
+  }
+  function mlaHidePick() {
+    var pc = document.getElementById('mla-pick-wrap');
+    if (!pc) return;
+    pc.classList.remove('show');
+    setTimeout(function () { if (pc.parentNode) pc.parentNode.removeChild(pc); }, 250);
+  }
+  function mlaPickPos() {
+    var pc = document.getElementById('mla-pick-wrap');
+    var btn = document.querySelector('.mla-add-card-btn');
+    if (!pc || !btn) return;
+    var vw = document.documentElement.clientWidth || window.innerWidth;
+    var vh = document.documentElement.clientHeight || window.innerHeight;
+    var w = Math.min(pc.offsetWidth || 300, vw - 16);
+    var h = pc.offsetHeight;
+    var r = btn.getBoundingClientRect();
+    var left = Math.max(8, r.right - w);
+    var top = r.top - h - 8;
+    if (top < 8) top = r.bottom + 8;
+    pc.style.left = left + 'px';
+    pc.style.top = top + 'px';
+  }
+  function bindGridActions() {
+    var box = document.querySelector('.mla-side-left');
+    if (!box) return;
+    box.addEventListener('click', function (e) {
+      var cfg = e.target.closest ? e.target.closest('.mla-card-config') : null;
+      if (cfg) {
+        var card = cfg.closest ? cfg.closest('.mla-grid-card') : null;
+        if (card) mlaCardConfig(card, card.getAttribute('data-card') || 'card');
+        return;
+      }
+      var rm = e.target.closest ? e.target.closest('.mla-card-remove') : null;
+      if (rm) {
+        var card2 = rm.closest ? rm.closest('.mla-grid-card') : null;
+        if (card2) mlaRemoveCard(card2, card2.getAttribute('data-card') || 'card');
+      }
+    });
+    var ab = document.querySelector('.mla-add-card-btn');
+    if (ab && !ab.dataset.bound) {
+      ab.dataset.bound = '1';
+      ab.addEventListener('click', mlaOpenAddPicker);
+    }
+    document.addEventListener('click', function (e) {
+      var pc = document.getElementById('mla-pick-wrap');
+      if (!pc) return;
+      if (pc.contains(e.target)) return;
+      if (ab && ab.contains(e.target)) return;
+      mlaHidePick();
+    });
+  }
   function bindEvents() {
     var tabs = document.querySelectorAll('.mla-account-tab');
     Array.prototype.forEach.call(tabs, function (t) {
@@ -1529,6 +1676,7 @@
     bindEvents();
     bindGridDrag();
     bindGridResize();
+    bindGridActions();
     renderGridCards();
     refreshAccount();
     nameShowMode();
@@ -1552,11 +1700,16 @@
           refreshAccount();
           nameShowMode();
           renderInstances();
+          renderGridCards();
           renderLast();
           if (window.mlaPrefetch) window.mlaPrefetch();
         }
       }).observe(pageEl, { attributes: true, attributeFilter: ['class'] });
     }
+    window.addEventListener('resize', function () {
+      renderGridCards();
+      renderLast();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

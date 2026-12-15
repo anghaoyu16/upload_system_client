@@ -3463,7 +3463,29 @@
       refresh: () => { if (!weatherLoading) loadWeather(true); },
       onUpdate: (fn) => { if (typeof fn === 'function') weatherBridgeListeners.push(fn); return () => { const i = weatherBridgeListeners.indexOf(fn); if (i >= 0) weatherBridgeListeners.splice(i, 1); }; },
       fireUpdate: () => { const c = weatherCache; weatherBridgeListeners.slice().forEach((fn) => { try { fn(c); } catch (e) {} }); },
-      renderChart: (root) => { try { (window.__wtRenderChart || function () {})(root || null); } catch (e) {} },
+      renderChart: (root) => {
+        try {
+          if (typeof Chart === 'undefined') {
+            const sc = root || weatherPop;
+            const wl = sc ? sc.querySelector('.wp-chart-wrap') : null;
+            if (wl) {
+              const retry = () => {
+                wl.innerHTML = '<div class="ch-weather-empty" style="flex:none"><p>加载中...</p></div>';
+                const s = document.createElement('script');
+                s.src = 'js/chart/chart.umd.min.js';
+                s.onload = () => { try { (window.__wtRenderChart || function () {})(sc); } catch (e) {} };
+                s.onerror = () => { try { (window.__weatherBridge && window.__weatherBridge.renderChart)(sc); } catch (e) {} };
+                document.head.appendChild(s);
+              };
+              wl.innerHTML = '<div class="ch-weather-empty wt-chart-fail" style="flex:none"><i class="fa-solid fa-chart-line"></i><p>曲线图加载失败</p><button type="button" class="btn btn-primary btn-sm" data-wt-chart-retry>重试</button></div>';
+              const rb = wl.querySelector('[data-wt-chart-retry]');
+              if (rb) rb.onclick = retry;
+            }
+            return;
+          }
+          (window.__wtRenderChart || function () {})(root || null);
+        } catch (e) {}
+      },
       slide: (idx, root) => { try { (window.__wtSlideChart || function () {})(idx, root || null); } catch (e) {} },
       bindChart: (root) => {
         const sc = root || weatherPop;

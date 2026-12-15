@@ -1,5 +1,6 @@
 /* ============ Minecraft 启动器独立样式 ============ */
 .mla-app {
+  position: relative;
   display: flex;
   flex-direction: row;
   gap: 14px;
@@ -11,6 +12,7 @@
 
 /* 左侧 14×10 固定格子网格（竖着 14 列 × 横着 10 行）：自定义卡片拼装区 */
 .mla-side-left {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
@@ -40,6 +42,125 @@
   z-index: 5;
 }
 .mla-grid-card .mla-card-handle { cursor: grab; }
+.mla-grid-card .mla-card-remove {
+  position: absolute;
+  right: 6px;
+  top: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--card-bg, rgba(127,127,127,.35));
+  color: var(--card-text, #ccc);
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, background .15s, color .15s;
+  z-index: 4;
+}
+.mla-grid-card:hover .mla-card-remove { opacity: 1; }
+.mla-grid-card .mla-card-remove:hover { background: rgba(255,80,80,.9); color: #fff; }
+.mla-grid-card .mla-card-config {
+  position: absolute;
+  right: 32px;
+  top: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--card-bg, rgba(127,127,127,.35));
+  color: var(--card-text, #ccc);
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, background .15s, color .15s;
+  z-index: 4;
+}
+.mla-grid-card:hover .mla-card-config { opacity: 1; }
+.mla-grid-card .mla-card-config:hover { background: rgba(120,170,255,.9); color: #fff; }
+.mla-add-card-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: var(--theme-color, #3b82f6);
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+  z-index: 50;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s, filter 0.15s;
+}
+.mla-add-card-btn:hover {
+  transform: scale(1.08);
+  filter: brightness(1.15);
+}
+.mla-card-picker-ov {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2500;
+}
+.mla-card-picker-panel {
+  min-width: 300px;
+  max-width: 360px;
+  background: var(--bg-solid, #181c26);
+  border: 1px solid var(--glass-border, rgba(255,255,255,.12));
+  border-radius: 12px;
+  padding: 6px 0;
+  box-shadow: 0 12px 30px rgba(0,0,0,.5);
+  overflow: hidden;
+}
+.mla-card-picker-title {
+  padding: 10px 14px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+}
+.mla-card-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.mla-card-picker-item:hover { background: rgba(255,255,255,.08); }
+.mla-card-picker-item i { width: 20px; text-align: center; color: var(--accent, #4f8cff); }
+.mla-card-picker-empty {
+  padding: 14px;
+  text-align: center;
+  color: var(--text-dim, #999);
+  font-size: 12px;
+}
+.mla-card-picker-cancel { border-top: 1px solid var(--glass-border, rgba(255,255,255,.1)); background: transparent; width: 100%; padding: 9px; border-bottom: none; border-left: none; border-right: none; color: var(--text-dim, #999); cursor: pointer; font-size: 12px; }
+.mla-card-picker-cancel:hover { background: rgba(255,255,255,.06); }
+.mla-grid-card.mla-card-ghost {
+  transform: scale(.98);
+  opacity: .45;
+  transition: opacity .2s, transform .2s;
+}
 .mla-grid-card.dragging .mla-card-handle { cursor: grabbing; }
 .mla-resize-handle {
   position: absolute;
@@ -314,6 +435,161 @@ body.with-bg .mla-skin3d {
 @keyframes mlaViewPop {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== 添加实例全屏子页面 ===== */
+.mla-create-page {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  background: var(--bg-secondary, #f5f7fa);
+  z-index: 30;
+  overflow: hidden;
+  animation: mlaCreateIn .3s ease-out;
+}
+@keyframes mlaCreateIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+body.with-bg .mla-create-page {
+  background: var(--glass-bg, rgba(255,255,255,.72));
+  backdrop-filter: var(--glass-blur, blur(0px));
+  -webkit-backdrop-filter: var(--glass-blur, blur(0px));
+}
+.mla-create-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border, rgba(128,128,128,.15));
+  flex-shrink: 0;
+}
+.mla-create-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--theme, #2a5298);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.mla-create-back:hover { background: rgba(42,82,152,.25); color: #ddd; }
+.mla-create-title { font-size: 15px; font-weight: 700; color: var(--text, #ddd); }
+.mla-create-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 12px 0;
+  box-sizing: border-box;
+}
+.mla-create-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cs-card-bg, var(--card-bg, var(--bg)));
+  border: 1px solid var(--cs-card-stroke, var(--card-border, var(--border)));
+  border-radius: var(--card-radius, var(--radius));
+  padding: 12px;
+  box-shadow: var(--cs-card-shadow, var(--card-shadow));
+  box-sizing: border-box;
+}
+body.with-bg .mla-create-col {
+  background: var(--glass-bg, rgba(255,255,255,.72));
+  border-color: var(--glass-border, rgba(128,128,128,.25));
+}
+.mla-name-card,
+.mla-ldver-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--cs-card-bg, var(--card-bg, var(--bg)));
+  border: 1px solid var(--cs-card-stroke, var(--card-border, var(--border)));
+  border-radius: var(--card-radius, var(--radius));
+  box-shadow: var(--cs-card-shadow, var(--card-shadow));
+  box-sizing: border-box;
+}
+.mla-ldver-card {
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.mla-ldver-card .modal-input { width: 100%; }
+.mla-create-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary, #888);
+  flex-shrink: 0;
+}
+.mla-create-verlist {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border, rgba(128,128,128,.2));
+  border-radius: 10px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.mla-create-loaders {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--border, rgba(128,128,128,.2));
+  border-radius: 10px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.mla-create-foot {
+  position: absolute;
+  right: 24px;
+  bottom: 32px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mla-create-foot .modal-input { flex: 1; }
+.mla-name-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  border: 1px solid var(--border, rgba(128,128,128,.18));
+  border-radius: 12px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.mla-name-card .modal-input { width: 100%; }
+.mla-ldver-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--bg-secondary, rgba(255,255,255,.04));
+  border: 1px solid var(--border, rgba(128,128,128,.18));
+  border-radius: 12px;
+  box-sizing: border-box;
+  flex-shrink: 0;
 }
 .mla-view-switch {
   display: flex;
@@ -632,7 +908,6 @@ body.with-bg .mla-skin3d {
 .mla-mod-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: calc(8px * var(--mla-s, 1));
   font-size: calc(13px * var(--mla-s, 1));
   font-weight: 700;
@@ -642,9 +917,13 @@ body.with-bg .mla-skin3d {
 .mla-mod-src {
   position: relative;
   flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+  margin-right: 56px;
 }
 .mla-mod-src-label {
   font-size: calc(11px * var(--mla-s, 1));
@@ -790,6 +1069,16 @@ body.dark .mla-mod-search { background: rgba(255,255,255,.08); color: #ddd; }
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--text-secondary, #888);
+  font-size: calc(12px * var(--mla-s, 1));
+  text-align: center;
+}
+.mla-ld-fetching {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   color: var(--text-secondary, #888);
   font-size: calc(12px * var(--mla-s, 1));
   text-align: center;
