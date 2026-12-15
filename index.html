@@ -143,7 +143,7 @@
                 <button class="learning-toggle-btn" id="learning-toggle" title="显示敏感信息"><i class="fa-solid fa-eye"></i> <span id="learning-toggle-text">显示</span></button>
               </td>
               <td style="padding: 0 12px 0 0; white-space: nowrap;"><strong>姓名:</strong> <span class="learning-sensitive" id="learning-name"></span></td>
-              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="learning-unit"></span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
+              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="learning-unit">浙江东方职业技术学院</span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>账号:</strong> <span class="learning-sensitive" id="learning-account"></span> <button class="copy-btn learning-sensitive" data-copy="account">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>密码:</strong> <span class="learning-sensitive" id="learning-password"></span> <button class="copy-btn learning-sensitive" data-copy="password">复制</button></td>
             </tr>
@@ -1033,7 +1033,7 @@
                 <button class="learning-toggle-btn" id="xxt-learning-toggle" title="显示敏感信息"><i class="fa-solid fa-eye"></i> <span id="xxt-learning-toggle-text">显示</span></button>
               </td>
               <td style="padding: 0 12px 0 0; white-space: nowrap;"><strong>姓名:</strong> <span class="learning-sensitive" id="xxt-learning-name"></span></td>
-              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="xxt-learning-unit"></span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
+              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="xxt-learning-unit">浙江东方职业技术学院</span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>账号:</strong> <span class="learning-sensitive" id="xxt-learning-account"></span> <button class="copy-btn learning-sensitive" data-copy="account">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>密码:</strong> <span class="learning-sensitive" id="xxt-learning-password"></span> <button class="copy-btn learning-sensitive" data-copy="password">复制</button></td>
             </tr>
@@ -2064,7 +2064,7 @@
               <button class="btn btn-primary btn-sm" id="game-lttt-restart" title="重新开始"><i class="fa-solid fa-rotate-right"></i> 重新开始</button>
             </div>
           </div>
-          <div class="game-lttt-tip">你（蓝）✕ / AI（红）◯，每方最多 3 子在盘，落第 4 子时最早的一子消失（闪烁棋子即将消失）</div>
+          <div class="game-lttt-tip">每方最多 3 子在盘，落第 4 子时最早的一子消失</div>
           <div class="game-ttt-board" id="game-lttt-board"></div>
         </div>
 
@@ -2174,6 +2174,10 @@
               <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-cubes"></i> 该实例中的模组</div>
               <div class="mla-mod-list" id="mla-instmods-list"><div class="mla-mod-empty">请先选择实例</div></div>
             </div>
+            <div class="mla-grid-card mla-skin3d" id="mla-skin3d" data-card="skin3d" data-w="5" data-h="6">
+              <div class="mla-skin3d-title mla-card-handle"><i class="fa-solid fa-person"></i> 皮肤模型</div>
+              <canvas id="mla-ms-3d" class="mla-ms-3d"></canvas>
+            </div>
           </div>
           <div class="mla-side-right">
             <div class="mla-account">
@@ -2211,8 +2215,12 @@
               <div class="mla-view" id="mla-view-instances">
                 <div class="mla-instance-title">
                   <span class="mla-instance-title-text">实例列表 <small id="mla-instance-path"></small></span>
-                  <button type="button" class="mla-view-switch mla-title-btn" id="mla-goto-folders">更改实例文件夹</button>
+                  <div class="mla-title-actions">
+                    <button type="button" class="mla-view-switch mla-title-btn" id="mla-goto-folders">更改实例文件夹</button>
+                    <button type="button" class="mla-title-icon-btn" id="mla-open-instance-folder" title="打开实例文件夹"><i class="fa-solid fa-folder-open"></i></button>
+                  </div>
                 </div>
+                <button type="button" class="mla-add-card" id="mla-add-instance"><i class="fa-solid fa-plus mla-add-card-icon"></i><span>添加实例</span></button>
                 <div class="mla-instance-list" id="mla-instance-list" style="display:none"></div>
                 <div class="mla-instance-empty" id="mla-instance-empty">请先选择游戏目录</div>
               </div>
@@ -2228,6 +2236,34 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+        <div class="mla-create-page" id="mla-create-page" style="display:none;">
+          <div class="mla-create-header">
+            <span class="mla-create-title">添加实例</span>
+            <button type="button" class="mla-create-back" id="mla-create-back" title="返回"><i class="fa-solid fa-arrow-left"></i> 返回实例列表</button>
+          </div>
+          <div class="mla-create-body">
+            <div class="mla-create-col">
+              <div class="mla-name-card">
+                <label class="mla-create-label" for="mla-add-name-input">实例名称</label>
+                <input type="text" class="modal-input" id="mla-add-name-input" placeholder="输入实例名称">
+              </div>
+              <div class="mla-create-label"><span>1. 选择 Minecraft 版本</span><button type="button" class="btn btn-outline" id="mla-add-refresh" style="padding:2px 10px;font-size:11px;">刷新</button></div>
+              <div class="mla-create-verlist" id="mla-add-ver-list"></div>
+            </div>
+            <div class="mla-create-col">
+              <div class="mla-create-label">2. 选择启动器</div>
+              <div class="mla-create-loaders" id="mla-add-loader-list"></div>
+              <div class="mla-ldver-card" id="mla-add-ldver-card" style="display:none;">
+                <div class="mla-create-label">3. 选择启动器版本</div>
+                <div class="mla-create-verlist" id="mla-add-ldver-list"></div>
+              </div>
+            </div>
+          </div>
+          <div class="mla-create-foot">
+            <button type="button" class="btn btn-outline" id="mla-add-close">放弃</button>
+            <button type="button" class="btn btn-primary" id="mla-add-create">创建实例</button>
           </div>
         </div>
       </div>
@@ -2269,6 +2305,26 @@
                 <button class="btn btn-primary" id="btn-rdp-start"><i class="fa-solid fa-play"></i> 连接服务</button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="page" id="page-log">
+        <div class="card" style="flex:1;display:flex;flex-direction:column;">
+          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+            <span><i class="fa-solid fa-terminal"></i> 日志输出</span>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-outline btn-sm" id="log-copy-btn" title="复制全部日志"><i class="fa-solid fa-copy"></i> 复制</button>
+              <button class="btn btn-outline btn-sm" id="log-clear-btn" title="清空日志"><i class="fa-solid fa-trash"></i> 清空</button>
+            </div>
+          </div>
+          <div class="card-body" style="flex:1;overflow-y:auto;font-family:'Consolas','Courier New',monospace;font-size:12px;line-height:1.7;user-select:text;" id="log-output">
+            <div class="log-line" style="color:var(--text-secondary);">等待日志输出...</div>
+          </div>
+          <div class="log-cmd-bar">
+            <span class="log-cmd-prompt">&gt;</span>
+            <textarea id="log-cmd-input" class="log-cmd-input" placeholder="输入 JavaScript 命令..." rows="1"></textarea>
+            <button class="btn btn-sm" id="log-cmd-btn" title="执行"><i class="fa-solid fa-paper-plane"></i></button>
           </div>
         </div>
       </div>
@@ -2345,26 +2401,6 @@
                 <button class="video-player-btn" id="video-player-fullscreen" title="全屏"><i class="fa-solid fa-expand"></i></button>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="page" id="page-log">
-        <div class="card" style="flex:1;display:flex;flex-direction:column;">
-          <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
-            <span><i class="fa-solid fa-terminal"></i> 日志输出</span>
-            <div style="display:flex;gap:8px;">
-              <button class="btn btn-outline btn-sm" id="log-copy-btn" title="复制全部日志"><i class="fa-solid fa-copy"></i> 复制</button>
-              <button class="btn btn-outline btn-sm" id="log-clear-btn" title="清空日志"><i class="fa-solid fa-trash"></i> 清空</button>
-            </div>
-          </div>
-          <div class="card-body" style="flex:1;overflow-y:auto;font-family:'Consolas','Courier New',monospace;font-size:12px;line-height:1.7;user-select:text;" id="log-output">
-            <div class="log-line" style="color:var(--text-secondary);">等待日志输出...</div>
-          </div>
-          <div class="log-cmd-bar">
-            <span class="log-cmd-prompt">&gt;</span>
-            <textarea id="log-cmd-input" class="log-cmd-input" placeholder="输入 JavaScript 命令..." rows="1"></textarea>
-            <button class="btn btn-sm" id="log-cmd-btn" title="执行"><i class="fa-solid fa-paper-plane"></i></button>
           </div>
         </div>
       </div>
@@ -2579,6 +2615,8 @@
     </div>
   </div>
 </div>
+
+
 
 <div class="modal-overlay" id="card-style-preview-dialog">
   <div class="modal-content" style="min-width:360px;max-width:480px;">

@@ -1,4 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, session, protocol, safeStorage, shell, screen, clipboard, webContents, net } = require('electron');
+process.on('uncaughtException', function (e) {
+  if (e && /ENOSPC|no space left/i.test(e.message || '')) {
+    try { dialog.showMessageBox({ type: 'error', title: '空间不足', message: '磁盘可用空间不足', detail: '无法继续写入文件，请清理所在磁盘获取更多空间后重试。', buttons: ['确定'] }); } catch (e2) {}
+  }
+});
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -293,7 +298,7 @@ function mcReadJavaRelease(home) {
         return m ? m[1] : '';
     } catch (e) { return ''; }
 }
-const MC_JAVA_VERSIONS = [8, 11, 17, 21, 24, 25];
+const MC_JAVA_VERSIONS = [8, 11, 17, 21, 24, 25, 26, 27];
 
 function mcPickJava(list, needMajor) {
     if (!list.length) return null;
@@ -2290,6 +2295,146 @@ ipcMain.handle('mc-read-instances', async (event, folderPath) => {
     return list;
 });
 
+function mlaRaceFetch(urls, timeoutMs) {
+    var fail = 0;
+    var total = urls.length;
+    var done = false;
+    timeoutMs = timeoutMs || 8000;
+    return new Promise(function (resolve, reject) {
+        var ctrls = [];
+        urls.forEach(function (u) {
+            var c = new AbortController();
+            ctrls.push({ c: c, t: setTimeout(function () { try { c.abort(); } catch (e) {} }, timeoutMs) });
+            fetch(u, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: c.signal })
+                .then(function (r) { if (r.ok) return r.json(); throw new Error('HTTP ' + r.status); })
+                .then(function (data) {
+                    if (!done) {
+                        done = true;
+                        ctrls.forEach(function (x) { clearTimeout(x.t); try { x.c.abort(); } catch (e) {} });
+                        resolve(data);
+                    }
+                })
+                .catch(function () { fail++; if (!done && fail >= total) reject(new Error('all failed')); });
+        });
+    });
+}
+// NeoForge 版本号 → MC 游戏版本 反向推导（参考 Modrinth App neoforge_game_version）
+// 旧式 21.1.x→1.21.1、21.0.x→1.21；新式(2026后) 26.1.2→26.1.2、26.1→26.1
+function mlaNeoGameVer(ver) {
+    const c = String(ver).split('.');
+    const major = parseInt(c[0], 10);
+    const minor = parseInt(c[1], 10);
+    if (isNaN(major) || isNaN(minor)) return '';
+    if (major >= 26) {
+        const patch = parseInt(c[2], 10);
+        return isNaN(patch) || patch === 0 ? major + '.' + minor : major + '.' + minor + '.' + patch;
+    }
+    return minor === 0 ? '1.' + major : '1.' + major + '.' + minor;
+}
+function mlaNeoGt(a, b) {
+    const pa = String(a).replace(/-.*$/, '').split('.').map(Number);
+    const pb = String(b).replace(/-.*$/, '').split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    }
+    return String(a) > String(b);
+}
+const mlaLoaders = [
+    { name: 'fabric', label: 'Fabric', url: (v) => 'https://meta.fabricmc.net/v2/versions/loader/' + encodeURIComponent(v), json: true },
+    { name: 'quilt', label: 'Quilt', url: (v) => 'https://meta.quiltmc.org/v3/versions/loader/' + encodeURIComponent(v), json: true },
+    { name: 'forge', label: 'Forge', url: (v) => ['https://files.minecraftforge.net/net/minecraftforge/forge/index_' + encodeURIComponent(v) + '.html'], html: true },
+    { name: 'neoforge', label: 'NeoForge', url: (v) => ['https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml', 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml'], xmlNeo: true }
+];
+var mlaManifestUrls = [
+    'https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json',
+    'https://download.mcbbs.net/mc/game/version_manifest_v2.json',
+    'https://launchermeta.mojang.com/mc/game/version_manifest_v2.json'
+];
+function mlaFetchManifest() {
+    var fail = 0;
+    var total = mlaManifestUrls.length;
+    return new Promise(function (resolve, reject) {
+        mlaManifestUrls.forEach(function (u) {
+            fetch(u, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(15000) })
+                .then(function (r) { if (r.ok) return r.json(); throw new Error('HTTP ' + r.status); })
+                .then(resolve)
+                .catch(function () { fail++; if (fail >= total) reject(new Error('all sources failed')); });
+        });
+    });
+}
+
+ipcMain.handle('mc-fetch-game-versions', async () => {
+    try {
+        const data = await mlaFetchManifest();
+        const rows = [];
+        ((data && data.versions) || []).forEach((v) => {
+            if (v.type === 'release' || v.type === 'snapshot') rows.push({ id: v.id, type: v.type, time: v.releaseTime || '' });
+        });
+        return { ok: true, rows: rows };
+    } catch (e) {
+        return { ok: false, msg: (e && e.message) || '版本列表获取失败' };
+    }
+});
+
+ipcMain.handle('mc-fetch-loaders', async (event, gameVersion) => {
+    if (!gameVersion) return { ok: false, msg: '缺少游戏版本' };
+    console.log('[loaders] >>> 请求加载器列表: gameVersion=' + gameVersion);
+    const list = [];
+    async function check(ld) {
+        var avail = false, latest = '', stableLatest = '';
+        var srcLog = [];
+        try {
+            const urls = Array.isArray(ld.url(gameVersion)) ? ld.url(gameVersion) : [ld.url(gameVersion)];
+            let res = null;
+            for (let ui = 0; ui < urls.length; ui++) {
+                try {
+                    const rr = await fetch(urls[ui], { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(15000) });
+                    srcLog.push(urls[ui] + ' -> HTTP ' + rr.status);
+                    if (rr.ok) { res = rr; break; }
+                } catch (e) { srcLog.push(urls[ui] + ' -> EXC:' + ((e && e.message) || e)); }
+            }
+            console.log('[loaders][' + ld.label + '] 源访问: ' + (srcLog.join(' | ') || '无'));
+            if (!res) throw new Error('no candidate');
+            if (ld.json) {
+                const arr = await res.json();
+                avail = Array.isArray(arr) && arr.length > 0;
+                if (avail && arr[0] && arr[0].loader) latest = arr[0].loader.version || '';
+                if (avail) {
+                    const st = (Array.isArray(arr) ? arr : []).find(x => x && x.loader && x.loader.stable !== false);
+                    if (st && st.loader && st.loader.version) stableLatest = st.loader.version;
+                    if (!stableLatest && arr[0] && arr[0].loader && arr[0].loader.version) stableLatest = arr[0].loader.version;
+                }
+            } else if (ld.html) {
+                avail = res.ok;
+            } else if (ld.xmlNeo) {
+                const txt = await res.text();
+                const vs = [];
+                const re = /<version>([^<]+)<\/version>/g;
+                let mm;
+                while ((mm = re.exec(txt))) vs.push(mm[1]);
+                console.log('[loaders][NeoForge] metadata长度=' + txt.length + ', 共' + vs.length + '个版本, 前10=' + vs.slice(0, 10).join(','));
+                for (let i = 0; i < vs.length; i++) {
+                    const v = vs[i];
+                    const sep = v.indexOf('-');
+                    const relPart = sep >= 0 ? v.slice(sep + 1) : v;
+                    if (v.indexOf(gameVersion + '-') !== 0 && mlaNeoGameVer(v) !== gameVersion) continue;
+                    avail = true;
+                    if (!latest || mlaNeoGt(relPart, latest)) latest = relPart;
+                }
+                console.log('[loaders][NeoForge] gameVersion=' + gameVersion + ', 可用=' + avail + ', latest=' + latest);
+                stableLatest = latest;
+            }
+        } catch (e) {
+            console.log('[loaders][' + ld.label + '] 检查异常: ' + ((e && e.message) || e));
+        }
+        console.log('[loaders][' + ld.label + '] 结果: available=' + avail + ', latest=' + latest);
+        list.push({ name: ld.name, label: ld.label, available: avail, latest: latest, stableLatest: stableLatest });
+    }
+    await Promise.all(mlaLoaders.map(check));
+    console.log('[loaders] <<< 完成: gameVersion=' + gameVersion + ' -> ' + list.map((l) => l.label + '=' + l.available).join(', '));
+    return { ok: true, version: gameVersion, list: list };
+});
+
 function mlaFileSha1(p) {
     return new Promise(function (resolve) {
         var h = crypto.createHash('sha1');
@@ -2411,46 +2556,57 @@ ipcMain.handle('mc-delete-instance-mod', async (event, payload) => {
 });
 
 // Minecraft 模组列表：Modrinth 公开搜索 / CurseForge（需 x-api-key），各返回最多 25 条
-ipcMain.handle('mc-fetch-mods', async (event, payload) => {
-    try {
-        const source = payload && payload.source ? String(payload.source) : 'modrinth';
-        const apiKey = payload && payload.apiKey ? String(payload.apiKey) : '';
-        const page = Math.max(1, parseInt(payload && payload.page, 10) || 1);
-        const query = payload && payload.query ? String(payload.query).trim() : '';
-        const limit = 25;
-        const offset = (page - 1) * limit;
-        const rows = [];
-        let total = 0;
-        if (source === 'modrinth' || source === 'all') {
-            let url = 'https://api.modrinth.com/v2/search?facets=' + encodeURIComponent('[["project_type:mod"]]') + '&index=downloads&limit=' + limit + '&offset=' + offset;
-            if (query) url += '&query=' + encodeURIComponent(query);
-            const res = await fetch(url, { headers: { 'User-Agent': 'nulauncher/1.0' } });
+async function mcFetchModsOnce(payload) {
+    const source = payload && payload.source ? String(payload.source) : 'modrinth';
+    const apiKey = payload && payload.apiKey ? String(payload.apiKey) : '';
+    const page = Math.max(1, parseInt(payload && payload.page, 10) || 1);
+    const query = payload && payload.query ? String(payload.query).trim() : '';
+    const limit = 25;
+    const offset = (page - 1) * limit;
+    const rows = [];
+    let total = 0;
+    if (source === 'modrinth' || source === 'all') {
+        let url = 'https://api.modrinth.com/v2/search?facets=' + encodeURIComponent('[["project_type:mod"]]') + '&index=downloads&limit=' + limit + '&offset=' + offset;
+        if (query) url += '&query=' + encodeURIComponent(query);
+        const res = await fetch(url, { headers: { 'User-Agent': 'nulauncher/1.0' } });
+        if (res.ok) {
+            const data = await res.json();
+            const hits = (data && data.hits) || [];
+            if (data && typeof data.total_hits === 'number') total = data.total_hits;
+            hits.forEach((h) => rows.push({ source: 'modrinth', slug: h.slug || h.project_id || '', id: h.project_id || h.slug || '', name: h.title || h.slug || '', icon: h.icon_url || '', description: h.description || '' }));
+        }
+    }
+    if (source === 'curseforge' || source === 'all') {
+        if (!apiKey && source === 'curseforge') return { ok: false, fatal: true, msg: '缺少 CurseForge API Key' };
+        if (apiKey) {
+            let url = 'https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=' + limit + '&index=' + offset;
+            if (query) url += '&searchFilter=' + encodeURIComponent(query);
+            const res = await fetch(url, { headers: { 'x-api-key': apiKey, 'Accept': 'application/json' } });
             if (res.ok) {
                 const data = await res.json();
-                const hits = (data && data.hits) || [];
-                if (data && typeof data.total_hits === 'number') total = data.total_hits;
-                hits.forEach((h) => rows.push({ source: 'modrinth', slug: h.slug || h.project_id || '', id: h.project_id || h.slug || '', name: h.title || h.slug || '', icon: h.icon_url || '', description: h.description || '' }));
+                const arr = (data && data.data) || [];
+                if (data && data.pagination && typeof data.pagination.totalCount === 'number') total = data.pagination.totalCount;
+                arr.forEach((m) => rows.push({ source: 'curseforge', name: m.name || '', icon: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '', description: m.summary || '' }));
             }
         }
-        if (source === 'curseforge' || source === 'all') {
-            if (!apiKey) {
-                if (source === 'curseforge') return { ok: false, msg: '缺少 CurseForge API Key' };
-            } else {
-                let url = 'https://api.curseforge.com/v1/mods/search?gameId=432&pageSize=' + limit + '&index=' + offset;
-                if (query) url += '&searchFilter=' + encodeURIComponent(query);
-                const res = await fetch(url, { headers: { 'x-api-key': apiKey, 'Accept': 'application/json' } });
-                if (res.ok) {
-                    const data = await res.json();
-                    const arr = (data && data.data) || [];
-                    if (data && data.pagination && typeof data.pagination.totalCount === 'number') total = data.pagination.totalCount;
-                    arr.forEach((m) => rows.push({ source: 'curseforge', name: m.name || '', icon: (m.logo && (m.logo.thumbnailUrl || m.logo.url)) || '', description: m.summary || '' }));
-                }
-            }
-        }
-        return { ok: true, rows: rows.slice(0, limit), total: total, page: page };
-    } catch (e) {
-        return { ok: false, msg: (e && e.message) || '模组列表获取失败' };
     }
+    return { ok: true, rows: rows.slice(0, limit), total: total, page: page };
+}
+
+ipcMain.handle('mc-fetch-mods', async (event, payload) => {
+    let lastMsg = '';
+    for (let i = 0; i < 5; i++) {
+        try {
+            const r = await mcFetchModsOnce(payload);
+            if (r.ok) return r;
+            if (r.fatal) return r;
+            lastMsg = r.msg || '模组列表获取失败';
+        } catch (e) {
+            lastMsg = (e && e.message) || '模组列表获取失败';
+        }
+        if (i < 4) await new Promise((res) => setTimeout(res, 1000));
+    }
+    return { ok: false, msg: lastMsg || '模组列表获取失败' };
 });
 
 // 抽取实例 id 中的 Minecraft 版本号：1.20.1-fabric → 1.20.1；fabric-loader-0.14.22-1.20.1 → 末尾 1.20.1
@@ -2462,30 +2618,95 @@ function mcExtractMcVersion(str) {
     return (m2 && m2.length) ? m2[0] : s;
 }
 // 流式下载文件到目标路径，返回 { ok, error, bytes }
-async function mcDownloadStream(url, destPath, sendProgress, progName, signal) {
+async function mcDownloadStream(url, destPath, sendProgress, progName, signal, timeoutMs) {
+    const ctrl = new AbortController();
+    let timer = null;
+    const onAbort = () => ctrl.abort();
+    if (signal) {
+        if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const armTimeout = () => { if (timer) clearTimeout(timer); if (timeoutMs) timer = setTimeout(() => ctrl.abort(), timeoutMs); };
+    armTimeout();
+    const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)' };
+    var resumeSize = 0;
+    try { if (fs.existsSync(destPath)) resumeSize = fs.statSync(destPath).size || 0; } catch (e) {}
+    if (resumeSize > 0) headers['Range'] = 'bytes=' + resumeSize + '-';
+    var received = 0, totalFull = 0, lastPct = -1;
     try {
-        const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)' };
-        const resp = await fetch(url, { headers, signal });
+        const resp = await fetch(url, { headers, signal: ctrl.signal });
         if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
-        const total = parseInt(resp.headers.get('content-length'), 10) || 0;
-        var received = 0;
-        const ws = fs.createWriteStream(destPath);
+        const isResume = (resumeSize > 0 && resp.status === 206);
+        var total = parseInt(resp.headers.get('content-length'), 10) || 0;
+        received = isResume ? resumeSize : 0;
+        totalFull = received + total;
+        const ws = fs.createWriteStream(destPath, isResume ? { flags: 'a' } : {});
         const reader = resp.body.getReader();
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
+            armTimeout();
             received += value.length;
             if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
-            if (sendProgress && total && received % 262144 === 0) {
-                sendProgress(Math.min(99, Math.round((received / total) * 100)));
+            if (sendProgress && totalFull) {
+                var pc = Math.min(99, Math.round((received / totalFull) * 100));
+                if (pc !== lastPct) { lastPct = pc; sendProgress(pc); }
             }
         }
         ws.end();
         await new Promise((resolve, reject) => { ws.on('finish', resolve); ws.on('error', reject); });
         return { ok: true, bytes: received, name: progName };
     } catch (e) {
-        try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (x) {}
         return { ok: false, error: (e && e.message) ? e.message : '下载失败' };
+    } finally {
+        if (timer) clearTimeout(timer);
+        if (signal) try { signal.removeEventListener('abort', onAbort); } catch (x) {}
+    }
+}
+async function mcRaceDownloadStream(urls, destPath, sendProgress, progName, signal) {
+    var lastErr = '';
+    var list = (urls || []).filter(Boolean);
+    if (list.length > 1) {
+        var timed = await Promise.all(list.map(function (u) {
+            return mlaSourceProbe(u, signal).then(function (b) { return { url: u, bps: b }; })
+                .catch(function () { return { url: u, bps: -1 }; });
+        }));
+        timed.sort(function (a, b) { return b.bps - a.bps; });
+        list = timed.map(function (t) { return t.url; });
+        console.log('[dl] 源实测速度(MB/s):', timed.map(function (t) { return (t.bps > 0 ? (t.bps / 1048576).toFixed(1) : 'N/A') + ':' + t.url.split('/').slice(2, 3).join(''); }).join(' | '));
+    }
+    for (var i = 0; i < list.length; i++) {
+        if (!list[i]) continue;
+        if (signal && signal.aborted) return { ok: false, error: 'aborted' };
+        const r = await mcDownloadStream(list[i], destPath, sendProgress, progName, signal, 8000);
+        if (r.ok) return r;
+        lastErr = r.error || '下载失败';
+    }
+    return { ok: false, error: lastErr || '无可用下载源' };
+}
+// 对单个资源做真实测速：Range 请求实际下载最多 1MB，测量吞吐字节/秒。测速失败返回 -1
+async function mlaSourceProbe(url, signal) {
+    const ctrl = new AbortController();
+    const onAbort = () => ctrl.abort();
+    if (signal) {
+        if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 4000);
+    const t0 = Date.now();
+    let got = 0;
+    try {
+        const resp = await fetch(url, { headers: { 'User-Agent': 'nulauncher/1.0 (mod-install)', 'Range': 'bytes=0-1048575' }, signal: ctrl.signal });
+        if (!resp || !resp.ok || !resp.body) throw new Error('HTTP ' + (resp ? resp.status : 'none'));
+        const rd = resp.body.getReader();
+        while (got < 1048576) {
+            const { done, value } = await rd.read();
+            if (done) break;
+            if (value) got += value.length;
+        }
+        const cost = Date.now() - t0;
+        if (got <= 0 || cost <= 0) return -1;
+        return Math.round((got / cost) * 1000);
+    } finally {
+        clearTimeout(timer);
     }
 }
 // 从 Modrinth 拉取指定版本的主文件；无 gameVersion 时取最新，否则过滤
@@ -2579,6 +2800,361 @@ ipcMain.handle('mc-install-mod', async (event, payload) => {
 });
 
 // Minecraft 实例启动：读取版本配置，构建必要参数，经 Windows Terminal 启动
+ipcMain.handle('mc-open-instance-folder', async (event, folderPath) => {
+    try {
+        const { shell } = require('electron');
+        const p = folderPath ? String(folderPath) : '';
+        if (!p || !fs.existsSync(p)) return { ok: false, msg: '路径无效，请先选择实例文件夹' };
+        const err = await shell.openPath(p);
+        return err ? { ok: false, msg: err } : { ok: true };
+    } catch (e) { return { ok: false, msg: '打开失败' }; }
+});
+
+ipcMain.handle('mc-create-instance', async (event, payload) => {
+    var versionsRoot = '', librariesRoot = '', abortSignal = null;
+    try {
+        const folderPath = payload && payload.folderPath ? String(payload.folderPath) : '';
+        const name = payload && payload.name ? String(payload.name).trim() : '';
+        const gameVersion = payload && payload.gameVersion ? String(payload.gameVersion) : '';
+        const loader = payload && payload.loader ? String(payload.loader) : 'vanilla';
+        const loaderVersion = payload && payload.loaderVersion ? String(payload.loaderVersion) : '';
+        abortSignal = (mcInstallAbort = new AbortController()).signal;
+        if (!folderPath || !name || !gameVersion) return { ok: false, msg: '参数不完整' };
+        if (!/^[\w.-]+$/.test(name)) return { ok: false, msg: '实例名只能包含字母数字_-.' };
+        versionsRoot = path.join(folderPath, 'versions', name);
+        librariesRoot = path.join(folderPath, 'libraries');
+        let failLibs = [];
+        if (fs.existsSync(versionsRoot)) return { ok: false, msg: '实例名 ' + name + ' 已存在，请换一个名字' };
+        try { fs.mkdirSync(versionsRoot, { recursive: true }); fs.mkdirSync(librariesRoot, { recursive: true }); }
+        catch (e) { return { ok: false, msg: '创建实例目录失败' }; }
+        const send = (phase, fname, percent, index, total) => {
+            if (event.sender && !event.sender.isDestroyed()) {
+                event.sender.send('mc-mod-install-progress', { phase, name: fname, percent: phase === 'done' ? 100 : percent, index, total });
+            }
+        };
+        let dlCum = 0;
+        const downloadLibsConcurrent = async (arr) => {
+            if (!arr || !Array.isArray(arr) || !arr.length) return;
+            const tasks = [];
+            for (let i = 0; i < arr.length; i++) {
+                const lib = arr[i] || {};
+                let rel = '';
+                let urls = [];
+                const art = lib.downloads && lib.downloads.artifact;
+                if (art && art.path && art.url && !/lzma$/.test(art.path)) {
+                    rel = art.path;
+                    urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://download.mcbbs.net/maven/' + rel, art.url];
+                } else if (lib.name && !/lzma$/.test(String(lib.name))) {
+                    const parts = String(lib.name).split(':');
+                    if (parts.length >= 3) {
+                        const grp = parts[0].replace(/\./g, '/');
+                        const artN = parts[1];
+                        const ver = parts[2];
+                        const cls = parts.length >= 4 && parts[3] ? '-' + parts[3] : '';
+                        rel = grp + '/' + artN + '/' + ver + '/' + artN + '-' + ver + cls + '.jar';
+                        const base = String(lib.url || 'https://libraries.minecraft.net/').replace(/\/+$/, '');
+                        urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://download.mcbbs.net/maven/' + rel, base + '/' + rel];
+                    }
+                }
+                const nspNet = lib.downloads && lib.downloads.classifiers ? Object.keys(lib.downloads.classifiers).filter((k) => k.indexOf('natives-windows') === 0) : [];
+                for (let c = 0; c < nspNet.length; c++) {
+                    const cl = lib.downloads.classifiers[nspNet[c]];
+                    if (!cl || !cl.path || !cl.url) continue;
+                    const cdest = path.join(librariesRoot, cl.path);
+                    try { if (fs.existsSync(cdest)) continue; fs.mkdirSync(path.dirname(cdest), { recursive: true }); } catch (e) {}
+                    tasks.push({ rel: cl.path, urls: ['https://bmclapi2.bangbang93.com/maven/' + cl.path, 'https://download.mcbbs.net/maven/' + cl.path, cl.url], dest: cdest });
+                }
+                if (!rel) continue;
+                const dest = path.join(librariesRoot, rel);
+                try { if (fs.existsSync(dest)) continue; fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
+                tasks.push({ rel, urls, dest });
+            }
+            if (!tasks.length) return;
+            const batchTotal = tasks.length;
+            dlCum += batchTotal;
+            const total = dlCum;
+            let cursor = 0;
+            let idx = 0;
+            const runner = async () => {
+                while (cursor < tasks.length) {
+                    if (abortSignal.aborted) break;
+                    const t = tasks[cursor++];
+                    const li = (total - batchTotal) + (++idx);
+                    console.log('[lib-dl] 开始', li, '/', total, t.rel);
+                    let ld = null;
+                    for (let rtry = 0; rtry < 3; rtry++) {
+                        if (abortSignal && abortSignal.aborted) break;
+                        ld = await mcRaceDownloadStream(t.urls, t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal);
+                        if (ld.ok || (abortSignal && abortSignal.aborted)) break;
+                        console.warn('[lib-dl] 失败重试', rtry + 1, t.rel, '->', ld && ld.error);
+                        if (rtry < 2) {
+                            try { fs.unlinkSync(t.dest); } catch (x) {}
+                            await new Promise((r) => setTimeout(r, 800));
+                        }
+                    }
+                    if (ld.ok) {
+                        console.log('[lib-dl] 成功', t.rel, (ld.bytes || 0), 'bytes');
+                        send('download', t.rel, 100, li, total);
+                    } else {
+                        console.error('[lib-dl] 最终失败', t.rel, '->', ld && ld.error);
+                        try { fs.unlinkSync(t.dest); } catch (x) {}
+                        failLibs.push(t.rel + ' (' + (ld && ld.error || '未知错误') + ')');
+                        send('download', t.rel, 100, li, total);
+                    }
+                }
+            };
+            const n = Math.max(1, Math.min(16, total));
+            await Promise.all(Array.from({ length: n }, runner));
+        };
+        send('start', name, 0, 1, 1);
+        let mJson = null;
+        try { mJson = await mlaFetchManifest(); } catch (e) {}
+        if (!mJson) return { ok: false, msg: '版本清单下载失败（请检查网络）' };
+        const vrow = ((mJson && mJson.versions) || []).find((x) => x && x.id === gameVersion);
+        if (!vrow || !vrow.url) return { ok: false, msg: '未能找到版本 ' + gameVersion };
+        // 2. 下载原版版本 json 与客户端 jar（国内镜像优先，官方兜底+限时切换）
+        send('download', '获取版本详情', 0, 1, 2);
+        let cfg = null;
+        try {
+            cfg = await mlaRaceFetch([
+                'https://bmclapi2.bangbang93.com/version/' + encodeURIComponent(vrow.id) + '/json',
+                'https://download.mcbbs.net/version/' + encodeURIComponent(vrow.id) + '/json',
+                vrow.url
+            ], 0, abortSignal);
+        } catch (e) { return { ok: false, msg: '版本详情下载失败' }; }
+        if (!cfg || typeof cfg !== 'object') return { ok: false, msg: '版本详情数据异常' };
+        const jarUrl = cfg && cfg.downloads && cfg.downloads.client && cfg.downloads.client.url;
+        if (!jarUrl) return { ok: false, msg: '版本配置缺少客户端 jar' };
+        const jarPath = path.join(versionsRoot, name + '.jar');
+        const dl = await mcRaceDownloadStream([
+            'https://bmclapi2.bangbang93.com/version/' + encodeURIComponent(vrow.id) + '/client',
+            'https://download.mcbbs.net/version/' + encodeURIComponent(vrow.id) + '/client',
+            jarUrl
+        ], jarPath, (p) => send('download', name + '.jar', p, 1, 2), name + '.jar', abortSignal);
+        if (!dl.ok) { try { fs.unlinkSync(jarPath); } catch (x) {} return { ok: false, msg: '客户端 jar 下载失败：' + dl.error }; }
+        const jsonPath = path.join(versionsRoot, name + '.json');
+        if (cfg && typeof cfg === 'object') cfg.id = name;
+        fs.writeFileSync(jsonPath, JSON.stringify(cfg));
+        if (loader && loader !== 'vanilla') {
+            if (loader === 'fabric' || loader === 'quilt') {
+                send('download', '获取 ' + loader + ' profile', 0, 2, 2);
+                const base = loader === 'fabric' ? 'https://meta.fabricmc.net/v2/versions/loader/' : 'https://meta.quiltmc.org/v3/versions/loader/';
+                let lArr = null;
+                try {
+                    lArr = await mlaRaceFetch([
+                        loader === 'fabric' ? 'https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/' + encodeURIComponent(gameVersion) : null,
+                        base + encodeURIComponent(gameVersion)
+                    ].filter(Boolean), 0, abortSignal);
+                } catch (e) { return { ok: false, msg: loader + ' loader 信息获取失败（网络异常）' }; }
+                const first0 = (Array.isArray(lArr) && lArr[0]) ? lArr[0] : null;
+                let first = first0;
+                if (loaderVersion && Array.isArray(lArr)) {
+                    const w = lArr.find(x => x && x.loader && String(x.loader.version) === loaderVersion) || null;
+                    if (w) first = w;
+                }
+                if (!first || !first.loader || !first.loader.version) return { ok: false, msg: loader + ' 无可用版本' };
+                const ldv = encodeURIComponent(first.loader.version);
+                const iv = (first.intermediary && first.intermediary.version) ? encodeURIComponent(first.intermediary.version) : encodeURIComponent(gameVersion);
+                const profBase = loader === 'fabric'
+                    ? base + encodeURIComponent(gameVersion) + '/' + ldv + '/' + iv
+                    : base + encodeURIComponent(gameVersion) + '/' + ldv;
+                let prof = null;
+                try {
+                    prof = await mlaRaceFetch([
+                        loader === 'fabric' ? 'https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/' + encodeURIComponent(gameVersion) + '/' + ldv + '/' + iv + '/profile/json' : null,
+                        loader === 'fabric' ? 'https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/' + encodeURIComponent(gameVersion) + '/' + ldv + '/profile/json' : null,
+                        base + encodeURIComponent(gameVersion) + '/' + ldv + '/profile/json',
+                        profBase + '/profile/json'
+                    ].filter(Boolean), 0, abortSignal);
+                } catch (e) { return { ok: false, msg: loader + ' profile 获取失败（网络异常）' }; }
+                if (!prof || typeof prof !== 'object') return { ok: false, msg: loader + ' profile 数据异常' };
+                // 合并 vanilla 库与 loader profile 库（Fabric profile 不含原版库），保证 classpath 完整
+                const libs = [];
+                const seenKeys = new Set();
+                const mergeLibs = (arr) => {
+                    const src = (arr && Array.isArray(arr)) ? arr : [];
+                    for (let i = 0; i < src.length; i++) {
+                        const l = src[i];
+                        if (!l || typeof l !== 'object') continue;
+                        const key = l.name || (l.downloads && l.downloads.artifact && l.downloads.artifact.path) || '';
+                        if (!key || seenKeys.has(key)) continue;
+                        seenKeys.add(key);
+                        libs.push(l);
+                    }
+                };
+                mergeLibs(cfg.libraries);
+                if (prof && typeof prof === 'object') {
+                    mergeLibs(prof.libraries);
+                    prof.id = name;
+                    if (!prof.assets && cfg.assets) prof.assets = cfg.assets;
+                    prof.libraries = libs;
+                    fs.writeFileSync(jsonPath, JSON.stringify(prof));
+                }
+                if (!libs.length) {
+                    try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
+                    return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' };
+                }
+                await downloadLibsConcurrent(libs);
+            } else if (loader === 'neoforge') {
+                send('download', '获取 NeoForge 版本', 0, 2, 2);
+                const cleanNeo = () => { try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {} };
+                let neoVer = '';
+                try {
+                    let nRes = null;
+                    for (const nu of ['https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml', 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml']) {
+                        if (abortSignal && abortSignal.aborted) break;
+                        try {
+                            nRes = await fetch(nu, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(15000) });
+                            if (nRes && nRes.ok) break;
+                        } catch (e) {}
+                    }
+                    if (nRes && nRes.ok) {
+                        const nTxt = await nRes.text();
+                        const nVs = [];
+                        const nRe = /<version>([^<]+)<\/version>/g;
+                        let nm;
+                        while ((nm = nRe.exec(nTxt))) nVs.push(nm[1]);
+                        for (let ni = 0; ni < nVs.length; ni++) {
+                            const nv = nVs[ni];
+                            if (loaderVersion && nv === loaderVersion) { neoVer = nv; break; }
+                            if (nv.indexOf(gameVersion + '-') === 0 || mlaNeoGameVer(nv) === gameVersion) {
+                                if (!neoVer || mlaNeoGt(nv, neoVer)) neoVer = nv;
+                            }
+                        }
+                    }
+                } catch (e) { console.warn('[neo-install] 版本解析异常:', e && e.message); }
+                console.log('[neo-install] gameVersion=' + gameVersion + ' -> 选定版本 ' + (neoVer || '(无)'));
+                if (!neoVer) { cleanNeo(); return { ok: false, msg: 'NeoForge 无 ' + gameVersion + ' 的可用版本（网络异常或源不可用）' }; }
+                send('download', '获取 NeoForge 配置', 30, 2, 2);
+                let prof = null;
+                try {
+                    prof = await mlaRaceFetch([
+                        'https://launcher-meta.modrinth.com/neo/v0/versions/' + encodeURIComponent(neoVer) + '.json'
+                    ], 15000, abortSignal);
+                } catch (e) { cleanNeo(); return { ok: false, msg: 'NeoForge 配置获取失败（网络异常）' }; }
+                if (!prof || typeof prof !== 'object') { cleanNeo(); return { ok: false, msg: 'NeoForge 配置数据异常' }; }
+                const libs = [];
+                const seenKeys = new Set();
+                const mergeLibs = (arr) => {
+                    const src = (arr && Array.isArray(arr)) ? arr : [];
+                    for (let i = 0; i < src.length; i++) {
+                        const l = src[i];
+                        if (!l || typeof l !== 'object') continue;
+                        const key = l.name || (l.downloads && l.downloads.artifact && l.downloads.artifact.path) || '';
+                        if (!key || seenKeys.has(key)) continue;
+                        seenKeys.add(key);
+                        libs.push(l);
+                    }
+                };
+                mergeLibs(cfg.libraries);
+                mergeLibs(prof.libraries);
+                prof.id = name;
+                if (!prof.assets && cfg.assets) prof.assets = cfg.assets;
+                if (!prof.assetIndex && cfg.assetIndex) prof.assetIndex = cfg.assetIndex;
+                if (!prof.mainClass && cfg.mainClass) prof.mainClass = cfg.mainClass;
+                if (!prof.arguments && cfg.arguments) prof.arguments = cfg.arguments;
+                prof.libraries = libs;
+                fs.writeFileSync(jsonPath, JSON.stringify(prof));
+                if (!libs.length) { cleanNeo(); return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' }; }
+                await downloadLibsConcurrent(libs);
+            } else {
+                try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {}
+                return { ok: false, msg: loader + ' 暂不支持自动安装，请手动创建' };
+            }
+        }
+        // 原版/其他：确保 vanilla 库也已下载（loader 分支已合并下载）
+        const vLibs = (cfg && Array.isArray(cfg.libraries)) ? cfg.libraries : [];
+        await downloadLibsConcurrent(vLibs);
+        if (abortSignal && abortSignal.aborted) {
+            try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
+            return { ok: false, msg: '已取消，实例已清理' };
+        }
+        // 5. assets 客户端资源下载：索引缺失先拉索引，再并发补齐全部对象文件，并入同一总进度
+        const dlAssets = async (aList) => {
+            if (!aList || !aList.length) return;
+            const ab = aList.length;
+            dlCum += ab;
+            const total = dlCum;
+            let cursor = 0, idx = 0;
+            const runner = async () => {
+                while (cursor < aList.length) {
+                    if (abortSignal.aborted) break;
+                    const t = aList[cursor++];
+                    const li = (total - ab) + (++idx);
+                    let ld = null;
+                    for (let rtry = 0; rtry < 3; rtry++) {
+                        if (abortSignal.aborted) break;
+                        ld = await mcRaceDownloadStream(t.urls, t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal);
+                        if (ld.ok || abortSignal.aborted) break;
+                        if (rtry < 2) { try { fs.unlinkSync(t.dest); } catch (x) {} await new Promise((r) => setTimeout(r, 800)); }
+                    }
+                    if (ld && ld.ok) { console.log('[assets] ok', t.rel); send('download', t.rel, 100, li, total); }
+                    else { try { fs.unlinkSync(t.dest); } catch (x) {} failLibs.push(t.rel); send('download', t.rel, 100, li, total); }
+                }
+            };
+            const W = Math.min(16, aList.length);
+            await Promise.all(new Array(W).fill(0).map(() => runner()));
+        };
+        {
+            const aIdx = cfg && cfg.assetIndex && typeof cfg.assetIndex === 'object' ? cfg.assetIndex : null;
+            const aStream = aIdx && aIdx.id ? String(aIdx.id) : (cfg && cfg.assets ? String(cfg.assets) : '');
+            if (aStream) {
+                const idxDir = path.join(folderPath, 'assets', 'indexes');
+                const idxFile = path.join(idxDir, aStream + '.json');
+                let aObj = null;
+                try { fs.mkdirSync(idxDir, { recursive: true }); aObj = JSON.parse(fs.readFileSync(idxFile, 'utf-8')); } catch (e) { aObj = null; }
+                if (!aObj) {
+                    try {
+                        const ires = await mlaRaceFetch([
+                            'https://bmclapi2.bangbang93.com/assets/indexes/' + aStream + '.json',
+                            'https://download.mcbbs.net/assets/indexes/' + aStream + '.json',
+                            (aIdx && aIdx.url) || ('https://piston-meta.mojang.com/mc/assets/' + aStream + '.json')
+                        ].filter(Boolean), 0, abortSignal);
+                        if (ires && typeof ires === 'object' && ires.objects) { fs.writeFileSync(idxFile, JSON.stringify(ires)); aObj = ires; }
+                    } catch (e) { console.warn('[assets] 索引下载失败:', aStream, e && e.message); }
+                }
+                if (aObj && aObj.objects && typeof aObj.objects === 'object') {
+                    const objDir = path.join(folderPath, 'assets', 'objects');
+                    const oList = [];
+                    const kList = Object.keys(aObj.objects);
+                    for (let i = 0; i < kList.length; i++) {
+                        const o = aObj.objects[kList[i]] || {};
+                        if (!o || !o.hash) continue;
+                        const h2 = String(o.hash).slice(0, 2);
+                        const dest = path.join(objDir, h2, String(o.hash));
+                        try {
+                            if (fs.existsSync(dest)) { const st = fs.statSync(dest); const want = o.size ? o.size : -1; if (want < 0 || st.size === want) continue; }
+                            fs.mkdirSync(path.dirname(dest), { recursive: true });
+                        } catch (e) {}
+                        oList.push({ rel: kList[i], urls: ['https://bmclapi2.bangbang93.com/assets/' + h2 + '/' + o.hash, 'https://download.mcbbs.net/assets/' + h2 + '/' + o.hash, 'https://resources.download.minecraft.net/' + h2 + '/' + o.hash], dest });
+                    }
+                    console.log('[assets] 需要下载对象文件:', oList.length, '/', kList.length);
+                    await dlAssets(oList);
+                }
+            }
+        }
+        if (failLibs.length) {
+            send('error', '文件下载失败（' + failLibs.length + '个）：' + failLibs.slice(0, 5).join('；') + (failLibs.length > 5 ? ' 等' + failLibs.length + '个文件' : ''), 100, 1, 1);
+            try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e2) {}
+            mcInstallAbort = null;
+            return { ok: false, msg: '实例创建失败：' + failLibs.length + '个文件下载失败，已自动删除残缺实例' };
+        }
+        send('done', name, 100, 1, 1);
+        mcInstallAbort = null;
+        return { ok: true, msg: '实例 ' + name + ' 创建完成' };
+    } catch (e) {
+        console.error('[mc-create-instance] 异常:', e && e.message);
+        try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
+        try { event.sender.send('mc-mod-install-progress', { phase: 'done', name: (payload && payload.name) || '', percent: 100 }); } catch (x) {}
+        return { ok: false, msg: '创建实例异常，已自动删除残缺实例：' + ((e && e.message) || '未知错误') };
+    } finally {
+        if (abortSignal && abortSignal.aborted && versionsRoot) {
+            try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
+        }
+        if (abortSignal && abortSignal.aborted) mcInstallAbort = null;
+    }
+});
+
 ipcMain.handle('mc-launch-instance', async (event, payload) => {
     const { spawn } = require('child_process');
     try {
@@ -2603,10 +3179,9 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         let gameDir = folderPath;
         try {
             const gvDir = path.join(folderPath, 'versions', versionId);
-            const gvFiles = fs.readdirSync(gvDir);
-            if (['mods', 'saves', 'config', 'options.txt'].some(f => gvFiles.indexOf(f) >= 0)) {
+            if (fs.existsSync(gvDir)) {
                 gameDir = gvDir;
-                console.log('[mc-launch] 检测到版本隔离布局, gameDir =', gameDir);
+                console.log('[mc-launch] 实例隔离布局, gameDir =', gameDir);
             }
         } catch (e) {}
         let cp = jarPath;
@@ -2642,14 +3217,53 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                     }
                 }
                 if (rel) {
-                    const libPath = path.join(folderPath, 'libraries', rel);
-                    if (fs.existsSync(libPath)) cp += ';' + libPath;
+                    let libFile = path.join(folderPath, 'libraries', rel);
+                    if (!fs.existsSync(libFile)) libFile = path.join(folderPath, 'versions', versionId, 'libraries', rel);
+                    if (fs.existsSync(libFile)) cp += ';' + libFile;
+                }
+                if (lib.downloads && lib.downloads.classifiers) {
+                    const cls = lib.downloads.classifiers;
+                    for (const ck in cls) {
+                        if (ck.indexOf('natives-windows') !== 0 || !cls[ck] || !cls[ck].path) continue;
+                        const nFile = path.join(folderPath, 'libraries', cls[ck].path);
+                        if (!fs.existsSync(nFile)) {
+                            try {
+                                fs.mkdirSync(path.dirname(nFile), { recursive: true });
+                                console.log('[mc-launch] 补下原生库:', cls[ck].path);
+                                await mcRaceDownloadStream([
+                                    'https://bmclapi2.bangbang93.com/maven/' + cls[ck].path,
+                                    'https://download.mcbbs.net/maven/' + cls[ck].path,
+                                    cls[ck].url
+                                ], nFile, null, 'natives:' + cls[ck].path);
+                            } catch (e) { console.warn('[mc-launch] 补下原生库失败:', cls[ck].path, e && e.message); }
+                        }
+                        if (fs.existsSync(nFile)) cp += ';' + nFile;
+                    }
                 }
             }
         }
+        // quilt 需要 launchwrapper 类，profile 缺失或未下载成功时补下并追加 classpath
+        if (String(cfg.id || '').toLowerCase().indexOf('quilt') >= 0 &&
+            !(Array.isArray(cfg.libraries) && cfg.libraries.some((l) => l && l.name && /net\.minecraft:launchwrapper/.test(String(l.name))))) {
+            const lwRel = 'net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar';
+            const lwDest = path.join(folderPath, 'libra' + 'ries', lwRel);
+            if (!fs.existsSync(lwDest)) {
+                try {
+                    fs.mkdirSync(path.dirname(lwDest), { recursive: true });
+                    console.log('[mc-launch] 补下 launchwrapper:', lwRel);
+                    await mcRaceDownloadStream([
+                        'https://bmclapi2.bangbang93.com/maven/' + lwRel,
+                        'https://download.mcbbs.net/maven/' + lwRel,
+                        'https://libraries.minecraft.net/' + lwRel
+                    ], lwDest, null, 'launchwrapper');
+                } catch (e) { console.warn('[mc-launch] 补下 launchwrapper 失败:', e && e.message); }
+            }
+            if (fs.existsSync(lwDest)) cp += ';' + lwDest;
+        }
         const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
         // 从注册表扫描 Java，按实例需求挑版本（launchwrapper 老版本需要 Java 8）
-        const needMajor = cfg.javaVersion && cfg.javaVersion.majorVersion ? cfg.javaVersion.majorVersion : 8;
+        // fabric/quilt profile 常缺 javaVersion 字段，缺失时按 99 处理→优先选最高版本 Java（新版本需要高版本 JDK）
+        const needMajor = cfg.javaVersion && cfg.javaVersion.majorVersion ? cfg.javaVersion.majorVersion : 99;
         const javaList = await mcScanJavaFromRegistry();
         if (!javaList.length) return { ok: false, msg: '未在注册表找到已安装的 Java，请先安装 Java' };
         const picked = mcPickJava(javaList, needMajor);
@@ -2675,7 +3289,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const batContent = '@echo off\r\n' +
             'cd /d ' + q(gameDir) + '\r\n' +
             runLine + '\r\n' +
-            'if errorlevel 1 (\r\n  echo.\r\n  echo [Minecraft] 启动失败，请检查 Java 与版本文件后按任意键关闭。\r\n  pause >nul\r\n)\r\n';
+            'if errorlevel 1 (\r\n  echo.\r\n  echo [Minecraft] 启动遇到错误已崩溃，请查看上方日志后按任意键关闭。\r\n  pause >nul\r\n)\r\n';
         fs.writeFileSync(batPath, iconv.encode(batContent, 'gbk'));
         console.log('[mc-launch] bat:', batPath);
         console.log('[mc-launch] cmd:', runLine);

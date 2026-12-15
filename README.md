@@ -19,14 +19,22 @@
 ---
 ## APP 截图预览
 
-### 首页
+### 首页 与 自定义首页
 <img src="markdown_img/home.png" alt="默认主题首页" width="600">
+<img src="markdown_img/custom_home.png" alt="自定义首页" width="600">
 
 <br>
 
 ### 个性化
 <img src="markdown_img/a1.png" alt="个性化配置页面" width="600">
 <img src="markdown_img/a9.png" alt="个性化配置页面" width="600">
+
+<br>
+
+### Minecraft启动器(正在开发)
+<img src="markdown_img/minecraft_launcher.png" alt="Minecraft启动器" width="600">
+<img src="markdown_img/minecraft_installer.png" alt="Minecraft安装" width="600">
+
 
 <br>
 

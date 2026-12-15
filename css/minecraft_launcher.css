@@ -55,6 +55,10 @@
 }
 .mla-grid-card:hover .mla-resize-handle { opacity: 1; }
 .mla-grid-card.resizing { opacity: .75; }
+body.with-bg .mla-skin3d {
+  background: var(--glass-bg, rgba(255,255,255,.04));
+  border: 1px solid var(--glass-border, rgba(255,255,255,.12));
+}
 
 /* 右侧固定宽度 256px，始终右对齐，垂直三段 */
 .mla-side-right {
@@ -123,6 +127,7 @@
   height: 56px;
   border-radius: 0;
   overflow: hidden;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -134,6 +139,30 @@
   object-fit: cover;
   display: block;
 }
+.mla-skin3d-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+  position: relative;
+  z-index: 2;
+}
+.mla-skin3d .mla-ms-3d {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: 32px;
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: grab;
+  z-index: 1;
+}
+.mla-skin3d .mla-ms-3d:active { cursor: grabbing; }
 .mla-name-row {
   position: relative;
   width: 100%;
@@ -247,6 +276,28 @@
 }
 .mla-instance-title-text { flex: 1; min-width: 0; text-align: left; }
 .mla-instance-title small { display: block; font-size: 11px; font-weight: 400; color: var(--text-secondary, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mla-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mla-title-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--theme, #2a5298);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.mla-title-icon-btn:hover { background: rgba(42,82,152,.25); color: #ddd; }
 
 /* ===== 实例/文件夹双视图 ===== */
 .mla-view {
@@ -256,6 +307,13 @@
   flex-direction: column;
   gap: 8px;
   box-sizing: border-box;
+}
+.mla-view-pop {
+  animation: mlaViewPop .28s ease-out;
+}
+@keyframes mlaViewPop {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .mla-view-switch {
   display: flex;
@@ -317,8 +375,9 @@
 }
 .mla-folder-item {
   display: flex;
-  align-items: center;
-  padding: 8px 10px;
+  align-items: stretch;
+  flex-direction: column;
+  padding: 6px 10px;
   border: none;
   border-radius: 8px;
   background: var(--glass-bg, rgba(255,255,255,.03));
@@ -327,13 +386,53 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  box-sizing: border-box;
+}
+.mla-folder-item:hover { background: rgba(42,82,152,.2); }
+.mla-folder-item.active { background: var(--theme, #2a5298); }
+.mla-folder-item-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mla-folder-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.mla-folder-item.active .mla-folder-item-top { color: #fff; font-weight: 700; }
+.mla-folder-item-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: inherit;
+}
+.mla-folder-item-path {
+  font-size: 10px;
+  color: var(--text-secondary, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mla-folder-item.active .mla-folder-item-path { color: rgba(255,255,255,.65); }
+.mla-folder-item-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   transition: background .15s, color .15s;
 }
-.mla-folder-item:hover { background: rgba(42,82,152,.2); }
-.mla-folder-item.active { background: var(--theme, #2a5298); color: #fff; font-weight: 700; }
+.mla-folder-item-btn:hover { background: rgba(128,128,128,.2); }
+.mla-folder-item.active .mla-folder-item-btn { color: rgba(255,255,255,.8); }
+.mla-folder-item.active .mla-folder-item-btn:hover { background: rgba(255,255,255,.2); }
 .mla-folder-empty {
   flex: 1;
   display: flex;
@@ -854,4 +953,75 @@ body.with-bg .mla-mod-menu {
 body.dark.with-bg .mla-mod-menu {
   background: rgba(29,36,48,.75);
   border-color: var(--glass-border, rgba(255,255,255,.12));
+}
+
+#mla-add-ver-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+.mla-add-ver {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text, #ddd);
+}
+.mla-add-ver:hover { background: rgba(128,128,128,.15); }
+.mla-add-ver.sel { background: var(--theme, #2a5298); color: #fff; }
+.mla-add-ver small { color: var(--text-secondary, #888); font-size: 11px; }
+.mla-add-ver.sel small { color: rgba(255,255,255,.7); }
+.mla-add-lr {
+  padding: 8px 14px;
+  border: 1px solid rgba(128,128,128,.35);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.mla-add-lr:hover { border-color: var(--theme, #2a5298); color: #fff; }
+.mla-add-lr.sel { border-color: var(--theme, #2a5298); background: var(--theme, #2a5298); color: #fff; }
+.mla-add-lr.disabled { opacity: .4; cursor: not-allowed; }
+.mla-add-lr.disabled:hover { border-color: rgba(128,128,128,.35); color: var(--text-secondary, #888); }
+
+.mla-add-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px dashed rgba(128,128,128,.4);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.mla-add-card:hover {
+  border-color: var(--theme, #2a5298);
+  color: var(--text, #ddd);
+  background: rgba(42, 82, 152, .1);
+}
+.mla-add-card-icon { color: var(--theme, #2a5298); }
+
+#mla-add-instance-dialog .modal-content {
+  background: rgba(255,255,255,.75) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+body.dark #mla-add-instance-dialog .modal-content {
+  background: rgba(27,29,36,.75) !important;
 }

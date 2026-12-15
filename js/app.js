@@ -625,8 +625,23 @@
     if (!toast) {
       toast = showToast(String(title), String(message == null ? '' : message), 'download', 0, false);
       if (toast && key) toast.setAttribute('data-key', String(key));
+      if (toast && typeof key === 'string') {
+        if (/^mc:[^:]+$/.test(key)) {
+          toast.classList.add('toast-download-main');
+        } else if (key.indexOf('mc:') === 0) {
+          toast.classList.add('toast-download-sub');
+          var subCancel = toast.querySelector('.toast-cancel');
+          if (subCancel && subCancel.parentNode) subCancel.parentNode.removeChild(subCancel);
+        }
+      }
       var fl = toast && toast.querySelector('.toast-download-fill');
       if (fl) { if (pct <= 0) fl.classList.add('flow'); else fl.style.width = pct + '%'; }
+      if (pct >= 100 && (!/^mc:[^:]+$/.test(String(key || '')) || String(title).indexOf('安装完成') >= 0)) {
+        toast._timing = true;
+        toast.classList.add('timing');
+        toast._duration = 2500;
+        startToastTimer(toast);
+      }
       return toast;
     }
     var titleEl = toast.querySelector('.toast-title');
@@ -641,7 +656,7 @@
       if (pct <= 0) fill.classList.add('flow');
       else fill.classList.remove('flow');
     }
-    if (pct >= 100 && !toast._timing) {
+    if (pct >= 100 && !toast._timing && (!/^mc:[^:]+$/.test(String(key || '')) || String(title).indexOf('安装完成') >= 0)) {
       toast._timing = true;
       toast.classList.add('timing');
       toast._duration = 2500;
