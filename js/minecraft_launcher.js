@@ -436,7 +436,7 @@
       for (var si = 0; si < res.length; si++) sig.push((res[si].id || '') + '\u0000' + (res[si].dir || ''));
       sig.sort();
       var nsig = sig.join('\u0001');
-      if (window._mlaInstSig === nsig) return;
+      if (window._mlaInstSig === nsig && list.children.length) return;
       window._mlaInstSig = nsig;
       mcSelVid = '';
       try { localStorage.removeItem('mcSelVid'); } catch (ex) {}
@@ -1157,7 +1157,7 @@
     }
     function mlaCacheSet(key, d) { try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d: d })); } catch (e) {} }
     var mlaMemVer = null, mlaMemLoaders = {}, mlaFetcingVer = {};
-    function mlaPrefetch() {
+    window.mlaPrefetch = function () {
       if (!API.mcFetchGameVersions || !API.mcFetchLoaders) return;
       API.mcFetchGameVersions().then(function (r) {
         if (!r || !r.ok || !r.rows || !r.rows.length) return;
@@ -1553,7 +1553,7 @@
           nameShowMode();
           renderInstances();
           renderLast();
-          mlaPrefetch();
+          if (window.mlaPrefetch) window.mlaPrefetch();
         }
       }).observe(pageEl, { attributes: true, attributeFilter: ['class'] });
     }

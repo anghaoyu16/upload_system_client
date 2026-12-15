@@ -433,19 +433,72 @@
   var apiFetchSilent = false;
   var apiFetchNoRetry = false;
 
+  var _wlTreeLimitData = {
+    work: { counts: {}, attempted: {} },
+    res: { counts: {}, attempted: {} }
+  };
+  var _wlTreeStopped = { work: false, res: false };
+
+  function wlTreeLimitCfg() {
+    var enabled = localStorage.getItem('wlReconnectLimitEnabled') === 'true';
+    var limit = Math.max(1, parseInt(localStorage.getItem('wlReconnectLimitCount') || '5', 10) || 5);
+    return { enabled: enabled, limit: limit };
+  }
+
+  function wlTreeModuleOf(path) {
+    if (path === '/api/work/tree') return 'work';
+    if (path === '/api/resource/tree') return 'res';
+    return null;
+  }
+
+  function wlTreeRecordFail(mod, url) {
+    var cfg = wlTreeLimitCfg();
+    if (!cfg.enabled) return;
+    var d = _wlTreeLimitData[mod];
+    d.attempted[url] = 1;
+    d.counts[url] = (d.counts[url] || 0) + 1;
+    var keys = Object.keys(d.attempted);
+    if (keys.length && keys.every(function(u) { return d.counts[u] >= cfg.limit; })) {
+      _wlTreeStopped[mod] = true;
+    }
+  }
+
+  function wlTreeReset(mod) {
+    _wlTreeLimitData[mod].counts = {};
+    _wlTreeLimitData[mod].attempted = {};
+    _wlTreeStopped[mod] = false;
+  }
+
+  function wlTreeResetAll() {
+    wlTreeReset('work');
+    wlTreeReset('res');
+  }
+
   async function apiFetch(path, options = {}) {
     const headers = { ...options.headers };
     if (token) headers['Authorization'] = 'Bearer ' + token;
     const isFormData = options.body instanceof FormData;
     var silent = options.silent || apiFetchSilent;
     var noRetry = options.noRetry || apiFetchNoRetry;
+    var wlMod = wlTreeModuleOf(path);
+    if (wlMod && _wlTreeStopped[wlMod]) {
+      var wlErr0 = new Error('重试次数已达上限，已停止自动重连');
+      wlErr0.noRetry = true;
+      throw wlErr0;
+    }
     const doFetch = async (baseUrl) => {
       const opts = { ...options, headers };
       if (isFormData && options.body) {
         opts.body = new FormData();
         for (const [k, v] of options.body.entries()) opts.body.append(k, v);
       }
-      const res = await fetch(baseUrl + path, opts);
+      let res;
+      try {
+        res = await fetch(baseUrl + path, opts);
+      } catch (e) {
+        if (wlMod) wlTreeRecordFail(wlMod, baseUrl);
+        throw e;
+      }
       if (res.status === 401) {
         token = '';
         localStorage.removeItem('token');
@@ -464,13 +517,14 @@
       const text = await res.text();
       let data;
       try { data = JSON.parse(text); } catch (e) {
-        if (res.ok) return text;
+        if (res.ok) { if (wlMod) wlTreeReset(wlMod); return text; }
         const err = new Error(text || '服务器响应异常 (' + res.status + ')');
         err.code = res.status;
         err.noRetry = true;
         throw err;
       }
       if (!res.ok) { const err = new Error(data.error || data.message || '请求失败'); err.code = res.status; err.noRetry = true; throw err; }
+      if (wlMod) wlTreeReset(wlMod);
       return data;
     };
     if (isFormData || noRetry) {
@@ -1903,7 +1957,7 @@
     if (!token) return;
     try {
       const resp = await fetch(getBackend() + '/api/notifications');
-      if (!resp.ok) return;
+      if (!resp.ok) throw new Error('not ok');
       const notifications = await resp.json();
       if (!Array.isArray(notifications) || !notifications.length) return;
       const maxId = Math.max(...notifications.map(n => n.id));
@@ -3691,6 +3745,10 @@
   function toggleAvatarPopup() {
     if (!token) { showLoginModal(); return; }
     const popup = $('avatar-popup');
+    const btn = $('avatar-btn');
+    const r = btn.getBoundingClientRect();
+    popup.style.left = (r.right + 8) + 'px';
+    popup.style.bottom = (window.innerHeight - r.top + 36) + 'px';
     popup.classList.toggle('show');
   }
 
@@ -5321,6 +5379,7 @@
 
     function startNetworkMonitor() {
       var pingFailCount = 0;
+      var pingTimer = null;
       const ping = async () => {
         try {
           const controller = new AbortController();
@@ -5355,16 +5414,16 @@
         }
       };
       ping();
-      setInterval(ping, 5000);
+      pingTimer = setInterval(ping, 5000);
 
       var _lastBackendListStr = JSON.stringify(BACKENDS);
-      setInterval(async function() {
+      var backendTimer = setInterval(async function() {
         try {
           var ctrl = new AbortController();
           var tid = setTimeout(function() { ctrl.abort(); }, 5000);
           var resp = await fetch(getBackend() + '/api/available_backends', { signal: ctrl.signal });
           clearTimeout(tid);
-          if (!resp.ok) return;
+          if (!resp.ok) throw new Error('not ok');
           var data = await resp.json();
           if (!Array.isArray(data) || !data.length) return;
           var lan = data.filter(isLanIP);
@@ -6733,7 +6792,41 @@
         var panel = document.getElementById('panel-' + tabName);
         if (panel) panel.classList.add('active');
         if (tabName === 'storage') initStoragePanel();
+        if (tabName === 'mc') initMcSettingsPanel();
       });
+    }
+
+    var mcSettingsInited_ = false;
+    function initMcSettingsPanel() {
+      if (mcSettingsInited_) return;
+      mcSettingsInited_ = true;
+      var concInp = $('mc-dl-concurrency');
+      var javaSel = $('mc-java-select');
+      if (!concInp || !javaSel) return;
+      if (API.mcGetLauncherSettings) API.mcGetLauncherSettings().then(function(s) {
+        if (!s) return;
+        concInp.value = s.concurrency || 128;
+        var cur = String(s.javaHome || '').toLowerCase();
+        var opts = '<option value="">自动选择</option>';
+        var list = s.javaList || [];
+        for (var i = 0; i < list.length; i++) {
+          var j = list[i];
+          if (!j || !j.home) continue;
+          var label = (j.ver || 'Java ' + (j.major || '?')) + ' - ' + j.home;
+          var v = String(j.home).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          var sel = (cur && String(j.home).toLowerCase() === cur) ? ' selected' : '';
+          opts += '<option value="' + v + '"' + sel + '>' + label + '</option>';
+        }
+        if (opts === '<option value="">自动选择</option>') opts += '<option value="" disabled>未检测到 Java</option>';
+        javaSel.innerHTML = opts;
+        if (typeof setupIpCustomSelector === 'function') setupIpCustomSelector('mc-java-select-btn', 'mc-java-select-menu', 'mc-java-select');
+      }).catch(function() {});
+      var saveMcSettings = function() {
+        var payload = { concurrency: parseInt(concInp.value, 10) || 128, javaHome: javaSel.value || '' };
+        if (API.mcSetLauncherSettings) API.mcSetLauncherSettings(payload);
+      };
+      concInp.addEventListener('change', saveMcSettings);
+      javaSel.addEventListener('change', saveMcSettings);
     }
 
     // 储存面板
@@ -6893,6 +6986,26 @@
         var enabled = showFpsToggle.checked;
         localStorage.setItem('showFpsEnabled', enabled);
         if (enabled) fpsStart(); else fpsStop();
+      });
+    }
+
+    var wlReconnectToggle = $('wl-reconnect-limit-toggle');
+    var wlReconnectInput = $('wl-reconnect-limit-input');
+    if (wlReconnectToggle && wlReconnectInput) {
+      var rcEnabled = localStorage.getItem('wlReconnectLimitEnabled') === 'true';
+      var rcCount = parseInt(localStorage.getItem('wlReconnectLimitCount') || '5', 10);
+      wlReconnectToggle.checked = rcEnabled;
+      wlReconnectInput.value = rcCount;
+      wlReconnectInput.disabled = !rcEnabled;
+      wlReconnectToggle.addEventListener('change', function() {
+        var on = wlReconnectToggle.checked;
+        wlReconnectInput.disabled = !on;
+        localStorage.setItem('wlReconnectLimitEnabled', on);
+        localStorage.setItem('wlReconnectLimitCount', wlReconnectInput.value || '5');
+        wlTreeResetAll();
+      });
+      wlReconnectInput.addEventListener('input', function() {
+        localStorage.setItem('wlReconnectLimitCount', wlReconnectInput.value || '5');
       });
     }
 

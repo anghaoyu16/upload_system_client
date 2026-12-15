@@ -378,7 +378,7 @@ body.demo-mode.demo-cursor-jump #titlebar * { -webkit-app-region: no-drag !impor
   z-index: 9;
 }
 
-#titlebar, #sidebar { transition: transform 0.35s ease, margin-top 0.35s ease, margin-left 0.35s ease; }
+#titlebar, #sidebar { transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1), margin-top 0.7s cubic-bezier(0.4, 0, 0.2, 1), margin-left 0.7s cubic-bezier(0.4, 0, 0.2, 1); }
 body.big-screen-mode #titlebar { transform: translateY(-100%); margin-top: calc(-1 * var(--titlebar-h)); pointer-events: none; }
 body.big-screen-mode #sidebar { transform: translateX(-100%); margin-left: calc(-1 * var(--sidebar-w)); pointer-events: none; }
 body.big-screen-mode #titlebar.big-screen-edge-visible { transform: translateY(0); margin-top: 0; pointer-events: auto; }
@@ -399,8 +399,8 @@ body.big-screen-mode #sidebar.big-screen-edge-visible { transform: translateX(0)
   -ms-overflow-style: none;
   -webkit-app-region: no-drag;
   padding-bottom: 16px;
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
 }
 .sidebar-nav::-webkit-scrollbar { display: none; }
 
@@ -494,8 +494,6 @@ body.big-screen-mode #sidebar.big-screen-edge-visible { transform: translateX(0)
 
 .avatar-popup {
   position: fixed;
-  left: calc(var(--sidebar-w) + 8px);
-  bottom: 16px;
   background: rgba(255,255,255,0.75);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -505,7 +503,7 @@ body.big-screen-mode #sidebar.big-screen-edge-visible { transform: translateX(0)
   z-index: 10001;
   min-width: 180px;
   display: none;
-  animation: popupIn 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: popupIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
 }
 .avatar-popup.show { display: block; }
@@ -517,8 +515,8 @@ body.dark .avatar-popup {
 }
 
 @keyframes popupIn {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .avatar-popup-header {
@@ -2061,7 +2059,7 @@ body.dark #network-overlay .message-box p { color: #a0aec0; }
   color: #666;
   margin: 8px 0;
 }
-#network-overlay .message-box i {
+#network-overlay .message-box i:not(.fa-chevron-down) {
   font-size: 36px;
   color: #e17055;
 }
@@ -2551,6 +2549,38 @@ body.with-bg.no-glass .card {
   font-size: 11px;
   color: var(--text-secondary);
   margin-top: 2px;
+}
+#panel-mc input[type="number"] {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+#panel-mc input[type="number"] {
+  width: 90px;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+#panel-mc input[type="number"]::-webkit-outer-spin-button,
+#panel-mc input[type="number"]::-webkit-inner-spin-button {
+  margin: 0;
+}
+#panel-mc input[type="number"]:focus {
+  border-color: var(--theme, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+body.dark #panel-mc input[type="number"] {
+  background: rgba(15, 17, 22, 0.6);
+}
+body.with-bg #panel-mc input[type="number"] {
+  background: var(--glass-bg);
+  border-color: rgba(128,128,128,0.2);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .color-input-row {
@@ -3370,7 +3400,7 @@ body.with-bg .card-style-adv-preview {
   transition: all 0.2s ease;
   appearance: none;
   -webkit-appearance: none;
-  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%23333333" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
   background-repeat: no-repeat;
   background-position: right 0.8rem center;
   background-size: 14px;
@@ -3380,7 +3410,6 @@ body.dark .ip-selector {
   background-color: #16181c;
   color: #e2e8f0;
   border-color: #2d3748;
-  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%23e2e8f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
 }
 body.dark .ip-selector option {
   background-color: #16181c;
@@ -3430,9 +3459,13 @@ body.with-bg .ip-selector {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.context-menu .ip-selector-btn .fa-chevron-down,
+#network-overlay .ip-selector-btn .fa-chevron-down,
 .ip-selector-btn .fa-chevron-down {
   flex-shrink: 0;
   font-size: 11px;
+  line-height: 1;
+  color: inherit;
   margin-left: 4px;
 }
 .ip-selector-btn:hover { background-color: #eee; border-color: #bbb; }

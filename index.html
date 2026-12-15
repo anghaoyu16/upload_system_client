@@ -1114,6 +1114,7 @@
               <button class="settings-tab" data-tab="xxt"><i class="fa-solid fa-graduation-cap"></i> 学习通</button>
               <button class="settings-tab" data-tab="browser"><i class="fa-solid fa-globe"></i> 浏览器</button>
               <button class="settings-tab" data-tab="mmd"><i class="fa-solid fa-cube"></i> MMD模型</button>
+              <button class="settings-tab" data-tab="mc"><i class="fa-solid fa-gamepad"></i> Minecraft启动器</button>
               <button class="settings-tab" data-tab="developer" id="developer-tab" style="display:none;"><i class="fa-solid fa-code"></i> 开发者选项</button>
               <button class="settings-tab" data-tab="storage"><i class="fa-solid fa-hard-drive"></i> 储存</button>
               <button class="settings-tab" data-tab="about"><i class="fa-solid fa-circle-info"></i> 关于</button>
@@ -1635,6 +1636,19 @@
             </div>
             <div class="settings-item">
               <div>
+                <div class="settings-label">作业与素材服务器连接失败重新连接次数限制</div>
+                <div class="settings-desc">限制连接失败后的自动重连次数，默认 5 次（关闭时不限制重连，默认保持原行为）</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <input type="number" id="wl-reconnect-limit-input" min="1" max="20" value="5" disabled style="width:70px;padding:4px 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);text-align:center;font-size:12px;">
+                <label class="switch">
+                  <input type="checkbox" id="wl-reconnect-limit-toggle">
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div>
                 <div class="settings-label">Ctrl+Alt+Shift+ / - 快速更改窗口透明度</div>
                 <div class="settings-desc">全局快捷键：+ 增加透明度，- 降低透明度（最低1%，最高100%）</div>
               </div>
@@ -1719,6 +1733,31 @@
                 <div class="settings-desc">跳转到小游戏标签页（也可通过协议 anghaoyu16://games/ 触发）</div>
               </div>
               <button class="btn btn-primary" id="open-games-btn" style="padding:6px 14px;font-size:12px;">跳转</button>
+            </div>
+            </div>
+            <div class="settings-panel" id="panel-mc">
+            <div class="settings-item">
+              <div>
+                <div class="settings-label" style="margin-bottom:6px;"><i class="fa-solid fa-download"></i> 下载设置</div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label">并发下载数</div>
+                <div class="settings-desc">同时下载的文件数量，数值越大下载越快但占用更多带宽（1-256）</div>
+              </div>
+              <input type="number" id="mc-dl-concurrency" min="1" max="256" value="128" style="width:90px;text-align:center;padding:6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;">
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-brands fa-java"></i> Java版本</div>
+                <div class="settings-desc">选择启动 Minecraft 使用的 Java，列表来自本地注册表与常见安装目录</div>
+              </div>
+              <div class="ip-selector-w" id="mc-java-select-w" style="width:260px;">
+                <button type="button" class="ip-selector-btn" id="mc-java-select-btn"><span class="ip-selector-val">自动选择</span><i class="fa-solid fa-chevron-down"></i></button>
+                <div class="ip-selector-menu" id="mc-java-select-menu" style="display:none;"></div>
+              </div>
+              <select id="mc-java-select" class="ip-selector" style="display:none;"></select>
             </div>
             </div>
             <div class="settings-panel" id="panel-storage">

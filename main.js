@@ -243,6 +243,12 @@ function mcJavaMajor(ver) {
     }
     return n;
 }
+const mcLauncherCfgPath = path.join(app.getPath('userData'), 'mc-launcher-config.json');
+let mcLauncherConfig = {};
+try { mcLauncherConfig = JSON.parse(fs.readFileSync(mcLauncherCfgPath, 'utf-8')); } catch (e) {}
+function mcSaveLauncherConfig() { try { fs.mkdirSync(path.dirname(mcLauncherCfgPath), { recursive: true }); fs.writeFileSync(mcLauncherCfgPath, JSON.stringify(mcLauncherConfig)); } catch (e) {} }
+function mcGetConcurrency() { const c = parseInt(mcLauncherConfig.concurrency, 10); return Math.max(1, Math.min(256, isNaN(c) ? 128 : c)); }
+
 async function mcScanJavaFromRegistry() {
     const roots = ['HKLM\\SOFTWARE\\JavaSoft', 'HKCU\\SOFTWARE\\JavaSoft', 'HKLM\\SOFTWARE\\WOW6432Node\\JavaSoft'];
     const list = [];
@@ -313,6 +319,17 @@ function mcPickJava(list, needMajor) {
     if (ge.length) return ge[0];
     return supported.slice().sort((a, b) => b.major - a.major)[0];
 }
+ipcMain.handle('mc-get-launcher-settings', async () => {
+    const javaList = await mcScanJavaFromRegistry();
+    return { concurrency: mcGetConcurrency(), javaHome: mcLauncherConfig.javaHome || '', javaList };
+});
+ipcMain.handle('mc-set-launcher-settings', (event, payload) => {
+    const p = payload || {};
+    if (p.concurrency !== undefined) mcLauncherConfig.concurrency = Math.max(1, Math.min(256, parseInt(p.concurrency, 10) || 128));
+    if (typeof p.javaHome === 'string') mcLauncherConfig.javaHome = p.javaHome.trim();
+    mcSaveLauncherConfig();
+    return { ok: true };
+});
 
 function loadFontMetadata() {
     const metaPath = path.join(fontDir, 'meta.json');
@@ -2347,7 +2364,6 @@ const mlaLoaders = [
 ];
 var mlaManifestUrls = [
     'https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json',
-    'https://download.mcbbs.net/mc/game/version_manifest_v2.json',
     'https://launchermeta.mojang.com/mc/game/version_manifest_v2.json'
 ];
 function mlaFetchManifest() {
@@ -2843,7 +2859,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 const art = lib.downloads && lib.downloads.artifact;
                 if (art && art.path && art.url && !/lzma$/.test(art.path)) {
                     rel = art.path;
-                    urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://download.mcbbs.net/maven/' + rel, art.url];
+                    urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://maven.aliyun.com/repository/public/' + rel, art.url];
                 } else if (lib.name && !/lzma$/.test(String(lib.name))) {
                     const parts = String(lib.name).split(':');
                     if (parts.length >= 3) {
@@ -2853,7 +2869,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                         const cls = parts.length >= 4 && parts[3] ? '-' + parts[3] : '';
                         rel = grp + '/' + artN + '/' + ver + '/' + artN + '-' + ver + cls + '.jar';
                         const base = String(lib.url || 'https://libraries.minecraft.net/').replace(/\/+$/, '');
-                        urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://download.mcbbs.net/maven/' + rel, base + '/' + rel];
+                        urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://maven.aliyun.com/repository/public/' + rel, base + '/' + rel];
                     }
                 }
                 const nspNet = lib.downloads && lib.downloads.classifiers ? Object.keys(lib.downloads.classifiers).filter((k) => k.indexOf('natives-windows') === 0) : [];
@@ -2862,7 +2878,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     if (!cl || !cl.path || !cl.url) continue;
                     const cdest = path.join(librariesRoot, cl.path);
                     try { if (fs.existsSync(cdest)) continue; fs.mkdirSync(path.dirname(cdest), { recursive: true }); } catch (e) {}
-                    tasks.push({ rel: cl.path, urls: ['https://bmclapi2.bangbang93.com/maven/' + cl.path, 'https://download.mcbbs.net/maven/' + cl.path, cl.url], dest: cdest });
+                    tasks.push({ rel: cl.path, urls: ['https://bmclapi2.bangbang93.com/maven/' + cl.path, 'https://maven.aliyun.com/repository/public/' + cl.path, cl.url], dest: cdest });
                 }
                 if (!rel) continue;
                 const dest = path.join(librariesRoot, rel);
@@ -2903,7 +2919,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     }
                 }
             };
-            const n = Math.max(1, Math.min(16, total));
+            const n = Math.max(1, Math.min(mcGetConcurrency(), total));
             await Promise.all(Array.from({ length: n }, runner));
         };
         send('start', name, 0, 1, 1);
@@ -2918,7 +2934,6 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         try {
             cfg = await mlaRaceFetch([
                 'https://bmclapi2.bangbang93.com/version/' + encodeURIComponent(vrow.id) + '/json',
-                'https://download.mcbbs.net/version/' + encodeURIComponent(vrow.id) + '/json',
                 vrow.url
             ], 0, abortSignal);
         } catch (e) { return { ok: false, msg: '版本详情下载失败' }; }
@@ -2928,7 +2943,6 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         const jarPath = path.join(versionsRoot, name + '.jar');
         const dl = await mcRaceDownloadStream([
             'https://bmclapi2.bangbang93.com/version/' + encodeURIComponent(vrow.id) + '/client',
-            'https://download.mcbbs.net/version/' + encodeURIComponent(vrow.id) + '/client',
             jarUrl
         ], jarPath, (p) => send('download', name + '.jar', p, 1, 2), name + '.jar', abortSignal);
         if (!dl.ok) { try { fs.unlinkSync(jarPath); } catch (x) {} return { ok: false, msg: '客户端 jar 下载失败：' + dl.error }; }
@@ -3057,6 +3071,52 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 fs.writeFileSync(jsonPath, JSON.stringify(prof));
                 if (!libs.length) { cleanNeo(); return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' }; }
                 await downloadLibsConcurrent(libs);
+                if (!abortSignal || !abortSignal.aborted) {
+                    try {
+                        const fx = (libs || []).find(lb => /installer-extracts/.test(lb.name || ''));
+                        if (fx && prof.data && prof.data.PATCHED && prof.data.BINPATCH) {
+                            const libsRoot = path.join(folderPath, 'libraries');
+                            const parseName = (n) => { const p = String(n).replace(/^\[|\]$/g, '').split(':'); return { g: p[0], a: p[1], v: p[2], c: (p[3] || '').replace('@lzma', '') }; };
+                            const bin = parseName(prof.data.BINPATCH.client || prof.data.BINPATCH);
+                            const binRel = bin.g.replace(/\./g, '/') + '/' + bin.a + '/' + bin.v + '/' + bin.a + '-' + bin.v + '-' + bin.c + '.lzma';
+                            const binFile = path.join(libsRoot, binRel);
+                            if (!fs.existsSync(binFile)) await downloadFile(String(fx.url || '').replace(/\/$/, '') + '/' + binRel, binFile);
+                            if (fs.existsSync(binFile)) {
+                                const pat = parseName(prof.data.PATCHED.client || prof.data.PATCHED);
+                                const patRel = pat.g.replace(/\./g, '/') + '/' + pat.a + '/' + pat.v + '/' + pat.a + '-' + pat.v + '.jar';
+                                const patFile = path.join(libsRoot, patRel);
+                                if (!fs.existsSync(patFile)) {
+                                    const needJb = async () => {
+                                        let jh = (process.env.JAVA_HOME || process.env.JRE_HOME || '');
+                                        if (jh && fs.existsSync(path.join(jh, 'bin', 'java.exe'))) return path.join(jh, 'bin', 'java.exe');
+                                        const jl = await mcScanJavaFromRegistry();
+                                        if (jl && jl.length) return path.join(jl[0].home, 'bin', 'java.exe');
+                                        return 'java';
+                                    };
+                                    const jb = await needJb();
+                                    const itj = path.join(libsRoot, 'net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar');
+                                    if (fs.existsSync(itj)) {
+                                        const proc = (prof.processors || []).find(p => /PROCESS_MINECRAFT_JAR/.test(JSON.stringify(p)));
+                                        if (proc) {
+                                            const argMap = { '{ROOT}': folderPath, '{LIBRARY_DIR}': libsRoot, '{MINECRAFT_JAR}': path.join(versionsRoot, name + '.jar'), '{BINPATCH}': binFile, '{PATCHED}': patFile };
+                                            const aargs = (proc.args || []).map(a => { let s = String(a); for (const k in argMap) s = s.split(k).join(argMap[k]); return s; });
+                                            await new Promise((res, rej) => {
+                                                const hc = spawn(jb, ['-cp', itj, 'net.neoforged.installertools.ConsoleTool'].concat(aargs), { windowsHide: true });
+                                                let cerr = '';
+                                                hc.on('error', rej);
+                                                hc.stderr && hc.stderr.on('data', d => { cerr += d; });
+                                                hc.on('close', (code) => code === 0 ? res() : rej(new Error('installertools 退出码 ' + code + ': ' + cerr)));
+                                            });
+                                            if (fs.existsSync(patFile) && libs.every(lb => !/minecraft-client-patched/.test(lb.name || ''))) {
+                                                libs.push({ name: 'net.neoforged:minecraft-client-patched:' + pat.v, downloads: { artifact: { path: patRel } } });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (neoErr) { console.log('[neo-processor]', neoErr && neoErr.message); }
+                }
             } else {
                 try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {}
                 return { ok: false, msg: loader + ' 暂不支持自动安装，请手动创建' };
@@ -3092,7 +3152,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     else { try { fs.unlinkSync(t.dest); } catch (x) {} failLibs.push(t.rel); send('download', t.rel, 100, li, total); }
                 }
             };
-            const W = Math.min(16, aList.length);
+            const W = Math.min(mcGetConcurrency(), aList.length);
             await Promise.all(new Array(W).fill(0).map(() => runner()));
         };
         {
@@ -3107,7 +3167,6 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     try {
                         const ires = await mlaRaceFetch([
                             'https://bmclapi2.bangbang93.com/assets/indexes/' + aStream + '.json',
-                            'https://download.mcbbs.net/assets/indexes/' + aStream + '.json',
                             (aIdx && aIdx.url) || ('https://piston-meta.mojang.com/mc/assets/' + aStream + '.json')
                         ].filter(Boolean), 0, abortSignal);
                         if (ires && typeof ires === 'object' && ires.objects) { fs.writeFileSync(idxFile, JSON.stringify(ires)); aObj = ires; }
@@ -3126,7 +3185,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                             if (fs.existsSync(dest)) { const st = fs.statSync(dest); const want = o.size ? o.size : -1; if (want < 0 || st.size === want) continue; }
                             fs.mkdirSync(path.dirname(dest), { recursive: true });
                         } catch (e) {}
-                        oList.push({ rel: kList[i], urls: ['https://bmclapi2.bangbang93.com/assets/' + h2 + '/' + o.hash, 'https://download.mcbbs.net/assets/' + h2 + '/' + o.hash, 'https://resources.download.minecraft.net/' + h2 + '/' + o.hash], dest });
+                        oList.push({ rel: kList[i], urls: ['https://bmclapi2.bangbang93.com/assets/' + h2 + '/' + o.hash, 'https://resources.download.minecraft.net/' + h2 + '/' + o.hash], dest });
                     }
                     console.log('[assets] 需要下载对象文件:', oList.length, '/', kList.length);
                     await dlAssets(oList);
@@ -3232,7 +3291,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                                 console.log('[mc-launch] 补下原生库:', cls[ck].path);
                                 await mcRaceDownloadStream([
                                     'https://bmclapi2.bangbang93.com/maven/' + cls[ck].path,
-                                    'https://download.mcbbs.net/maven/' + cls[ck].path,
+                                    'https://maven.aliyun.com/repository/public/' + cls[ck].path,
                                     cls[ck].url
                                 ], nFile, null, 'natives:' + cls[ck].path);
                             } catch (e) { console.warn('[mc-launch] 补下原生库失败:', cls[ck].path, e && e.message); }
@@ -3253,7 +3312,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                     console.log('[mc-launch] 补下 launchwrapper:', lwRel);
                     await mcRaceDownloadStream([
                         'https://bmclapi2.bangbang93.com/maven/' + lwRel,
-                        'https://download.mcbbs.net/maven/' + lwRel,
+                        'https://maven.aliyun.com/repository/public/' + lwRel,
                         'https://libraries.minecraft.net/' + lwRel
                     ], lwDest, null, 'launchwrapper');
                 } catch (e) { console.warn('[mc-launch] 补下 launchwrapper 失败:', e && e.message); }
@@ -3266,7 +3325,10 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const needMajor = cfg.javaVersion && cfg.javaVersion.majorVersion ? cfg.javaVersion.majorVersion : 99;
         const javaList = await mcScanJavaFromRegistry();
         if (!javaList.length) return { ok: false, msg: '未在注册表找到已安装的 Java，请先安装 Java' };
-        const picked = mcPickJava(javaList, needMajor);
+        let picked = null;
+        const cfgJava = String(mcLauncherConfig.javaHome || '').trim();
+        if (cfgJava) picked = javaList.find(j => String(j.home).toLowerCase() === cfgJava.toLowerCase()) || null;
+        if (!picked) picked = mcPickJava(javaList, needMajor);
         if (!picked) return { ok: false, msg: '未找到合适的 Java 版本' };
         const javaBin = path.join(picked.home, 'bin', 'java.exe');
         if (!fs.existsSync(javaBin)) return { ok: false, msg: 'Java 可执行文件不存在: ' + javaBin };

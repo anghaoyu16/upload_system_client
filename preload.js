@@ -248,6 +248,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mcFetchMods: (payload) => ipcRenderer.invoke('mc-fetch-mods', payload),
     mcInstallMod: (payload) => ipcRenderer.invoke('mc-install-mod', payload),
     mcCreateInstance: (payload) => ipcRenderer.invoke('mc-create-instance', payload),
+    mcGetLauncherSettings: () => ipcRenderer.invoke('mc-get-launcher-settings'),
+    mcSetLauncherSettings: (payload) => ipcRenderer.invoke('mc-set-launcher-settings', payload),
     mcOpenInstanceFolder: (folderPath) => ipcRenderer.invoke('mc-open-instance-folder', folderPath),
     mcInstallModCancel: () => ipcRenderer.send('mc-install-mod-cancel'),
     onModInstallProgress: (callback) => ipcRenderer.on('mc-mod-install-progress', (event, info) => callback(info)),
