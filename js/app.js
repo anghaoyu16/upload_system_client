@@ -61,8 +61,8 @@
   let autoStart = localStorage.getItem('autoStart') === 'true';
   let fullscreenStart = false;
   let appTitle = localStorage.getItem('appTitle') || '作业上传系统';
-  let appVersion = 'v1.4.3';
-  let appbetaVersion = '1.4.3_beta_1';
+  let appVersion = 'v1.4.4';
+  let appbetaVersion = '1.4.4_beta_1';
   let betaUpdateEnabled = localStorage.getItem('betaUpdateEnabled') === 'true';
   let downloadHistory = JSON.parse(localStorage.getItem('downloadHistory') || '[]');
   let activeDownloadCount = 0;
@@ -636,6 +636,15 @@
       (copyable ? '<button class="toast-copy" title="复制"><i class="fa-solid fa-copy"></i></button>' : '') +
       '<button class="toast-close"><i class="fa-solid fa-xmark"></i></button>' +
       (isDownload ? '<button class="toast-cancel" title="取消">取消</button>' : '') + '</div>';
+    while (container.childElementCount >= 128) {
+      var evictTarget = null;
+      var allT = container.querySelectorAll('.toast');
+      for (var ei = 0; ei < allT.length; ei++) { if (allT[ei]._timeout) { evictTarget = allT[ei]; break; } }
+      if (!evictTarget) { for (var ej = 0; ej < allT.length; ej++) { if (allT[ej].classList.contains('toast-download')) { evictTarget = allT[ej]; break; } } }
+      if (!evictTarget) evictTarget = allT[0];
+      if (!evictTarget) break;
+      removeToast(evictTarget);
+    }
     container.appendChild(toast);
 
     if (copyable) {
@@ -667,30 +676,54 @@
     return toast;
   }
   window.updateDownloadToast = function (key, title, message, percent) {
-    var pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    var pctRaw = Number(percent);
+    var pct = Math.max(0, Math.min(100, Math.round(pctRaw || 0)));
     var container = $('toast-container');
+    var keyS = String(key || '');
+    var isMainT = /^mc:[^:]+$/.test(keyS);
+    var isTotal = /^mc:[^:]+:overall$/.test(keyS);
+    var headerMode = pctRaw < 0;
     var toast = null;
     if (container) {
       var all = container.querySelectorAll('.toast-download');
       for (var i = 0; i < all.length; i++) {
-        if (all[i].getAttribute('data-key') === String(key)) { toast = all[i]; break; }
+        if (all[i].getAttribute('data-key') === keyS) { toast = all[i]; break; }
       }
     }
+    if (!toast && container) {
+      var clsSel = isMainT ? '.toast-download-main' : (isTotal ? '.toast-download-overall' : '.toast-download-sub');
+      var dlAll = container.querySelectorAll(clsSel);
+      for (var di = 0; di < dlAll.length; di++) {
+        if (!dlAll[di]._timing) { toast = dlAll[di]; break; }
+      }
+      if (!toast && !isMainT && !isTotal) {
+        var dlMain = container.querySelectorAll('.toast-download-main');
+        for (var dm = 0; dm < dlMain.length; dm++) {
+          if (!dlMain[dm]._timing) { toast = dlMain[dm]; break; }
+        }
+        if (!toast && dlMain.length) toast = dlMain[0];
+      }
+    }
+    function clearSubs() {
+      if (!container) return;
+      var subs = container.querySelectorAll('.toast-download-sub, .toast-download-overall');
+      for (var si = 0; si < subs.length; si++) removeToast(subs[si]);
+    }
+    var mainKey = isMainT, mainDone = isMainT && pct >= 100 && String(title).indexOf('安装完成') >= 0;
     if (!toast) {
       toast = showToast(String(title), String(message == null ? '' : message), 'download', 0, false);
-      if (toast && key) toast.setAttribute('data-key', String(key));
-      if (toast && typeof key === 'string') {
-        if (/^mc:[^:]+$/.test(key)) {
-          toast.classList.add('toast-download-main');
-        } else if (key.indexOf('mc:') === 0) {
-          toast.classList.add('toast-download-sub');
-          var subCancel = toast.querySelector('.toast-cancel');
-          if (subCancel && subCancel.parentNode) subCancel.parentNode.removeChild(subCancel);
-        }
+      if (toast && key) toast.setAttribute('data-key', keyS);
+      if (toast) {
+        if (isMainT) toast.classList.add('toast-download-main');
+        else if (isTotal) toast.classList.add('toast-download-overall');
+        else toast.classList.add('toast-download-sub');
       }
+      var tr0 = toast && toast.querySelector('.toast-download-track');
+      if (tr0) tr0.style.display = headerMode ? 'none' : '';
       var fl = toast && toast.querySelector('.toast-download-fill');
       if (fl) { if (pct <= 0) fl.classList.add('flow'); else fl.style.width = pct + '%'; }
-      if (pct >= 100 && (!/^mc:[^:]+$/.test(String(key || '')) || String(title).indexOf('安装完成') >= 0)) {
+      if (mainDone) {
+        clearSubs();
         toast._timing = true;
         toast.classList.add('timing');
         toast._duration = 2500;
@@ -704,17 +737,25 @@
     if (msgEl) msgEl.textContent = String(message == null ? '' : message);
     var track = toast.querySelector('.toast-download-track');
     var fill = toast.querySelector('.toast-download-fill');
-    if (track) track.style.display = '';
+    if (track) track.style.display = headerMode ? 'none' : '';
     if (fill) {
       fill.style.width = pct + '%';
       if (pct <= 0) fill.classList.add('flow');
       else fill.classList.remove('flow');
     }
-    if (pct >= 100 && !toast._timing && (!/^mc:[^:]+$/.test(String(key || '')) || String(title).indexOf('安装完成') >= 0)) {
+    if (mainDone && !toast._timing) {
       toast._timing = true;
       toast.classList.add('timing');
       toast._duration = 2500;
       startToastTimer(toast);
+    }
+    if (mainDone) clearSubs();
+    if (container) {
+      var clsDrop = toast && toast.classList.contains('toast-download-main') ? '.toast-download-main' : (toast && toast.classList.contains('toast-download-overall') ? '.toast-download-overall' : '.toast-download-sub');
+      var dlAll2 = container.querySelectorAll(clsDrop);
+      for (var di2 = 0; di2 < dlAll2.length; di2++) {
+        if (dlAll2[di2] !== toast) removeToast(dlAll2[di2]);
+      }
     }
     return toast;
   };
@@ -14061,9 +14102,9 @@
   var disableCall = localStorage.getItem('disableCall') === 'true';
   var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
   var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
-  var showMinecraftTab = localStorage.getItem('showMinecraftTab') === 'true';
+  var showMinecraftTab = localStorage.getItem('showMinecraftTab') !== 'false';
   var showWidgetsTab = localStorage.getItem('showWidgetsTab') === 'true';
-  var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') === 'true';
+  var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') !== 'false';
   var showAppearanceTab = localStorage.getItem('showAppearanceTab') !== 'false';
   var showBrowserTab = localStorage.getItem('showBrowserTab') !== 'false';
   var showAnnouncementsTab = localStorage.getItem('showAnnouncementsTab') !== 'false';

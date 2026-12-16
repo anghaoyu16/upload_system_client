@@ -93,8 +93,7 @@
       catch (e) { done(null, false); }
     };
     if (!name) {
-      fetch('https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5')
-        .then(function (r) { return r.status === 200 ? r.json() : null; }).then(parse).catch(function () { done(null); });
+      done('https://minotar.net/skin/MHF_Steve', false);
       return;
     }
     fetch('https://api.mojang.com/users/profiles/minecraft/' + encodeURIComponent(name))
@@ -109,13 +108,21 @@
   function msSkin(img, url) { if (!img) return; if (!url) { officialSkin('', function (u) { skin(img, u); }); return; } skin(img, url); }
   function headAvatar(img, name) {
     if (!img) return;
-    var n = (typeof name === 'string' ? name : '').trim() || 'steve';
+    var n = (typeof name === 'string' ? name : '').trim() || 'MHF_Steve';
+    if (n === 'steve') n = 'MHF_Steve';
     var key = 'mcHead_' + n;
     try { var h = localStorage.getItem(key); if (h) { img.onerror = null; img.src = h; return; } } catch (e) {}
-    var url = 'https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/64';
+    var urls = [
+      'https://minotar.net/avatar/' + encodeURIComponent(n) + '/64',
+      'https://minotar.net/helm/' + encodeURIComponent(n) + '/64',
+      'https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/64'
+    ];
+    var idx = 0;
     var t = 0;
     function go() {
       t++;
+      if (t > 4) { img.onerror = null; return; }
+      if (idx >= urls.length) { img.onerror = null; return; }
       var im = new Image();
       im.crossOrigin = 'anonymous';
       im.onload = function () {
@@ -128,10 +135,10 @@
           try { localStorage.setItem(key, dv); } catch (e) {}
           img.onerror = null;
           img.src = dv;
-        } catch (e) { if (t < 3) setTimeout(go, 300); else img.onerror = null; }
+        } catch (e) { setTimeout(go, 300); }
       };
-      im.onerror = function () { if (t < 3) setTimeout(go, 300); else img.onerror = null; };
-      im.src = url;
+      im.onerror = function () { idx++; setTimeout(go, 300); };
+      im.src = urls[idx];
     }
     go();
   }
@@ -161,7 +168,7 @@
       if (pBox) pBox.style.display = 'none';
       if (loginBtn) loginBtn.style.display = '';
     }
-    mlaEnsure3D(prof && prof.username ? prof.username : '');
+    mlaEnsure3D(tab === 'microsoft' && prof && prof.username ? prof.username : '');
   }
 
   var mla3d = null;
@@ -186,7 +193,7 @@
     var g = new THREE.Group();
     var head = mlaBox(THREE, img, 8, 8, 8, {
       top: [8, 0, 8, 8], bottom: [16, 0, 8, 8],
-      right: [0, 8, 8, 8], left: [16, 8, 8, 8],
+      right: [16, 8, 8, 8], left: [0, 8, 8, 8],
       front: [8, 8, 8, 8], back: [24, 8, 8, 8]
     });
     head.position.y = 28; g.add(head);
@@ -197,9 +204,9 @@
     });
     body.position.y = 18; g.add(body);
     var aw = slim ? 3 : 4;
-    var arm = slim ? [44, 16, 3, 4] : [44, 16, 4, 4], armB = slim ? [48, 16, 3, 4] : [48, 16, 4, 4];
-    var armR = slim ? [40, 20, 3, 12] : [40, 20, 4, 12], armF = slim ? [44, 20, 3, 12] : [44, 20, 4, 12];
-    var armL = slim ? [48, 20, 3, 12] : [48, 20, 4, 12], armK = slim ? [52, 20, 3, 12] : [52, 20, 4, 12];
+    var arm = slim ? [44, 16, 3, 4] : [44, 16, 4, 4], armB = slim ? [47, 16, 3, 4] : [48, 16, 4, 4];
+    var armR = slim ? [40, 20, 3, 12] : [40, 20, 4, 12], armF = slim ? [43, 20, 3, 12] : [44, 20, 4, 12];
+    var armL = slim ? [46, 20, 3, 12] : [48, 20, 4, 12], armK = slim ? [49, 20, 3, 12] : [52, 20, 4, 12];
     var ar = mlaBox(THREE, img, aw, 12, 4, {
       top: arm, bottom: armB, right: armR, left: armL, front: armF, back: armK
     });
@@ -220,37 +227,51 @@
     ll.position.set(-2, 6, 0); g.add(ll);
     if (img.height >= 64) {
       var oh = mlaBox(THREE, img, 8.5, 8.5, 8.5, {
-        top: [32, 0, 8, 8], bottom: [40, 0, 8, 8],
+        top: [40, 0, 8, 8], bottom: [48, 0, 8, 8],
         right: [48, 8, 8, 8], left: [32, 8, 8, 8],
         front: [40, 8, 8, 8], back: [56, 8, 8, 8]
       });
       oh.position.y = 28; g.add(oh);
       var ob = mlaBox(THREE, img, 8.5, 12.5, 4.5, {
-        top: [44, 16, 8, 4], bottom: [52, 16, 8, 4],
-        right: [32, 20, 4, 12], left: [48, 20, 4, 12],
-        front: [40, 20, 8, 12], back: [56, 20, 8, 12]
+        top: [20, 32, 8, 4], bottom: [28, 32, 8, 4],
+        right: [16, 36, 4, 12], left: [28, 36, 4, 12],
+        front: [20, 36, 8, 12], back: [32, 36, 8, 12]
       });
       ob.position.y = 18; g.add(ob);
-      var oy = img.width > 64 ? 64 : 0;
-      var awx = aw + 0.5;
-      var oar = mlaBox(THREE, img, awx, 12.5, 4.5, {
-        top: [44, 16 + oy, aw, 4], bottom: [48, 16 + oy, aw, 4],
-        right: [40, 20 + oy, aw, 12], left: [48, 20 + oy, aw, 12],
-        front: [44, 20 + oy, aw, 12], back: [52, 20 + oy, aw, 12]
+      var oar = mlaBox(THREE, img, aw + 0.5, 12.5, 4.5, {
+        top: [44, 32, aw, 4], bottom: slim ? [47, 32, aw, 4] : [48, 32, aw, 4],
+        right: [40, 36, aw, 12], left: slim ? [46, 36, aw, 12] : [48, 36, aw, 12],
+        front: slim ? [43, 36, aw, 12] : [44, 36, aw, 12], back: slim ? [49, 36, aw, 12] : [52, 36, aw, 12]
       });
-      oar.position.set(4.25 + awx / 2, 18, 0); g.add(oar);
-      var oal = mlaBox(THREE, img, awx, 12.5, 4.5, {
-        top: [44, 16 + oy, aw, 4], bottom: [48, 16 + oy, aw, 4],
-        right: [48, 20 + oy, aw, 12], left: [40, 20 + oy, aw, 12],
-        front: [44, 20 + oy, aw, 12], back: [52, 20 + oy, aw, 12]
+      oar.position.set(4 + (aw + 0.5) / 2, 18, 0); g.add(oar);
+      var oal = mlaBox(THREE, img, aw + 0.5, 12.5, 4.5, {
+        top: [44, 32, aw, 4].concat(1), bottom: (slim ? [47, 32, aw, 4] : [48, 32, aw, 4]).concat(1),
+        right: (slim ? [46, 36, aw, 12] : [48, 36, aw, 12]).concat(1), left: (slim ? [40, 36, aw, 12] : [40, 36, aw, 12]).concat(1),
+        front: (slim ? [43, 36, aw, 12] : [44, 36, aw, 12]).concat(1), back: (slim ? [49, 36, aw, 12] : [52, 36, aw, 12]).concat(1)
       });
-      oal.position.set(-(4.25 + awx / 2), 18, 0); g.add(oal);
+      oal.position.set(-(4 + (aw + 0.5) / 2), 18, 0); g.add(oal);
+      var olr = mlaBox(THREE, img, 4.5, 12.5, 4.5, {
+        top: [4, 32, 4, 4], bottom: [8, 32, 4, 4],
+        right: [0, 36, 4, 12], left: [8, 36, 4, 12],
+        front: [4, 36, 4, 12], back: [12, 36, 4, 12]
+      });
+      olr.position.set(2, 6, 0); g.add(olr);
+      var oll = mlaBox(THREE, img, 4.5, 12.5, 4.5, {
+        top: [4, 32, 4, 4].concat(1), bottom: [8, 32, 4, 4].concat(1),
+        right: [8, 36, 4, 12].concat(1), left: [0, 36, 4, 12].concat(1),
+        front: [4, 36, 4, 12].concat(1), back: [12, 36, 4, 12].concat(1)
+      });
+      oll.position.set(-2, 6, 0); g.add(oll);
     }
     return g;
   }
   async function mlaEnsure3D(name) {
     var canvas = $('mla-ms-3d');
     if (!canvas) return;
+    if (mla3d) {
+      if (mla3d.obj) { mla3d.scene.remove(mla3d.obj); mla3d.obj = null; }
+      mla3d.ren.render(mla3d.scene, mla3d.cam);
+    }
     try {
       var THREE = await import('three');
       var oc = await import('three/addons/controls/OrbitControls.js');
@@ -293,18 +314,37 @@
           mla3d.ren.render(mla3d.scene, mla3d.cam);
         })();
       }
+      if (!mla3d.obj) {
+        var gc2 = document.createElement('canvas'); gc2.width = 64; gc2.height = 64;
+        var g2 = gc2.getContext('2d'); g2.fillStyle = '#9a9a9a'; g2.fillRect(0, 0, 64, 64);
+        mla3d.obj = mlaChar(THREE, gc2, true);
+        var skg = gridCards['skin3d'] && gridCards['skin3d'].s ? (gridCards['skin3d'].s / 100) : 1;
+        mla3d.obj.scale.setScalar(0.72 * skg);
+        mla3d.scene.add(mla3d.obj);
+        if (mla3d.resize) mla3d.resize();
+      }
       var nameKey = ((name || '').trim() || 'steve');
+      var isDefaultSteve = !name;
       var info = await new Promise(function (resolve) {
         officialSkin(name || '', function (u, slim) { resolve(u ? { url: u, slim: !!slim } : null); });
       });
-      if (!info) return;
+      if (!info) info = { url: 'https://minotar.net/skin/MHF_Steve', slim: false };
       var skinKey = 'mcSkin_' + encodeURIComponent(info.url);
       var slimKey = 'mcSkinSlim_' + encodeURIComponent(info.url);
-      var slimFlag = !!info.slim;
-      try { var so = JSON.parse(localStorage.getItem(slimKey) || 'null'); if (so) slimFlag = !!so.s; } catch (e) {}
+      var slimFlag = isDefaultSteve ? true : !!info.slim;
+      if (!isDefaultSteve) { try { var so = JSON.parse(localStorage.getItem(slimKey) || 'null'); if (so) slimFlag = !!so.s; } catch (e) {} }
       function setObj(imgx, slimx) {
+        var src = imgx;
+        if (src && src.naturalHeight === 32) {
+          var cvf = document.createElement('canvas');
+          cvf.width = 64; cvf.height = 64;
+          var gf = cvf.getContext('2d');
+          gf.imageSmoothingEnabled = false;
+          gf.drawImage(src, 0, 0, 64, 32, 0, 0, 64, 32);
+          src = cvf;
+        }
         if (mla3d.obj) mla3d.scene.remove(mla3d.obj);
-        mla3d.obj = mlaChar(THREE, imgx, !!slimx);
+        mla3d.obj = mlaChar(THREE, src, !!slimx);
         var skSm2 = gridCards['skin3d'] && gridCards['skin3d'].s ? (gridCards['skin3d'].s / 100) : 1;
         mla3d.obj.scale.setScalar(0.72 * skSm2);
         mla3d.scene.add(mla3d.obj);
@@ -328,9 +368,17 @@
         }
       }
       var img = await new Promise(function (resolve, reject) {
-        var im = new Image(); im.crossOrigin = 'anonymous';
-        im.onload = function () { resolve(im); }; im.onerror = function () { reject(); };
-        im.src = info.url;
+        var urls = [info.url];
+        if (!name) urls.push('https://minotar.net/skin/MHF_Steve', 'https://mc-heads.net/skin/MHF_Steve');
+        var i = 0;
+        function load() {
+          if (i >= urls.length) { reject(); return; }
+          var im = new Image(); im.crossOrigin = 'anonymous';
+          im.onload = function () { resolve(im); };
+          im.onerror = function () { i++; load(); };
+          im.src = urls[i];
+        }
+        load();
       }).catch(function () { return null; });
       if (!img) return;
       var durl = '';
@@ -867,14 +915,10 @@
       var raw = JSON.parse(localStorage.getItem('mlaGridCards') || 'null');
       if (raw && typeof raw === 'object') gridCards = raw;
     } catch (e) { gridCards = {}; }
-    if (!gridCards.instmods) {
-      var base = gridCards.mods || { c: 1, r: 1 };
-      gridCards.instmods = { c: Math.min(base.c + 6, GRID_COLS - 5 + 1), r: base.r };
-    }
-    if (!gridCards.skin3d) {
-      var mb = gridCards.mods || gridCards.last || { c: 1, r: 1 };
-      gridCards.skin3d = { c: 1, r: Math.min(mb.r + 9, GRID_ROWS - 6 + 1) };
-    }
+    if (!gridCards.mods) gridCards.mods = { c: 1, r: 1, w: 6, h: 6 };
+    if (!gridCards.instmods) gridCards.instmods = { c: 8, r: 1, w: 6, h: 6 };
+    if (!gridCards.last) gridCards.last = { c: 1, r: 7, w: 5, h: 3 };
+    if (!gridCards.skin3d) gridCards.skin3d = { c: 8, r: 7, w: 6, h: 4 };
   }
   function gridSave() { try { localStorage.setItem('mlaGridCards', JSON.stringify(gridCards)); } catch (e) {} }
   function gridSizeOf(card, id) {
@@ -1386,26 +1430,47 @@
           var ni2 = $('mla-add-name-input');
           if (ni2 && ni2._auto) ni2.value = ver;
           var lc = mlaMemLoaders[ver];
-          if (lc) { mlaRenderLoaders(ll, lc); mlaFetcingVer[ver] = false; return; }
+          var lcOk = lc && !lc.some(function (y) { return y && y.pending; }) && lc.some(function (y) { return y && y.available; });
+          if (lcOk) { mlaRenderLoaders(ll, lc); mlaFetcingVer[ver] = false; return; }
+          if (lc && !lcOk) delete mlaMemLoaders[ver];
           if (mlaFetcingVer[ver]) return;
           mlaFetcingVer[ver] = true;
-          mlaRenderLoaders(ll, [
+          var plist = [
             { name: 'fabric', label: 'Fabric', available: false, latest: '' },
             { name: 'neoforge', label: 'NeoForge', available: false, latest: '' },
             { name: 'forge', label: 'Forge', available: false, latest: '' },
             { name: 'quilt', label: 'Quilt', available: false, latest: '', pending: true }
-          ]);
+          ];
+          mlaRenderLoaders(ll, plist);
+          var partOff = null;
+          if (API.onMcLoadersPart) partOff = API.onMcLoadersPart(function (pd) {
+            if (!pd || pd.version !== ver || !mlaFetcingVer[ver] || !pd.loader) return;
+            var from = (mlaMemLoaders[ver] && mlaMemLoaders[ver].length ? mlaMemLoaders[ver].slice() : plist.slice());
+            var hit = false;
+            for (var pi = 0; pi < from.length; pi++) {
+              if (from[pi].name === pd.loader.name) { from[pi] = pd.loader; hit = true; break; }
+            }
+            if (!hit) from.push(pd.loader);
+            mlaMemLoaders[ver] = from;
+            var still = from.some(function (x) { return x && x.pending; });
+            if (!still) from = from.map(function (x) { x.pending = false; return x; });
+            var sv3 = document.querySelector('.mla-add-ver.sel');
+            if (sv3 && sv3.getAttribute('data-ver') === ver) mlaRenderLoaders(ll, from);
+          });
           API.mcFetchLoaders(ver).then(function (lr) {
-            if (!lr || !lr.ok) { mlaFetcingVer[ver] = false; ll.innerHTML = '<div class="mla-mod-empty">获取启动器失败</div>'; return; }
+            if (!lr || !lr.ok) { mlaFetcingVer[ver] = false; if (typeof partOff === 'function') partOff(); ll.innerHTML = '<div class="mla-mod-empty">获取启动器失败</div>'; return; }
             var lds = (lr && lr.list) || [];
-            if (!lds.length) { mlaFetcingVer[ver] = false; ll.innerHTML = '<div class="mla-mod-empty">无可用启动器</div>'; return; }
             mlaFetcingVer[ver] = false;
+            if (typeof partOff === 'function') partOff();
+            if (!lds.length) { ll.innerHTML = '<div class="mla-mod-empty">无可用启动器</div>'; return; }
             mlaMemLoaders[ver] = lds;
             var sv2 = document.querySelector('.mla-add-ver.sel');
             if (sv2 && sv2.getAttribute('data-ver') === ver) mlaRenderLoaders(ll, lds);
-          }).catch(function () { mlaFetcingVer[ver] = false; ll.innerHTML = '<div class="mla-mod-empty">获取启动器失败</div>'; });
+          }).catch(function () { mlaFetcingVer[ver] = false; if (typeof partOff === 'function') partOff(); ll.innerHTML = '<div class="mla-mod-empty">获取启动器失败</div>'; });
         });
       });
+      var fe = vl.querySelector('.mla-add-ver');
+      if (fe && !vl.querySelector('.mla-add-ver.sel')) { fe.classList.add('sel'); if (fe.click) fe.click(); }
     }
     var mlaOrder = { fabric: 1, neoforge: 2, forge: 3, quilt: 4 };
     function mlaRenderLoaders(ll, lds) {
@@ -1694,6 +1759,12 @@
     if (pageEl) {
       new MutationObserver(function () {
         if (pageEl.classList.contains('active')) {
+          var appEl = document.querySelector('.mla-app');
+          if (appEl) {
+            appEl.classList.remove('mla-fade-in');
+            void appEl.offsetWidth;
+            appEl.classList.add('mla-fade-in');
+          }
           readFolders();
           mcActiveFolder = localStorage.getItem('mcActiveFolder') || '';
           mcOfflineName = localStorage.getItem('mcOfflineName') || '';

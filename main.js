@@ -228,9 +228,12 @@ function mcGetUuid(profileOrName, isOnline) {
 // ======== Java 注册表扫描与版本匹配 ========
 function mcRegQuery(key, extra) {
     return new Promise((resolve) => {
-        execFile('reg', ['query'].concat(String(key).split(' ')).concat(extra || []), { windowsHide: true }, (err, stdout) => {
-            resolve(err ? '' : String(stdout || ''));
+        let timer = null;
+        const done = (v) => { if (timer) clearTimeout(timer); resolve(v); };
+        const cp = execFile('reg', ['query'].concat(String(key).split(' ')).concat(extra || []), { windowsHide: true }, (err, stdout) => {
+            done(err ? '' : String(stdout || ''));
         });
+        if (cp) timer = setTimeout(() => { try { cp.kill(); } catch (e) {} done(''); }, 5000);
     });
 }
 function mcJavaMajor(ver) {
@@ -2444,7 +2447,9 @@ ipcMain.handle('mc-fetch-loaders', async (event, gameVersion) => {
             console.log('[loaders][' + ld.label + '] 检查异常: ' + ((e && e.message) || e));
         }
         console.log('[loaders][' + ld.label + '] 结果: available=' + avail + ', latest=' + latest);
-        list.push({ name: ld.name, label: ld.label, available: avail, latest: latest, stableLatest: stableLatest });
+        const part = { name: ld.name, label: ld.label, available: avail, latest: latest, stableLatest: stableLatest, versions: verArr };
+        list.push(part);
+        try { if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('mc-loaders-part', { version: gameVersion, loader: part }); } catch (e) {}
     }
     await Promise.all(mlaLoaders.map(check));
     console.log('[loaders] <<< 完成: gameVersion=' + gameVersion + ' -> ' + list.map((l) => l.label + '=' + l.available).join(', '));
@@ -2686,7 +2691,13 @@ async function mcRaceDownloadStream(urls, destPath, sendProgress, progName, sign
             return mlaSourceProbe(u, signal).then(function (b) { return { url: u, bps: b }; })
                 .catch(function () { return { url: u, bps: -1 }; });
         }));
-        timed.sort(function (a, b) { return b.bps - a.bps; });
+        // 用户要求 bmclapi2 源优先（实测 N/A 不代表不可用），其余再按实测速度排序
+        timed.sort(function (a, b) {
+            const aB = /bmclapi2\.bangbang93\.com/.test(a.url);
+            const bB = /bmclapi2\.bangbang93\.com/.test(b.url);
+            if (aB !== bB) return aB ? -1 : 1;
+            return b.bps - a.bps;
+        });
         list = timed.map(function (t) { return t.url; });
         console.log('[dl] 源实测速度(MB/s):', timed.map(function (t) { return (t.bps > 0 ? (t.bps / 1048576).toFixed(1) : 'N/A') + ':' + t.url.split('/').slice(2, 3).join(''); }).join(' | '));
     }
@@ -2900,7 +2911,10 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     let ld = null;
                     for (let rtry = 0; rtry < 3; rtry++) {
                         if (abortSignal && abortSignal.aborted) break;
-                        ld = await mcRaceDownloadStream(t.urls, t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal);
+                        ld = null;
+                        for (var uiX = 0; uiX < t.urls.length && !(ld && ld.ok) && !abortSignal.aborted; uiX++) {
+                            try { ld = await mcDownloadStream(t.urls[uiX], t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal, 60000); } catch (eX) { ld = null; }
+                        }
                         if (ld.ok || (abortSignal && abortSignal.aborted)) break;
                         console.warn('[lib-dl] 失败重试', rtry + 1, t.rel, '->', ld && ld.error);
                         if (rtry < 2) {
@@ -2941,10 +2955,12 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         const jarUrl = cfg && cfg.downloads && cfg.downloads.client && cfg.downloads.client.url;
         if (!jarUrl) return { ok: false, msg: '版本配置缺少客户端 jar' };
         const jarPath = path.join(versionsRoot, name + '.jar');
-        const dl = await mcRaceDownloadStream([
+        const jarSrcs = [
             'https://bmclapi2.bangbang93.com/version/' + encodeURIComponent(vrow.id) + '/client',
             jarUrl
-        ], jarPath, (p) => send('download', name + '.jar', p, 1, 2), name + '.jar', abortSignal);
+        ];
+        console.log('[jar-dl] 主客户端 jar 下载源:', JSON.stringify(jarSrcs, null, 2));
+        const dl = await mcRaceDownloadStream(jarSrcs, jarPath, (p) => send('download', name + '.jar', p, 1, 2), name + '.jar', abortSignal);
         if (!dl.ok) { try { fs.unlinkSync(jarPath); } catch (x) {} return { ok: false, msg: '客户端 jar 下载失败：' + dl.error }; }
         const jsonPath = path.join(versionsRoot, name + '.json');
         if (cfg && typeof cfg === 'object') cfg.id = name;
@@ -3080,7 +3096,24 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                             const bin = parseName(prof.data.BINPATCH.client || prof.data.BINPATCH);
                             const binRel = bin.g.replace(/\./g, '/') + '/' + bin.a + '/' + bin.v + '/' + bin.a + '-' + bin.v + '-' + bin.c + '.lzma';
                             const binFile = path.join(libsRoot, binRel);
-                            if (!fs.existsSync(binFile)) await downloadFile(String(fx.url || '').replace(/\/$/, '') + '/' + binRel, binFile);
+                            if (!fs.existsSync(binFile)) {
+                                console.log('[neo-bpatch] lzma 下载开始:', binRel);
+                                const dlLzma = async (u) => {
+                                    const r = await Promise.race([
+                                        mcDownloadStream(u, binFile, null, binRel, abortSignal, 25000),
+                                        new Promise((r2) => setTimeout(() => r2({ ok: false, error: '总超时25s' }), 25000))
+                                    ]);
+                                    console.log('[neo-bpatch] lzma 源结果:', u, r.ok, r.error || '');
+                                    return r;
+                                };
+                                let bdl = null;
+                                const lzSrcs = [String(fx.url || '').replace(/\/$/, '') + '/' + binRel, 'https://maven.aliyun.com/repository/public/' + binRel];
+                                if (!abortSignal || !abortSignal.aborted) {
+                                    for (var lzi = 0; lzi < lzSrcs.length && !(bdl && bdl.ok); lzi++) bdl = await dlLzma(lzSrcs[lzi]);
+                                }
+                                if (bdl && bdl.ok) console.log('[neo-bpatch] lzma 下载成功:', binRel);
+                                else if (!(abortSignal && abortSignal.aborted)) console.error('[neo-bpatch] lzma 下载失败:', binRel, bdl && bdl.error);
+                            }
                             if (fs.existsSync(binFile)) {
                                 const pat = parseName(prof.data.PATCHED.client || prof.data.PATCHED);
                                 const patRel = pat.g.replace(/\./g, '/') + '/' + pat.a + '/' + pat.v + '/' + pat.a + '-' + pat.v + '.jar';
@@ -3095,21 +3128,47 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                                     };
                                     const jb = await needJb();
                                     const itj = path.join(libsRoot, 'net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar');
+                                    if (!fs.existsSync(itj)) {
+                                        console.log('[neo-bpatch] installertools fatjar 缺失，尝试下载...');
+                                        const itjRel = 'net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar';
+                                        const it1 = await mcDownloadStream('https://maven.neoforged.net/releases/' + itjRel, itj, null, itjRel, abortSignal, 90000);
+                                        const it2 = (it1 && it1.ok) ? it1 : await mcDownloadStream('https://maven.aliyun.com/repository/public/' + itjRel, itj, null, itjRel, abortSignal, 90000);
+                                        if (it2.ok) console.log('[neo-bpatch] installertools fatjar 下载成功');
+                                        else console.error('[neo-bpatch] installertools fatjar 下载失败:', it2 && it2.error);
+                                    }
                                     if (fs.existsSync(itj)) {
                                         const proc = (prof.processors || []).find(p => /PROCESS_MINECRAFT_JAR/.test(JSON.stringify(p)));
                                         if (proc) {
                                             const argMap = { '{ROOT}': folderPath, '{LIBRARY_DIR}': libsRoot, '{MINECRAFT_JAR}': path.join(versionsRoot, name + '.jar'), '{BINPATCH}': binFile, '{PATCHED}': patFile };
                                             const aargs = (proc.args || []).map(a => { let s = String(a); for (const k in argMap) s = s.split(k).join(argMap[k]); return s; });
+                                            console.log('[neo-bpatch] 启动 installertools: java', ['-cp', itj, 'net.neoforged.installertools.ConsoleTool'].concat(aargs).join(' '));
                                             await new Promise((res, rej) => {
                                                 const hc = spawn(jb, ['-cp', itj, 'net.neoforged.installertools.ConsoleTool'].concat(aargs), { windowsHide: true });
                                                 let cerr = '';
-                                                hc.on('error', rej);
-                                                hc.stderr && hc.stderr.on('data', d => { cerr += d; });
-                                                hc.on('close', (code) => code === 0 ? res() : rej(new Error('installertools 退出码 ' + code + ': ' + cerr)));
+                                                let done = false;
+                                                const timer = setTimeout(() => {
+                                                    if (done) return;
+                                                    done = true;
+                                                    try { hc.kill(); } catch (e) {}
+                                                    rej(new Error('installertools 执行超时(120s): ' + (cerr || '无输出')));
+                                                }, 120000);
+                                                hc.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); rej(e); } });
+                                                hc.stdout && hc.stdout.on('data', d => { const s = String(d); if (!done) console.log('[neo-bpatch:out]', s.trim()); });
+                                                hc.stderr && hc.stderr.on('data', d => { const s = String(d); cerr += s; if (!done) console.error('[neo-bpatch:err]', s.trim()); });
+                                                hc.on('close', (code) => {
+                                                    if (done) return;
+                                                    done = true;
+                                                    clearTimeout(timer);
+                                                    code === 0 ? res() : rej(new Error('installertools 退出码 ' + code + ': ' + cerr));
+                                                });
                                             });
                                             if (fs.existsSync(patFile) && libs.every(lb => !/minecraft-client-patched/.test(lb.name || ''))) {
-                                                libs.push({ name: 'net.neoforged:minecraft-client-patched:' + pat.v, downloads: { artifact: { path: patRel } } });
-                                            }
+                                        libs.push({ name: 'net.neoforged:minecraft-client-patched:' + pat.v, downloads: { artifact: { path: patRel } } });
+                                        try {
+                                            prof.libraries = libs;
+                                            fs.writeFileSync(jsonPath, JSON.stringify(prof));
+                                        } catch (we) { console.warn('[neo-bpatch] 写回 json 失败:', we && we.message); }
+                                    }
                                         }
                                     }
                                 }

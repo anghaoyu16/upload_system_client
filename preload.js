@@ -241,6 +241,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mcReadInstances: (folderPath) => ipcRenderer.invoke('mc-read-instances', folderPath),
     mcFetchGameVersions: () => ipcRenderer.invoke('mc-fetch-game-versions'),
     mcFetchLoaders: (gameVersion) => ipcRenderer.invoke('mc-fetch-loaders', gameVersion),
+    onMcLoadersPart: (callback) => {
+      const handler = (event, data) => callback(data);
+      ipcRenderer.on('mc-loaders-part', handler);
+      return () => ipcRenderer.removeListener('mc-loaders-part', handler);
+    },
     mcReadInstanceMods: (versionDir) => ipcRenderer.invoke('mc-read-instance-mods', versionDir),
     onInstanceModsEnriched: (callback) => ipcRenderer.on('mc-instance-mods-enriched', (event, data) => callback(data)),
     mcToggleInstanceMod: (payload) => ipcRenderer.invoke('mc-toggle-instance-mod', payload),
