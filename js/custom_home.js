@@ -3957,6 +3957,23 @@
       }
     }
   }
+  function chUpdateEmpty() {
+    var grid = root();
+    if (!grid) return;
+    var tip = document.getElementById('ch-empty-tip');
+    var cnt = grid.querySelectorAll('.ch-grid-card').length;
+    if (cnt === 0) {
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'ch-empty-tip';
+        tip.className = 'ch-empty-tip';
+        tip.innerHTML = '当前还没有添加任何卡片...<br>请点击右下角添加卡片以添加卡片哦';
+        grid.appendChild(tip);
+      }
+    } else if (tip && tip.parentNode) {
+      tip.parentNode.removeChild(tip);
+    }
+  }
   function chGridSize(card) {
     var saved = chGridCards[card.dataset.cardId] || {};
     return {
@@ -4171,6 +4188,7 @@
         if (hd && card.dataset.type === 'mc-last') chRenderMcLastBody(card, parseInt(mw, 10), parseInt(mh, 10));
         if (hd && card.dataset.type === 'mc-account') chRenderMcAccountBody(card);
         if (hd && (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'countdown')) chTreeZoom(card);
+        if (hd && (card.dataset.type === 'desktop-clone' || card.dataset.type === 'weather' || card.dataset.type === 'calendar' || card.dataset.type === 'memo' || card.dataset.type === 'svc' || card.dataset.type === 'tip' || card.dataset.type === 'cmd')) chTreeZoom(card);
         if (hd && card.dataset.type === 'games' && window.chGames) window.chGames.fit();
         if (hd && card.dataset.type === 'browser') { var bf2 = card.querySelector('.ch-games-stage'); if (bf2 && bf2.__chGame && bf2.__chGame.fit) bf2.__chGame.fit(); }
         if (hd && card.dataset.type === 'sys') chSysRelayout(card, parseInt(mw, 10), parseInt(mh, 10));
@@ -4192,6 +4210,11 @@
     chGridLoad();
     chBindGrid();
     chRestoreCards();
+    chUpdateEmpty();
+    if (!el.dataset.chEmptyObs) {
+      el.dataset.chEmptyObs = '1';
+      new MutationObserver(function () { chUpdateEmpty(); }).observe(el, { childList: true });
+    }
     var pageEl = document.getElementById('page-custom-home');
     if (pageEl && !pageEl.dataset.chFit) {
       pageEl.dataset.chFit = '1';

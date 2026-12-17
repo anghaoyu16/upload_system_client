@@ -17,6 +17,27 @@
   padding: 4px;
   box-sizing: border-box;
 }
+.ch-empty-tip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  text-align: center;
+  color: var(--text-secondary, #94a3b8);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.9;
+  pointer-events: none;
+  z-index: 1;
+}
+@keyframes chCardIn {
+  from { opacity: 0; transform: scale(.92) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
 .ch-grid-card {
   position: relative;
   display: flex;
@@ -29,6 +50,8 @@
   padding: 10px;
   overflow: hidden;
   user-select: none;
+  transform-origin: center bottom;
+  animation: chCardIn .38s cubic-bezier(.34,1.56,.64,1) both;
 
   .ch-memo-zoom {
     position: relative;
@@ -485,7 +508,7 @@
 .ch-grid-card:hover .ch-resize-handle { opacity: 1; }
 .ch-grid-card.resizing { opacity: .75; }
 .ch-add-btn {
-  position: absolute;
+  position: fixed;
   right: 8px;
   bottom: 8px;
   width: 48px;
@@ -496,7 +519,7 @@
   color: #fff;
   font-size: 20px;
   cursor: pointer;
-  z-index: 2;
+  z-index: 6000;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
   transition: transform 0.15s, filter 0.15s;
 }

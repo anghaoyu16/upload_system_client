@@ -15,6 +15,7 @@
   let activeBackend = localStorage.getItem('activeBackend') || '';
   let token = localStorage.getItem('token') || '';
   let userInfo = null;
+  var firstGuideDone = localStorage.getItem('firstGuideDone') === 'true';
   let nickname = localStorage.getItem('nickname') || '';
   let avatar = localStorage.getItem('avatar') || '';
   let themeColor = localStorage.getItem('themeColor') || '#3b82f6';
@@ -110,6 +111,18 @@
     '#2c3e50', '#636e72', '#00b894', '#6c5ce7'
   ];
 
+  function shouldShowFirstGuide() {
+    if (token) return false;
+    return !firstGuideDone;
+  }
+  function markFirstGuideDone() {
+    firstGuideDone = true;
+    localStorage.setItem('firstGuideDone', 'true');
+  }
+  function showFirstGuide() {
+    if (window.__openFirstGuide) { window.__openFirstGuide(); return; }
+    showToast('首次使用引导', '欢迎使用本应用，引导内容将在后续版本中完善', 'info', 6000);
+  }
   function $(id) { return document.getElementById(id); }
   function qs(sel) { return document.querySelector(sel); }
   function qsa(sel) { return document.querySelectorAll(sel); }
@@ -1535,6 +1548,7 @@
       token = data.token;
       localStorage.setItem('token', token);
       hideLoginModal();
+      markFirstGuideDone();
       showToast('登录成功', '欢迎回来，' + username, 'success');
       await loadUserInfo();
       loadHomeData();
@@ -1562,6 +1576,7 @@
       token = data.token;
       localStorage.setItem('token', token);
       hideLoginModal();
+      markFirstGuideDone();
       showToast('注册成功', '欢迎加入，' + username, 'success');
       await loadUserInfo();
       loadHomeData();
@@ -2274,8 +2289,25 @@
           const children = container.querySelector('#children-' + CSS.escape(icon.dataset.nodeid));
           if (children) {
             const isOpen = children.style.display !== 'none';
-            children.style.display = isOpen ? 'none' : 'block';
-            icon.querySelector('i').className = isOpen ? 'fa-solid fa-caret-right' : 'fa-solid fa-caret-down';
+            if (isOpen) {
+              var onCloseEnd = function (ev) {
+                if (ev && ev.target !== children) return;
+                children.classList.remove('tree-close-anim');
+                children.style.display = 'none';
+                children.removeEventListener('animationend', onCloseEnd);
+              };
+              children.addEventListener('animationend', onCloseEnd);
+              children.classList.remove('tree-close-anim');
+              void children.offsetWidth;
+              children.classList.add('tree-close-anim');
+              icon.querySelector('i').className = 'fa-solid fa-caret-right';
+            } else {
+              children.style.display = 'block';
+              children.classList.remove('tree-open-anim');
+              void children.offsetWidth;
+              children.classList.add('tree-open-anim');
+              icon.querySelector('i').className = 'fa-solid fa-caret-down';
+            }
           }
         };
         icon.addEventListener('click', toggleFn);
@@ -3808,15 +3840,26 @@
   function toggleAvatarPopup() {
     if (!token) { showLoginModal(); return; }
     const popup = $('avatar-popup');
+    if (popup.classList.contains('show')) { closeAvatarPopup(); return; }
     const btn = $('avatar-btn');
     const r = btn.getBoundingClientRect();
     popup.style.left = (r.right + 8) + 'px';
-    popup.style.bottom = (window.innerHeight - r.top + 36) + 'px';
-    popup.classList.toggle('show');
+    popup.style.bottom = (window.innerHeight - r.bottom) + 'px';
+    popup.classList.remove('exit');
+    popup.classList.add('show');
   }
 
   function closeAvatarPopup() {
-    $('avatar-popup').classList.remove('show');
+    const popup = $('avatar-popup');
+    if (!popup.classList.contains('show')) return;
+    popup.classList.add('exit');
+    const hide = function () {
+      popup.classList.remove('show');
+      popup.classList.remove('exit');
+      popup.removeEventListener('animationend', hide);
+    };
+    popup.addEventListener('animationend', hide);
+    setTimeout(hide, 400);
   }
 
   let checkingUpdate = false;
@@ -4764,6 +4807,20 @@
     // 侧边栏按钮提前注册，确保启动时即可点击
     qsa('.sidebar-btn').forEach(btn => {
       btn.addEventListener('click', () => navigateTo(btn.dataset.page));
+      btn.addEventListener('mouseenter', () => {
+        const ic = btn.querySelector('i');
+        if (ic) {
+          ic.classList.remove('sidebar-ic-anim');
+          requestAnimationFrame(() => {
+            void ic.offsetWidth;
+            ic.classList.add('sidebar-ic-anim');
+            ic.addEventListener('animationend', function h() {
+              ic.removeEventListener('animationend', h);
+              ic.classList.remove('sidebar-ic-anim');
+            });
+          });
+        }
+      });
     });
 
     // 桌面分身控制面板：监听服务状态并初始化按钮（不再使用旧截图帧渲染）
@@ -6556,7 +6613,7 @@
     // ===== 自定义卡片样式 - 配置持久化与应用 =====
     var CARD_STYLE_STORAGE_KEY = 'cardStyleConfig';
     var cardStyleDefaults = {
-      'card-radius-slider': 10, 'page-radius-slider': 8, 'card-level-opacity-slider': 0,
+      'card-radius-slider': 24, 'page-radius-slider': 24, 'card-level-opacity-slider': 0,
       'cs-def-bg': '#ffffff',
       'cs-def-glow-en': false, 'cs-def-glow-color': '#3b82f6', 'cs-def-glow-int': 50,
       'cs-def-shadow-en': false, 'cs-def-shadow-color': '#000000', 'cs-def-shadow-size': 16, 'cs-def-shadow-x': 0, 'cs-def-shadow-y': 0, 'cs-def-shadow-spread': 0,
@@ -6630,6 +6687,10 @@
       for (var k in cardStyleDefaults) {
         if (cfg[k] === undefined || cfg[k] === null) cfg[k] = cardStyleDefaults[k];
       }
+      var cr = parseInt(cfg['card-radius-slider']);
+      var pr = parseInt(cfg['page-radius-slider']);
+      if (cr === 10 || cr === 8) cfg['card-radius-slider'] = 24;
+      if (pr === 10 || pr === 8) cfg['page-radius-slider'] = 24;
       return cfg;
     }
     function cardStyleUpdateLabel(r) {
@@ -6653,8 +6714,8 @@
     function cardStyleApply(cfg) {
       cfg = cfg || {};
       var rs = document.documentElement.style;
-      rs.setProperty('--card-radius', (parseInt(cfg['card-radius-slider']) || 10) + 'px');
-      rs.setProperty('--page-radius', (parseInt(cfg['page-radius-slider']) || 8) + 'px');
+      rs.setProperty('--card-radius', (parseInt(cfg['card-radius-slider']) || 24) + 'px');
+      rs.setProperty('--page-radius', (parseInt(cfg['page-radius-slider']) || 24) + 'px');
       rs.setProperty('--card-glass-alpha', ((parseInt(cfg['card-level-opacity-slider']) || 0) / 100).toFixed(2));
       var defShadow = 'var(--card-shadow)';
       if (csOn(cfg, 'cs-def-shadow-en')) defShadow = csNum(cfg, 'cs-def-shadow-x') + 'px ' + csNum(cfg, 'cs-def-shadow-y') + 'px ' + csNum(cfg, 'cs-def-shadow-size') + 'px ' + csNum(cfg, 'cs-def-shadow-spread') + 'px ' + hexToRgba(csColor(cfg, 'cs-def-shadow-color'), 0.12) + ', ' + defShadow;
@@ -11095,6 +11156,13 @@
       localStorage.setItem('chaoxingSkinShortcutEnabled', enabled);
     });
 
+    $('show-home-tab-toggle').checked = showHomeTab;
+    $('show-home-tab-toggle').addEventListener('change', () => {
+      showHomeTab = $('show-home-tab-toggle').checked;
+      localStorage.setItem('showHomeTab', showHomeTab);
+      applySidebarVisibility();
+    });
+
     $('show-search-tab-toggle').checked = enableSearchTab;
     $('show-search-tab-toggle').addEventListener('change', () => {
       enableSearchTab = $('show-search-tab-toggle').checked;
@@ -11293,6 +11361,9 @@
       loadUserInfo();
     } else {
       showLoginModal();
+      if (shouldShowFirstGuide()) {
+        showFirstGuide();
+      }
     }
     setTimeout(function() { apiFetchSilent = false; }, 5000);
 
@@ -13093,6 +13164,7 @@
   // ====== 文件查看器（隐藏标签页） ======
   var fileViewerZoom = 100;
   var fileViewerCurrentPath = null;
+  var fileViewerReturnPage = 'home';
   var fileViewerPanX = 0, fileViewerPanY = 0;
   var fileViewerDragging = false, fileViewerDragStartX = 0, fileViewerDragStartY = 0, fileViewerDragOrgX = 0, fileViewerDragOrgY = 0;
   function applyFileViewerTransform() {
@@ -13116,6 +13188,7 @@
     if (!filePath) return;
     console.log('[FileViewer] 打开图片:', filePath);
     fileViewerCurrentPath = filePath;
+    fileViewerReturnPage = currentPage;
     var img = $('file-viewer-img');
     var placeholder = $('file-viewer-placeholder');
     if (!img) return;
@@ -13154,10 +13227,12 @@
   }
   window.openFileViewer = openFileViewer;
   var videoPlayerCurrentPath = null;
+  var videoPlayerReturnPage = 'home';
   function openVideoPlayer(filePath) {
     if (!filePath) return;
     console.log('[VideoPlayer] 打开视频:', filePath);
     videoPlayerCurrentPath = filePath;
+    videoPlayerReturnPage = currentPage;
     var video = $('video-player-video');
     var placeholder = $('video-player-placeholder');
     if (!video) return;
@@ -13184,7 +13259,7 @@
       var pb = $('video-player-play');
       if (pb) { var ic = pb.querySelector('i'); if (ic) ic.className = 'fa-solid fa-play'; }
       if (API && API.setTitle) API.setTitle('作业上传系统');
-      switchPage('home');
+      switchPage(videoPlayerReturnPage || 'home');
     });
   }
   var vpSaveBtn = $('video-player-save');
@@ -13626,7 +13701,7 @@
   if (fvCloseBtn) {
     fvCloseBtn.addEventListener('click', function() {
       if (API && API.setTitle) API.setTitle('作业上传系统');
-      switchPage('home');
+      switchPage(fileViewerReturnPage || 'home');
     });
   }
   var fvBody = $('file-viewer-body');
@@ -14100,6 +14175,7 @@
   try { var savedPuidMap = localStorage.getItem('easemobPuidMap'); if (savedPuidMap) easemobPuidMap = JSON.parse(savedPuidMap); } catch(e) {}
   var disableShake = localStorage.getItem('disableShake') === 'true';
   var disableCall = localStorage.getItem('disableCall') === 'true';
+  var showHomeTab = localStorage.getItem('showHomeTab') !== 'false';
   var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
   var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
   var showMinecraftTab = localStorage.getItem('showMinecraftTab') !== 'false';
@@ -14149,6 +14225,19 @@
   }
 
   function applySidebarVisibility() {
+    var showHomeTab = localStorage.getItem('showHomeTab') !== 'false';
+    var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
+    var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
+    var showMinecraftTab = localStorage.getItem('showMinecraftTab') !== 'false';
+    var showWidgetsTab = localStorage.getItem('showWidgetsTab') === 'true';
+    var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') !== 'false';
+    var showAppearanceTab = localStorage.getItem('showAppearanceTab') !== 'false';
+    var showBrowserTab = localStorage.getItem('showBrowserTab') !== 'false';
+    var showAnnouncementsTab = localStorage.getItem('showAnnouncementsTab') !== 'false';
+    var showXxtTab = localStorage.getItem('showXxtTab') !== 'false';
+    var showPythonTab = localStorage.getItem('showPythonTab') !== 'false';
+    var showMmdTab = localStorage.getItem('showMmdTab') !== 'false';
+    var homeBtn = document.querySelector('.sidebar-btn[data-page="home"]');
     var searchBtn = document.querySelector('.sidebar-btn[data-page="search"]');
     var gamesBtn = document.querySelector('.sidebar-btn[data-page="games"]');
     var appearanceBtn = document.querySelector('.sidebar-btn[data-page="appearance"]');
@@ -14158,6 +14247,7 @@
     var minecraftBtn = document.querySelector('.sidebar-btn[data-page="minecraft"]');
     var widgetsBtn = document.querySelector('.sidebar-btn[data-page="widgets"]');
     var customHomeBtn = document.querySelector('.sidebar-btn[data-page="custom-home"]');
+    if (homeBtn) homeBtn.style.display = showHomeTab ? '' : 'none';
     if (searchBtn) searchBtn.style.display = enableSearchTab ? '' : 'none';
     if (gamesBtn) gamesBtn.style.display = showGamesTab ? '' : 'none';
     if (appearanceBtn) appearanceBtn.style.display = showAppearanceTab ? '' : 'none';
@@ -14172,6 +14262,7 @@
     if (pythonBtn) pythonBtn.style.display = showPythonTab ? '' : 'none';
     if (mmdBtn) mmdBtn.style.display = showMmdTab ? '' : 'none';
   }
+  window.applySidebarVisibility = applySidebarVisibility;
 
   function createXxtChatWebview(tab) {
     var container = $('xxt-webview-container');

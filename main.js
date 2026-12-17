@@ -3392,17 +3392,70 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const javaBin = path.join(picked.home, 'bin', 'java.exe');
         if (!fs.existsSync(javaBin)) return { ok: false, msg: 'Java 可执行文件不存在: ' + javaBin };
         console.log('[mc-launch] java:', picked.ver, picked.home);
+        const resolveArg = (s) => {
+            const map = {
+                'library_directory': path.join(folderPath, 'libraries'),
+                'game_directory': gameDir,
+                'assets_root': path.join(folderPath, 'versions', versionId, 'assets'),
+                'assets_index_name': assetIndex,
+                'version_name': versionId,
+                'version_type': cfg.type || 'release',
+                'launcher_name': 'nulauncher',
+                'launcher_version': '1.0',
+                'auth_uuid': uuidDashed,
+                'auth_player_name': username,
+                'auth_access_token': accessToken || '0',
+                'user_type': isOnline ? 'msa' : 'legacy',
+                'natives_directory': path.join(folderPath, 'libraries', 'natives', versionId)
+            };
+            return String(s).replace(/\$\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+        };
+        const argAllowed = (a) => {
+            if (!a || typeof a !== 'object') return true;
+            let allow = true;
+            let hit = false;
+            for (let j = 0; j < ((a.rules && a.rules.length) ? a.rules.length : 0); j++) {
+                const r = a.rules[j] || {};
+                let ok = true;
+                if (r.os) {
+                    if (r.os.name && r.os.name !== 'windows') ok = false;
+                    if (r.os.version && /windows 10/i.test(r.os.version)) ok = true;
+                }
+                if (r.features && r.features.is_demo_user === true) ok = false;
+                if (ok) { hit = true; allow = r.action !== 'disallow'; }
+            }
+            if (a.rules && a.rules.length && !hit) return false;
+            return allow;
+        };
+        const jvmFlags = [];
+        const gameFlags = [];
+        if (cfg.arguments && typeof cfg.arguments === 'object') {
+            if (Array.isArray(cfg.arguments.jvm)) {
+                for (let ji = 0; ji < cfg.arguments.jvm.length; ji++) {
+                    const ja = cfg.arguments.jvm[ji];
+                    if (typeof ja === 'string') jvmFlags.push(resolveArg(ja));
+                    else if (ja && argAllowed(ja) && typeof ja.value === 'string') jvmFlags.push(resolveArg(ja.value));
+                }
+            }
+            if (Array.isArray(cfg.arguments.game)) {
+                for (let gi = 0; gi < cfg.arguments.game.length; gi++) {
+                    const ga = cfg.arguments.game[gi];
+                    if (typeof ga === 'string') gameFlags.push(resolveArg(ga));
+                    else if (ga && argAllowed(ga) && typeof ga.value === 'string') gameFlags.push(resolveArg(ga.value));
+                }
+            }
+        }
         const args = [
             '--username', username,
             '--version', versionId,
             '--gameDir', gameDir,
-            '--assetsDir', path.join(folderPath, 'assets'),
+            '--assetsDir', path.join(folderPath, 'versions', versionId, 'assets'),
             '--assetIndex', assetIndex,
             '--uuid', uuidDashed,
             '--accessToken', accessToken || '0',
             '--userType', isOnline ? 'msa' : 'legacy',
             '--versionType', cfg.type || 'release'
-        ];
+        ].concat(gameFlags);
         const batDir = path.join(app.getPath('temp'), 'mc-launch');
         try { fs.mkdirSync(batDir, { recursive: true }); } catch (e) {}
         const batPath = path.join(batDir, 'mc_' + String(versionId).replace(/[^\w.-]/g, '_') + '_' + Date.now() + '.bat');

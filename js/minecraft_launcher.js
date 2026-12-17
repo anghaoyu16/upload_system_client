@@ -495,7 +495,7 @@
       for (var i = 0; i < res.length; i++) {
         var v = res[i];
         var on = (v.id === selId) ? ' active' : '';
-        html += '<div class="mla-instance-item' + on + '" data-vid="' + (v.id || '') + '"><i class="fa-solid fa-check mla-instance-check"></i><div class="mla-instance-item-body">' +
+        html += '<div class="mla-instance-item' + on + '" style="animation-delay:' + (i * 40) + 'ms" data-vid="' + (v.id || '') + '"><i class="fa-solid fa-check mla-instance-check"></i><div class="mla-instance-item-body">' +
           '<div class="mla-instance-item-name">' + (v.id || '') + '</div>' +
           '<div class="mla-instance-item-dir" title="' + (v.dir || '') + '">' + (v.dir || '') + '</div>' +
           '<button type="button" class="mla-instance-item-launch" data-vid="' + (v.id || '') + '">启动</button></div></div>';
@@ -566,7 +566,7 @@
         var v = res[i] && res[i].id ? String(res[i].id) : '';
         if (!v) continue;
         var on = (v === curVid) ? ' active' : '';
-        html += '<div class="mla-last-pick-item' + on + '" data-vid="' + mlaEsc(v) + '"><i class="fa-solid fa-cube"></i><span>' + mlaEsc(v) + '</span>' + (on ? '<i class="fa-solid fa-check"></i>' : '') + '</div>';
+        html += '<div class="mla-last-pick-item' + on + '" style="animation-delay:' + (i * 28) + 'ms" data-vid="' + mlaEsc(v) + '"><i class="fa-solid fa-cube"></i><span>' + mlaEsc(v) + '</span>' + (on ? '<i class="fa-solid fa-check"></i>' : '') + '</div>';
       }
       wrap.innerHTML = html;
       document.body.appendChild(wrap);
@@ -873,7 +873,7 @@
       var it = mcFolderList[i];
       var p = it.path || '';
       var on = p === mcActiveFolder ? ' active' : '';
-      html += '<div class="mla-folder-item' + on + '" data-i="' + i + '" data-path="' + p + '">' +
+      html += '<div class="mla-folder-item' + on + '" style="animation-delay:' + (i * 40) + 'ms" data-i="' + i + '" data-path="' + p + '">' +
         '<div class="mla-folder-item-body">' +
           '<div class="mla-folder-item-top">' +
             '<span class="mla-folder-item-name" title="' + p + '">' + (it.name || folderTitle(p)) + '</span>' +
@@ -1759,12 +1759,6 @@
     if (pageEl) {
       new MutationObserver(function () {
         if (pageEl.classList.contains('active')) {
-          var appEl = document.querySelector('.mla-app');
-          if (appEl) {
-            appEl.classList.remove('mla-fade-in');
-            void appEl.offsetWidth;
-            appEl.classList.add('mla-fade-in');
-          }
           readFolders();
           mcActiveFolder = localStorage.getItem('mcActiveFolder') || '';
           mcOfflineName = localStorage.getItem('mcOfflineName') || '';

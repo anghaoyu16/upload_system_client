@@ -96,19 +96,19 @@
         <button class="sidebar-btn" data-page="custom-home" title="自定义主页" style="display:none"><i class="fa-solid fa-object-group"></i></button>
         <button class="sidebar-btn" data-page="search" title="搜索作业"><i class="fa-solid fa-magnifying-glass"></i></button>
         <button class="sidebar-btn" data-page="games" title="游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
-        <button class="sidebar-btn" data-page="minecraft" title="Minecraft 启动器" style="display:none"><i class="fa-solid fa-compass"></i></button>
+        <button class="sidebar-btn spin-720" data-page="minecraft" title="Minecraft 启动器" style="display:none"><i class="fa-solid fa-compass"></i></button>
         <button class="sidebar-btn" data-page="widgets" title="小工具" style="display:none"><i class="fa-solid fa-pen-ruler"></i></button>
         <button class="sidebar-btn" data-page="downloads" title="下载列表"><i class="fa-solid fa-download"></i></button>
         <button class="sidebar-btn" data-page="appearance" title="个性化"><i class="fa-solid fa-brush"></i></button>
-        <button class="sidebar-btn" data-page="browser" title="浏览器"><i class="fa-solid fa-globe"></i></button>
+        <button class="sidebar-btn spin-720" data-page="browser" title="浏览器"><i class="fa-solid fa-globe"></i></button>
         <button class="sidebar-btn" data-page="announcements" title="公告"><i class="fa-solid fa-bullhorn"></i></button>
         <button class="sidebar-btn" data-page="xxt" title="学习通"><i class="fa-solid fa-graduation-cap"></i></button>
-        <button class="sidebar-btn" data-page="python" title="Python"><i class="fa-brands fa-python"></i></button>
+        <button class="sidebar-btn spin-720" data-page="python" title="Python"><i class="fa-brands fa-python"></i></button>
         <button class="sidebar-btn" data-page="mmd" title="MMD模型"><i class="fa-solid fa-cubes"></i></button>
         <button class="sidebar-btn" style="display:none" data-page="log" title="日志输出"><i class="fa-solid fa-terminal"></i></button>
         <button class="sidebar-btn" style="display:none" data-page="file-viewer" title="文件查看器"><i class="fa-solid fa-image"></i></button>
         <button class="sidebar-btn" data-page="desktop-clone" title="桌面分身"><i class="fa-solid fa-clone"></i></button>
-        <button class="sidebar-btn" data-page="settings" title="设置"><i class="fa-solid fa-gear"></i></button>
+        <button class="sidebar-btn spin-720" data-page="settings" title="设置"><i class="fa-solid fa-gear"></i></button>
       </div>
       <div class="sidebar-spacer"></div>
       <div class="sidebar-footer">
@@ -332,13 +332,13 @@
               <div style="font-size:13px;font-weight:700;color:var(--theme);margin-bottom:6px;">基础设置</div>
               <div class="opacity-row">
                 <span>卡片圆角大小</span>
-                <input type="range" id="card-radius-slider" min="0" max="32" value="10">
-                <span class="opacity-value" id="card-radius-value">10px</span>
+                <input type="range" id="card-radius-slider" min="0" max="32" value="24">
+                <span class="opacity-value" id="card-radius-value">24px</span>
               </div>
               <div class="opacity-row">
                 <span>页面圆角大小</span>
-                <input type="range" id="page-radius-slider" min="0" max="32" value="8">
-                <span class="opacity-value" id="page-radius-value">8px</span>
+                <input type="range" id="page-radius-slider" min="0" max="32" value="24">
+                <span class="opacity-value" id="page-radius-value">24px</span>
               </div>
               <div class="opacity-row">
                 <span>卡片半透明</span>
@@ -368,13 +368,13 @@
                   <div class="card-style-section-title">圆角效果</div>
                   <div class="opacity-row">
                     <span>卡片圆角样式</span>
-                    <input type="range" id="card-radius-adv-slider" min="0" max="32" value="10">
-                    <span class="opacity-value" id="card-radius-adv-slider-value">10px</span>
+                    <input type="range" id="card-radius-adv-slider" min="0" max="32" value="24">
+                    <span class="opacity-value" id="card-radius-adv-slider-value">24px</span>
                   </div>
                   <div class="opacity-row">
                     <span>页面圆角大小</span>
-                    <input type="range" id="page-radius-adv-slider" min="0" max="32" value="8">
-                    <span class="opacity-value" id="page-radius-adv-slider-value">8px</span>
+                    <input type="range" id="page-radius-adv-slider" min="0" max="32" value="24">
+                    <span class="opacity-value" id="page-radius-adv-slider-value">24px</span>
                   </div>
                 </div>
                 <div class="card-style-section">
@@ -1309,6 +1309,16 @@
             </div>
             <div class="settings-item">
               <div>
+                <div class="settings-label"><i class="fa-solid fa-house"></i> 显示默认主页选项卡</div>
+                <div class="settings-desc">在侧边栏显示默认主页图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-home-tab-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
                 <div class="settings-label"><i class="fa-solid fa-magnifying-glass"></i> 显示搜索作业选项卡</div>
                 <div class="settings-desc">在侧边栏显示搜索作业图标</div>
               </div>
@@ -1912,55 +1922,6 @@
           </div>
         </div>
 
-        <div class="card" id="games-launcher-view">
-          <div class="card-header">
-            <span><i class="fa-solid fa-rocket"></i> Minecraft 启动器</span>
-            <button type="button" class="btn btn-outline btn-sm" id="games-launcher-full-btn"><i class="fa-solid fa-rocket"></i> 打开 Minecraft 启动器</button>
-          </div>
-          <div class="minecraft-launcher-main">
-            <div class="mc-launcher-main">
-              <div class="mc-folder-panel" id="mc-folder-panel">
-                <div class="mc-folder-list" id="mc-folder-list"></div>
-                <div class="mc-folder-actions">
-                  <button type="button" class="btn btn-primary btn-sm" id="mc-folder-create"><i class="fa-solid fa-folder-plus"></i> 创建文件夹</button>
-                  <button type="button" class="btn btn-sm" id="mc-folder-select"><i class="fa-solid fa-folder-open"></i> 选择文件夹</button>
-                </div>
-              </div>
-              <div class="mc-instance-panel" id="mc-instance-panel"></div>
-            </div>
-            <div class="mc-account-card">
-              <div class="mc-account-tabs">
-                <button type="button" class="mc-account-tab active" data-id="offline">离线</button>
-                <button type="button" class="mc-account-tab" data-id="microsoft">正版</button>
-              </div>
-              <div class="mc-account-body">
-                <div class="mc-account-offline" id="mc-account-offline">
-                  <div class="mc-avatar-box">
-                    <img id="mc-offline-avatar" class="mc-offline-avatar" alt="默认头像">
-                  </div>
-                  <div class="mc-name-row">
-                    <input class="mc-name-input" id="mc-offline-name" type="text" maxlength="16" placeholder="输入玩家名" autocomplete="off" readonly>
-                    <button type="button" class="mc-name-edit" id="mc-name-edit" title="修改玩家名"><i class="fa-solid fa-pen"></i></button>
-                  </div>
-                </div>
-                <div class="mc-account-microsoft" id="mc-account-microsoft" style="display:none;">
-                  <div class="mc-ms-profile" id="mc-ms-profile" style="display:none;">
-                    <div class="mc-avatar-box">
-                      <img id="mc-ms-avatar" class="mc-offline-avatar" alt="玩家头像">
-                    </div>
-                    <div class="mc-name-row">
-                      <span class="mc-ms-name" id="mc-ms-name">未登录</span>
-                      <button type="button" class="mc-name-edit" id="mc-ms-logout-btn" title="退出登录"><i class="fa-solid fa-right-from-bracket"></i></button>
-                    </div>
-                  </div>
-                  <button type="button" class="mc-ms-login-btn" id="mc-ms-login-btn">
-                    <i class="fa-brands fa-microsoft"></i> 登录 Microsoft 账户
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <div class="card" id="games-app-view">
           <div class="card-header"><span><i class="fa-solid fa-th-large"></i> 外部应用</span></div>
@@ -2185,11 +2146,11 @@
       <div class="page" id="page-minecraft">
         <div class="mla-app">
           <div class="mla-side-left">
-            <div class="mla-grid-card mla-last" id="mla-last" data-card="last" data-w="4" data-h="2">
-              <div class="mla-last-title mla-card-handle"><i class="fa-solid fa-gamepad"></i> 继续游玩</div>
+            <div class="ch-grid-card mla-grid-card mla-last" id="mla-last" data-card="last" data-w="4" data-h="2">
+              <div class="mla-last-title mla-card-handle"><i class="fa-solid fa-gamepad"></i> 继续游玩<button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>
               <div class="mla-last-empty" id="mla-last-empty">暂无启动记录</div>
             </div>
-            <div class="mla-grid-card mla-mod" id="mla-mod" data-card="mods" data-w="5" data-h="8">
+            <div class="ch-grid-card mla-grid-card mla-mod" id="mla-mod" data-card="mods" data-w="5" data-h="8">
               <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-puzzle-piece"></i> 模组列表
                 <div class="mla-mod-src">
                   <span class="mla-mod-src-label">来源:</span>
@@ -2200,6 +2161,7 @@
                     <div class="mla-mod-opt" data-val="curseforge">CurseForge</div>
                   </div>
                 </div>
+                <button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button>
               </div>
               <div class="mla-mod-pager" id="mla-mod-pager">
                 <button type="button" class="mla-mod-pg-btn" id="mla-mod-prev" title="上一页"><i class="fa-solid fa-chevron-left"></i></button>
@@ -2209,14 +2171,15 @@
               </div>
               <div class="mla-mod-list" id="mla-mod-list"><div class="mla-mod-empty">加载中...</div></div>
             </div>
-            <div class="mla-grid-card mla-mod" id="mla-instmods" data-card="instmods" data-w="5" data-h="8">
-              <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-cubes"></i> 该实例中的模组</div>
+            <div class="ch-grid-card mla-grid-card mla-mod" id="mla-instmods" data-card="instmods" data-w="5" data-h="8">
+              <div class="mla-mod-title mla-card-handle"><i class="fa-solid fa-cubes"></i> 该实例中的模组<button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>
               <div class="mla-mod-list" id="mla-instmods-list"><div class="mla-mod-empty">请先选择实例</div></div>
             </div>
-            <div class="mla-grid-card mla-skin3d" id="mla-skin3d" data-card="skin3d" data-w="5" data-h="6">
-              <div class="mla-skin3d-title mla-card-handle"><i class="fa-solid fa-person"></i> 皮肤模型</div>
+            <div class="ch-grid-card mla-grid-card mla-skin3d" id="mla-skin3d" data-card="skin3d" data-w="5" data-h="6">
+              <div class="mla-skin3d-title mla-card-handle"><i class="fa-solid fa-person"></i> 皮肤模型<button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>
               <canvas id="mla-ms-3d" class="mla-ms-3d"></canvas>
             </div>
+            <button type="button" class="mla-add-card-btn" title="添加卡片"><i class="fa-solid fa-plus"></i></button>
           </div>
           <div class="mla-side-right">
             <div class="mla-account">
@@ -2737,6 +2700,75 @@
   <script src="js/custom_home.js"></script>
   <script src="js/widgets.js"></script>
   <script type="module" src="js/mmd.js"></script>
+
+<!-- ===== 首次使用安装向导（临时覆盖层，由 bootstrap.js 驱动） ===== -->
+<div id="first-guide-root" class="fg-root" style="display:none;">
+  <div class="fg-bg"></div>
+  <div class="fg-particles" id="fg-particles"></div>
+  <div class="fg-left" id="fg-left">
+    <div class="fg-left-logo"><img src="icon.ico" alt="" /></div>
+    <h1 class="fg-left-title">欢迎使用<span>作业上传系统</span></h1>
+    <p class="fg-left-sub">作业上传系统 · upload_system_client 把作业互传、素材下载、个性化主页、Minecraft、AI 助手和浏览器，统统收进同一个APP</p>
+    <div class="fg-marquee">
+      <div class="fg-marquee-track">
+        <div class="fg-marquee-group">
+          <span>作业互传</span><b>✦</b><span>素材下载</span><b>✦</b><span>提交名单自动生成</span><b>✦</b><span>Minecraft 启动器</span><b>✦</b><span>全自定义卡片主页</span><b>✦</b><span>内置浏览器</span><b>✦</b><span>AI 聊天</span><b>✦</b><span>MMD 模型预览</span><b>✦</b><span>小游戏</span><b>✦</b><span>命令行</span><b>✦</b>
+        </div>
+        <div class="fg-marquee-group">
+          <span>作业互传</span><b>✦</b><span>素材下载</span><b>✦</b><span>提交名单自动生成</span><b>✦</b><span>Minecraft 启动器</span><b>✦</b><span>全自定义卡片主页</span><b>✦</b><span>内置浏览器</span><b>✦</b><span>AI 聊天</span><b>✦</b><span>MMD 模型预览</span><b>✦</b><span>小游戏</span><b>✦</b><span>命令行</span><b>✦</b>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="fg-card" id="fg-card">
+    <div class="fg-steps" id="fg-steps">
+      <div class="fg-step-dot active" data-idx="0"><i class="fa-solid fa-table-columns"></i><span>界面</span></div>
+      <div class="fg-step-line"></div>
+      <div class="fg-step-dot" data-idx="1"><i class="fa-solid fa-puzzle-piece"></i><span>系统</span></div>
+      <div class="fg-step-line"></div>
+      <div class="fg-step-dot" data-idx="2"><i class="fa-solid fa-rocket"></i><span>完成</span></div>
+    </div>
+
+    <!-- 第1步 界面 -->
+    <section class="fg-page" data-idx="0">
+      <h2><i class="fa-solid fa-table-columns"></i> 第一步 · 界面偏好</h2>
+      <div class="fg-field">
+        <label class="fg-label"><i class="fa-solid fa-play"></i> 启动时默认加载的选项卡</label>
+        <div class="fg-custom-sel">
+          <button type="button" class="fg-custom-sel-btn" id="fg-startup-btn"><span id="fg-startup-cur">主页</span><i class="fa-solid fa-chevron-down"></i></button>
+          <div class="fg-custom-sel-menu" id="fg-startup-menu"></div>
+        </div>
+      </div>
+      <div class="fg-field">
+        <label class="fg-label"><i class="fa-solid fa-list"></i> 选择需要显示的侧边栏选项卡</label>
+        <div class="fg-toggles" id="fg-sidebar-toggles"></div>
+      </div>
+      <p class="fg-tip"><i class="fa-solid fa-circle-info"></i> 稍后您可以在「设置」中手动更改</p>
+    </section>
+
+    <!-- 第2步 系统 -->
+    <section class="fg-page" data-idx="1">
+      <h2><i class="fa-solid fa-puzzle-piece"></i> 第二步 · 系统集成</h2>
+      <div class="fg-toggles fg-sys-toggles" id="fg-sys-toggles"></div>
+      <p class="fg-tip"><i class="fa-solid fa-circle-info"></i> 稍后您可以在「设置」中手动更改<br>我们不会强制更改您的配置，如果需要可以手动更改</p>
+    </section>
+
+    <!-- 第3步 保存 -->
+    <section class="fg-page fg-save-page" data-idx="2">
+      <div class="fg-save-ring"><i class="fa-solid fa-hard-drive"></i></div>
+      <h2>正在保存您的配置，请稍候...</h2>
+      <p class="fg-sub">即将配置完成</p>
+    </section>
+  </div>
+
+  <div class="fg-footer">
+    <button class="fg-btn fg-btn-ghost" id="fg-back" style="visibility:hidden;"><i class="fa-solid fa-chevron-left"></i> 上一步</button>
+    <button class="fg-btn fg-btn-primary" id="fg-next">下一页 <i class="fa-solid fa-chevron-right"></i></button>
+  </div>
+  <button class="fg-skip" id="fg-skip">跳过引导 <i class="fa-solid fa-forward-fast"></i></button>
+</div>
+
+<script src="bootstrap/bootstrap.js"></script>
 
 </body>
 </html>

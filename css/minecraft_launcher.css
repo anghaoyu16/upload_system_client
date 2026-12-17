@@ -1,9 +1,8 @@
 /* ============ Minecraft 启动器独立样式 ============ */
-@keyframes mlaAppFadeIn {
-  from { opacity: 0; transform: scale(.97) translateY(8px); }
+@keyframes mlaAccIn {
+  from { opacity: 0; transform: translateX(12px); }
   to { opacity: 1; transform: none; }
 }
-.mla-app.mla-fade-in { animation: mlaAppFadeIn .3s ease-out; }
 .mla-app {
   position: relative;
   display: flex;
@@ -177,7 +176,19 @@
   opacity: 0;
   transition: opacity .15s;
   z-index: 3;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 13A6 6 0 0 0 13 7' fill='none' stroke='%2378aaff' stroke-opacity='.9' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right bottom;
+  background: none;
+}
+.mla-resize-handle::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: calc(max(10px, var(--card-radius, var(--radius, 10px)) - 2px));
+  height: calc(max(10px, var(--card-radius, var(--radius, 10px)) - 2px));
+  border-right: 2px solid rgba(120, 170, 255, .9);
+  border-bottom: 2px solid rgba(120, 170, 255, .9);
+  border-bottom-right-radius: calc(max(8px, var(--card-radius, var(--radius, 10px)) - 2px));
+  box-sizing: border-box;
 }
 .mla-grid-card:hover .mla-resize-handle { opacity: 1; }
 .mla-grid-card.resizing { opacity: .75; }
@@ -210,6 +221,7 @@ body.with-bg .mla-skin3d {
   background: var(--bg-secondary, rgba(255,255,255,.04));
   overflow: hidden;
   box-sizing: border-box;
+  animation: mlaAccIn .32s cubic-bezier(.34,1.56,.64,1) both;
 }
 .mla-account-tabs {
   display: flex;
@@ -273,7 +285,6 @@ body.with-bg .mla-skin3d {
   font-size: 13px;
   font-weight: 700;
   color: var(--text, #ddd);
-  position: relative;
   z-index: 2;
 }
 .mla-skin3d .mla-ms-3d {
@@ -654,6 +665,10 @@ body.with-bg .mla-create-col {
   overflow-y: auto;
   box-sizing: border-box;
 }
+@keyframes mlaFolderIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 .mla-folder-item {
   display: flex;
   align-items: stretch;
@@ -668,6 +683,7 @@ body.with-bg .mla-create-col {
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
+  animation: mlaFolderIn .3s cubic-bezier(.34,1.56,.64,1) both;
 }
 .mla-folder-item:hover { background: rgba(42,82,152,.2); }
 .mla-folder-item.active { background: var(--theme, #2a5298); }
@@ -739,6 +755,10 @@ body.with-bg .mla-create-col {
   font-size: 12px;
 }
 .mla-instance-list { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+@keyframes mlaInstIn {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 .mla-instance-item {
   display: flex;
   flex-direction: row;
@@ -750,6 +770,7 @@ body.with-bg .mla-create-col {
   cursor: pointer;
   transition: background .15s, color .15s;
   box-sizing: border-box;
+  animation: mlaInstIn .3s cubic-bezier(.34,1.56,.64,1) both;
 }
 .mla-instance-item:hover { background: rgba(42,82,152,.15); }
 .mla-instance-check {
@@ -1208,14 +1229,19 @@ body.dark .mla-mod-search { background: rgba(255,255,255,.08); color: #ddd; }
   border: 1px solid var(--glass-border, rgba(255,255,255,.12));
   box-shadow: 0 6px 16px rgba(0,0,0,.3);
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translateY(-8px) scale(.92);
   pointer-events: none;
-  transition: opacity .16s, transform .16s;
+  transition: opacity .2s cubic-bezier(.4,0,.2,1), transform .26s cubic-bezier(.34,1.56,.64,1);
 }
 .mla-last-picker.show { opacity: 1; transform: none; pointer-events: auto; }
+@keyframes mlaPickIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .mla-last-pick-item {
   display: flex;
   align-items: center;
+  animation: mlaPickIn .28s cubic-bezier(.34,1.56,.64,1) both;
   gap: 8px;
   padding: 6px 10px;
   border-radius: 8px;
