@@ -12781,6 +12781,7 @@
     webview.addEventListener('did-navigate', (e) => {
       console.log('[Browser] did-navigate:', e.url);
       if (tabId === activeTabId && e.url !== 'about:blank') urlInput.value = e.url;
+      updateBrowserLaunchBtn(e.url);
       updateTabUrl(tabId, e.url);
     });
 
@@ -12788,6 +12789,17 @@
       if (e.isMainFrame && tabId === activeTabId) {
         console.log('[Browser] did-navigate-in-page:', e.url);
         urlInput.value = e.url;
+        updateBrowserLaunchBtn(e.url);
+      }
+    });
+
+    webview.addEventListener('console-message', (e) => {
+      var msg = e.message || '';
+      var m = msg.match(/^__ZT_NOTIFY__::(\w+)::([\s\S]*)$/);
+      if (m) {
+        var type = m[1], text = m[2];
+        var kind = type === 'warn' ? 'warning' : (type === 'error' ? 'error' : (type === 'success' ? 'success' : 'info'));
+        showToast('自动刷题', text, kind, 5000);
       }
     });
 
@@ -13787,6 +13799,7 @@
     });
     activeTabId = id;
     const tab = browserTabs.find(t => t.id === id);
+    updateBrowserLaunchBtn(tab ? tab.url : '');
     if (tab && tab.webview && tab.url) {
       tab.webview.style.display = '';
       $('browser-webview-container').style.display = '';
@@ -15025,6 +15038,77 @@
         sd.classList.toggle('cx-collapsed');
       };
     }
+  }
+
+  function updateBrowserLaunchBtn(url) {
+    var btn = document.getElementById('browser-launch-btn');
+    if (!btn) return;
+    if (!btn.dataset.bound) {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        openZiTopicPicker();
+      });
+    }
+    var matched = false;
+    if (url) {
+      try {
+        var u = new URL(url);
+        matched = u.hostname === 'zhejiangn.cantaicloud.com' && u.pathname.indexOf('/ctstudent/') === 0;
+      } catch (err) {}
+    }
+    btn.style.display = matched ? 'flex' : 'none';
+  }
+
+  function openZiTopicPicker() {
+    var pc = document.getElementById('ch-pick-wrap');
+    if (!pc) {
+      pc = document.createElement('div');
+      pc.className = 'ch-pick-wrap';
+      pc.id = 'ch-pick-wrap';
+      document.body.appendChild(pc);
+    }
+    pc.innerHTML = '';
+    pc.classList.add('show');
+    var tt = document.createElement('div');
+    tt.className = 'ch-pick-title';
+    tt.textContent = '作业上传系统 自动刷题工具';
+    pc.appendChild(tt);
+    function mkItem(icon, name, fn) {
+      var r = document.createElement('div');
+      r.className = 'ch-pick-item';
+      r.innerHTML = '<i class="fa-solid ' + icon + '"</i><span class="ch-pick-name">' + name + '</span>';
+      r.addEventListener('click', function () {
+        pc.classList.remove('show');
+        fn();
+      });
+      return r;
+    }
+    pc.appendChild(mkItem('fa-check-double', '刷全对', function () { runZiScript('js_is_true'); }));
+    pc.appendChild(mkItem('fa-xmark', '刷全错', function () { runZiScript('false_js'); }));
+    var btn = document.getElementById('browser-launch-btn');
+    if (btn) {
+      var r = btn.getBoundingClientRect();
+      var vw = document.documentElement.clientWidth || window.innerWidth;
+      var w = Math.min(pc.offsetWidth || 320, vw - 16);
+      pc.style.left = Math.max(8, vw - w - 8) + 'px';
+      pc.style.top = Math.max(8, r.top - (pc.offsetHeight || 180) - 8) + 'px';
+    }
+  }
+
+  function runZiScript(name) {
+    if (!window.electronAPI || !window.electronAPI.readScriptFile) {
+      showToast('错误', 'API 不可用', 'error');
+      return;
+    }
+    var tab = browserTabs.find(function (t) { return t.id === activeTabId; });
+    if (!tab || !tab.webview) { showToast('提示', '未找到当前浏览器标签页', 'warning'); return; }
+    window.electronAPI.readScriptFile(name).then(function (res) {
+      if (!res || res.error) { showToast('错误', res ? res.error : '读取脚本失败', 'error'); return; }
+      tab.webview.executeJavaScript(res.content).catch(function (err) {
+        showToast('错误', '脚本执行失败: ' + err, 'error');
+      });
+    }).catch(function (err) { showToast('错误', String(err), 'error'); });
   }
 
   function updateTabUrl(tabId, url) {
