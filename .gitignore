@@ -4,7 +4,6 @@ node_modules/
 # 构建产物
 dist/
 out/
-build/
 
 # 日志
 *.log
