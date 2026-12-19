@@ -1562,8 +1562,8 @@ if (!gotTheLock) {
         }
     });
 
-    // 当前版本号（硬编码）
-    const CURRENT_VERSION = '1.2.9';
+    // 当前版本号
+    const CURRENT_VERSION = '1.4.4';
 
     function getLocalVersion() {
         return CURRENT_VERSION;

@@ -3336,14 +3336,18 @@
     }
     var weatherRow = '';
     if (card.dataset.type === 'weather') {
+      var wmW = null;
+      try { wmW = JSON.parse(localStorage.getItem('weatherCity') || 'null'); } catch (e) {}
+      var wAutoW = (localStorage.getItem('weatherAuto') || (wmW && wmW.name ? 'false' : 'true')) !== 'false';
       var wcName = '';
-      try { var wmW = JSON.parse(localStorage.getItem('weatherCity') || 'null'); if (wmW && wmW.name) wcName = wmW.name; } catch (e) {}
+      if (!wAutoW && wmW && wmW.name) wcName = wmW.name;
       if (!wcName) {
         var wcCur = window.__weatherBridge && window.__weatherBridge.getCache ? window.__weatherBridge.getCache() : null;
         if (wcCur && wcCur.place) wcName = wcCur.place;
       }
       weatherRow =
-        '<div class="ch-config-row"><span>所在城市</span><input type="text" class="ch-wt-city-input" placeholder="输入城市名搜索 输入拼音更好匹配比如Shanghai" value="' + chEsc(wcName) + '"></div>' +
+        '<div class="ch-config-row" style="justify-content:space-between;"><span>自动识别</span><label class="switch"><input type="checkbox" class="ch-wt-auto-sw"' + (wAutoW ? ' checked' : '') + '><span class="slider"></span></label></div>' +
+        '<div class="ch-config-row"><span>所在城市</span><input type="text" class="ch-wt-city-input"' + (wAutoW ? ' disabled' : '') + ' placeholder="输入城市名搜索 输入拼音更好匹配比如Shanghai" value="' + chEsc(wcName) + '"></div>' +
         '<div class="ch-wt-city-list"></div>';
     }
     var calendarRow = '';
@@ -3408,6 +3412,22 @@
     }
     var wtci = dlg.querySelector('.ch-wt-city-input');
     var wtlist = dlg.querySelector('.ch-wt-city-list');
+    var wtAuto = dlg.querySelector('.ch-wt-auto-sw');
+    if (wtAuto) {
+      wtAuto.addEventListener('change', function () {
+        localStorage.setItem('weatherAuto', wtAuto.checked ? 'true' : 'false');
+        if (wtci) {
+          wtci.disabled = wtAuto.checked;
+          var wcC2 = window.__weatherBridge && window.__weatherBridge.getCache ? window.__weatherBridge.getCache() : null;
+          if (wtAuto.checked) {
+            if (wcC2 && wcC2.place) wtci.value = wcC2.place;
+            if (wtlist) wtlist.innerHTML = '';
+          } else {
+            try { var wmW2 = JSON.parse(localStorage.getItem('weatherCity') || 'null'); if (wmW2 && wmW2.name) wtci.value = wmW2.name; } catch (e) {}
+          }
+        }
+      });
+    }
     if (wtci) {
       var wtTimer = null;
       wtci.addEventListener('input', function () {

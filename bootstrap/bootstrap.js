@@ -310,7 +310,7 @@
     const back = $('fg-back');
     back.style.visibility = curStep === 0 ? 'hidden' : 'visible';
     const next = $('fg-next');
-    if (curStep === 2) { next.style.display = 'none'; } else { next.innerHTML = '下一步 <i class="fa-solid fa-chevron-right"></i>'; }
+    if (curStep === 2) { next.style.display = 'none'; } else { next.style.display = ''; next.innerHTML = '下一步 <i class="fa-solid fa-chevron-right"></i>'; }
   }
 
   // ---------- 粒子背景 ----------
@@ -410,12 +410,39 @@
     });
   }
 
-  window.__openFirstGuide = function() {
+  function syncGuideStates() {
+    SIDEBAR_ITEMS.forEach(function(it) {
+      const v = L.getItem(it.lsKey);
+      states[it.lsKey] = v === null ? !!it.def : v === 'true';
+      const cb = document.querySelector('#fg-sidebar-toggles input[data-ls="' + it.lsKey + '"]');
+      if (cb) cb.checked = states[it.lsKey];
+    });
+    states.autoStart = L.getItem('autoStart') === 'true';
+    const acb = document.querySelector('#fg-sys-toggles input[data-key="autostart"]');
+    if (acb) acb.checked = states.autoStart;
+    states.startupTab = L.getItem('startupTab') || DEFAULT_STARTUP_TAB;
+    const menu = document.getElementById('fg-startup-menu');
+    if (menu) {
+      menu.querySelectorAll('.fg-custom-sel-item').forEach(function(x) {
+        x.classList.toggle('sel', x.getAttribute('data-page') === states.startupTab);
+      });
+    }
+    const cur = document.getElementById('fg-startup-cur');
+    if (cur) {
+      const t = STARTUP_TABS.filter(function(x) { return x.page === states.startupTab; })[0];
+      if (t) cur.textContent = t.name;
+    }
+  }
+
+  window.__openFirstGuide = function(force) {
     const root = $('first-guide-root');
     if (!root) return;
-    if (L.getItem('firstGuideDone') === 'true' || L.getItem('token')) return;
+    if (!force && (L.getItem('firstGuideDone') === 'true' || L.getItem('token'))) return;
+    if (force) syncGuideStates();
     document.body.classList.add('fg-guide-open');
     spawnParticles();
+    setStep(0);
+    root.classList.remove('fg-fading', 'fg-saving');
     root.style.display = 'flex';
     root.classList.add('visible');
   };

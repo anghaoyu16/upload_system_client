@@ -3603,8 +3603,9 @@
     const controller = new AbortController();
     const tid = setTimeout(() => controller.abort(), 8000);
     const manualW = (function () { try { return JSON.parse(localStorage.getItem('weatherCity') || 'null'); } catch (e) { return null; } })();
-    let lat, lon, city = '';
-    if (manualW && manualW.name && manualW.lat !== undefined) {
+      const wAuto = (localStorage.getItem('weatherAuto') || (manualW && manualW.name ? 'false' : 'true')) !== 'false';
+      let lat, lon, city = '';
+      if (!wAuto && manualW && manualW.name && manualW.lat !== undefined) {
       lat = manualW.lat;
       lon = manualW.lon;
       city = manualW.name;
@@ -7774,10 +7775,11 @@
       });
     }
 
-    var openGamesBtn = $('open-games-btn');
-    if (openGamesBtn) {
-      openGamesBtn.addEventListener('click', function() {
-        switchPage('games');
+    var openGuideBtn = $('open-guide-btn');
+    if (openGuideBtn) {
+      openGuideBtn.addEventListener('click', function() {
+        if (window.__openFirstGuide) { try { window.__openFirstGuide(true); } catch (e) {} }
+        else showToast('再次进入引导程序', '引导程序加载失败', 'error', 4000);
       });
     }
 
