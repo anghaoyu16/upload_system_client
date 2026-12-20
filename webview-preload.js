@@ -7,6 +7,15 @@
     var ipcRenderer = null;
     try { ipcRenderer = require('electron').ipcRenderer; } catch(e) {}
 
+    // 音乐播放器：尽早把媒体/媒体会话 hook 注入页面主世界（早于站点脚本注册 mediaSession 动作）
+    try {
+        var __wf = require('electron').webFrame;
+        var __CHMUSIC_HOOK_SRC = "(function(){try{if(window.__chMusicHook)return 1;var H={reg:[],handlers:{},last:null};window.__chMusicHook=H;function add(el){try{if(!el||el.__chReg)return;if(typeof HTMLMediaElement==='undefined'||!(el instanceof HTMLMediaElement))return;el.__chReg=1;H.reg.push(el);}catch(e){}}H.add=add;try{var P=HTMLMediaElement.prototype,_play=P.play,_pause=P.pause;P.play=function(){try{add(this);H.last=this;}catch(e){}return _play.apply(this,arguments);};P.pause=function(){try{add(this);H.last=this;}catch(e){}return _pause.apply(this,arguments);};}catch(e){}try{var _ce=document.createElement;document.createElement=function(tag){var el=_ce.apply(this,arguments);try{if(typeof tag==='string'&&(tag.toLowerCase()==='audio'||tag.toLowerCase()==='video'))add(el);}catch(e){}return el;};}catch(e){}try{var _A=window.Audio;if(_A){var NA=function(src){var el=arguments.length?new _A(src):new _A();add(el);return el;};NA.prototype=_A.prototype;window.Audio=NA;}}catch(e){}try{var ms=navigator.mediaSession;if(ms&&ms.setActionHandler){var _sah=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,h){try{if(typeof h==='function')H.handlers[a]=h;else delete H.handlers[a];}catch(e){}try{return _sah(a,h);}catch(e){}};}}catch(e){}try{var evs=['play','playing','pause','ended'];for(var i=0;i<evs.length;i++){(function(ev){document.addEventListener(ev,function(e){var t=e.target;if(t&&(t.tagName==='AUDIO'||t.tagName==='VIDEO')){add(t);if(ev==='play'||ev==='playing')H.last=t;}},true);})(evs[i]);}}catch(e){}try{var d=document.querySelectorAll('audio,video');for(var j=0;j<d.length;j++)add(d[j]);}catch(e){}return 1;}catch(e){return 0;}})()";
+        if (__wf && __wf.executeJavaScript) {
+            try { var __hp = __wf.executeJavaScript(__CHMUSIC_HOOK_SRC); if (__hp && __hp.catch) __hp.catch(function () {}); } catch (e) {}
+        }
+    } catch (e) {}
+
     var BT = String.fromCharCode(96);
     function cleanUrl(u) {
         if (!u) return u;
@@ -166,5 +175,46 @@
         document.addEventListener('DOMContentLoaded', startPolling);
     } else {
         startPolling();
+    }
+
+    // 4. 音乐播放器捕获：轮询页面 audio/video 元素，变化时上报元数据
+    function startMusicProbe() {
+        var lastJson = '';
+        setInterval(function() {
+            try {
+                var m = [];
+                var els = document.querySelectorAll('audio,video');
+                for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    if (!el) continue;
+                    if (el.ended || el.readyState < 1) continue;
+                    if (el.paused && el.currentTime <= 0) continue;
+                    var dur = el.duration || 0;
+                    var cur = el.currentTime || 0;
+                    var title = document.title || '';
+                    var cover = '';
+                    var poster = el.getAttribute ? el.getAttribute('poster') : null;
+                    if (poster) cover = poster;
+                    else {
+                        var og = document.querySelector('meta[property="og:image"]');
+                        if (og && og.content) cover = og.content;
+                    }
+                    if (!cover) {
+                        var imgs = document.querySelectorAll('img');
+                        for (var j = 0; j < imgs.length; j++) {
+                            if (imgs[j] && imgs[j].naturalWidth > 80) { cover = imgs[j].src || ''; break; }
+                        }
+                    }
+                    m.push({ title: title.slice(0, 80), dur: dur, cur: cur, paused: el.paused, cover: cover });
+                }
+                var json = JSON.stringify(m);
+                if (json !== lastJson) { lastJson = json; console.log('[ChMusic]' + json); }
+            } catch(e) {}
+        }, 800);
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startMusicProbe);
+    } else {
+        startMusicProbe();
     }
 })();

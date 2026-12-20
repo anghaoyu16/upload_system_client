@@ -149,6 +149,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     onWebviewNavigate: (callback) => ipcRenderer.on('webview-navigate', (event, url) => callback(url)),
     onOpenNewTab: (callback) => ipcRenderer.on('open-new-tab', (event, url) => callback(url)),
+    onHomeOpenNewTab: (callback) => ipcRenderer.on('home-open-new-tab', (event, data) => callback(data)),
+    registerHomeBrowserWebview: (webContentsId) => ipcRenderer.send('register-home-browser-webview', webContentsId),
+    chMusicProbe: (wcId) => ipcRenderer.invoke('chmusic-probe', wcId),
+    chMusicControl: (wcId, act, val) => ipcRenderer.invoke('chmusic-control', wcId, act, val),
+    chMusicListAll: () => ipcRenderer.invoke('chmusic-ls'),
 
     openXxtWindow: () => ipcRenderer.invoke('open-xxt-window'),
 

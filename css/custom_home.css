@@ -1228,6 +1228,16 @@ body.with-bg .ch-quik-pick-app:hover { border-color: #3d8bfd; }
   border-bottom: 1px solid var(--border);
   letter-spacing: 0.5px;
 }
+.ch-pick-note {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary, #9ca3af);
+  background: rgba(255, 180, 60, 0.1);
+  border: 1px solid rgba(255, 180, 60, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+  white-space: pre-line;
+}
 .ch-pick-item {
   display: flex;
   align-items: center;
@@ -2209,4 +2219,160 @@ body.dark .ch-grid-card .ch-ai-input-wrap textarea { color: var(--card-text, #ee
 .ch-grid-card .ch-md-table th:last-child,
 .ch-grid-card .ch-md-table td:last-child {
   border-right: none;
+}
+
+/* ============ 自定义主页：音乐播放器卡片 ============ */
+.ch-music-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 0;
+  overflow: hidden;
+}
+.ch-music-zoom {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px;
+}
+.ch-music-inner {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  zoom: var(--ch-work-scale, var(--ch-work-zoom, 1));
+}
+.ch-music-cover {
+  flex: 1 1 auto;
+  min-height: 0;
+  aspect-ratio: 1/1;
+  max-width: 100%;
+  align-self: center;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--theme, #2a5298) 20%, transparent), color-mix(in srgb, var(--theme, #2a5298) 6%, transparent));
+  color: color-mix(in srgb, var(--theme, #2a5298) 70%, var(--text, #e8e8e8));
+}
+.ch-music-cover i {
+  font-size: 50cqw;
+}
+.ch-music-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ch-music-info {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ch-music-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ch-music-name {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text, #e8e8e8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ch-music-cnt {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  background: rgba(127,127,127,.14);
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+.ch-music-from {
+  font-size: 11px;
+  color: var(--text-secondary, #999);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ch-music-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(127,127,127,.22);
+  overflow: hidden;
+}
+.ch-music-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--theme, #2a5298) 60%, #fff 10%), var(--theme, #2a5298));
+  transition: width .3s linear;
+}
+.ch-music-time {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-secondary, #999);
+  font-family: Consolas, "Courier New", monospace;
+}
+.ch-music-btns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.ch-music-btns button {
+  border: none;
+  background: transparent;
+  color: var(--text, #e8e8e8);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  transition: background .15s, transform .1s;
+}
+.ch-music-btns button:hover {
+  background: rgba(127,127,127,.35);
+}
+.ch-music-btns button:active {
+  transform: scale(.92);
+}
+.ch-music-btns .ch-music-toggle {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+  background: transparent;
+}
+body.with-bg .ch-music-body {
+  background: transparent;
+}
+body.with-bg .ch-music-cover {
+  background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--theme, #2a5298) 30%, transparent), color-mix(in srgb, var(--theme, #2a5298) 8%, transparent));
+}
+body.with-bg .ch-music-btns button {
+  background: transparent;
+}
+body.with-bg .ch-music-btns button:hover {
+  background: rgba(127,127,127,.35);
+}
+body.with-bg .ch-music-bar {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--theme, #2a5298) 50%, #fff 10%), var(--theme, #2a5298));
 }

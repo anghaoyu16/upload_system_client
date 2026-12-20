@@ -41,7 +41,7 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
       "include": "build/installer-skin.nsh",
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico",

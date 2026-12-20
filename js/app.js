@@ -4815,7 +4815,8 @@
           requestAnimationFrame(() => {
             void ic.offsetWidth;
             ic.classList.add('sidebar-ic-anim');
-            ic.addEventListener('animationend', function h() {
+            ic.addEventListener('animationend', function h(e) {
+              if (e.animationName !== 'sidebarIconSpin720') return;
               ic.removeEventListener('animationend', h);
               ic.classList.remove('sidebar-ic-anim');
             });
@@ -10967,7 +10968,7 @@
       var items = [
         { label: '后退', icon: 'fa-solid fa-arrow-left', disabled: !canBack, action: function() { if (currentPage === 'xxt') { var xwv = getXxtWebview(); if (xwv && xwv.canGoBack()) xwv.goBack(); } else { goBack(); } } },
         { label: '前进', icon: 'fa-solid fa-arrow-right', disabled: !canForward, action: function() { if (currentPage === 'xxt') { var xwv = getXxtWebview(); if (xwv && xwv.canGoForward()) xwv.goForward(); } else { goForward(); } } },
-        { label: '刷新', icon: 'fa-solid fa-rotate', disabled: false, action: function() { if (currentPage === 'xxt') { var xwv = getXxtWebview(); if (xwv) xwv.reload(); } else { var b = $('refresh-btn'); if (b) b.click(); } } },
+        { label: '刷新', icon: 'fa-solid fa-rotate', disabled: false, action: function() { if (currentPage === 'xxt') { var xwv = getXxtWebview(); if (xwv) xwv.reload(); } else if (currentPage === 'browser') { if (wv) wv.reload(); } else { var b = $('refresh-btn'); if (b) b.click(); } } },
         null
       ];
       var hasEditOps = selText || canPaste || canSelectAll;
@@ -11394,6 +11395,8 @@
   const XxtUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) cxstudy/1.4.5 Chrome/150.0.7871.224 Electron/43.4.0 Safari/537.36 osVersion_10.0.26300 osArch_0 (schild:7204d6e5f16219ffd702bf20b1ac393a) (device:x64) Language/zh_CN com.chaoxing.cxstudy/ChaoXingStudy_1000371_1.4.5_windows_pc_202611041930_258 (@Kalimdor)_441cf2e6072446a690668944fdd0a90e668c6c307f2c0605af5278a91e35b771';
   let xxtPreloadPath = '';
   API.getXxtPreloadPath().then(function(p) { xxtPreloadPath = p; console.log('[XXT] preload path:', p); });
+  let webviewPreloadPath = '';
+  if (API.getWebviewPreloadPath) API.getWebviewPreloadPath().then(function(p) { webviewPreloadPath = p; console.log('[Browser] preload path:', p); });
 
   // 环信 IM SDK
   var WebIM = null;
@@ -12831,6 +12834,44 @@
         }, 3000);
       }
     });
+    function chGrabMedia(fin) {
+      try {
+        if (window.chDbgLog) window.chDbgLog('媒体事件触发 tabId=' + tabId);
+        var wcid = 0;
+        try { wcid = webview.getWebContentsId(); } catch (ew) {}
+        if (window.electronAPI && window.electronAPI.chMusicProbe && wcid) {
+          window.electronAPI.chMusicProbe(wcid).then(function (r) {
+            r = r || {};
+            var rl = r.list || [];
+            if (window.chDbgLog) window.chDbgLog('主进程帧抓取 list=' + rl.length + ' frames=' + (r.frames && r.frames.join(',')));
+            if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, rl);
+            if (fin) fin(rl.length > 0);
+          }).catch(function (err) {
+            if (window.chDbgLog) window.chDbgLog('主进程抓取异常: ' + (err && err.message ? err.message : err));
+            if (fin) fin(true);
+          });
+        } else {
+          if (window.chDbgLog) window.chDbgLog('主进程抓取不可用,回退页面抓取');
+          webview.executeJavaScript("(function(){var r=[];function sc(doc){var els=doc.querySelectorAll('audio,video');for(var i=0;i<els.length;i++){var el=els[i];if(!el||el.ended||(!el.src&&!el.currentSrc))continue;var d=el.duration||0,c=el.currentTime||0;if(el.paused&&(!c||c<=0))continue;var cv=el.getAttribute?el.getAttribute('poster')||'':'';if(!cv){var og=doc.querySelector('meta[property=\"og:image\"]');if(og&&og.content)cv=og.content;}if(!cv){var im=doc.querySelectorAll('img');for(var j=0;j<im.length;j++){if(im[j]&&im[j].naturalWidth>80){cv=im[j].src||'';break;}}}r.push({title:(doc.title||'').slice(0,80),dur:d,cur:c,paused:!!el.paused,cover:cv});}var fs=doc.querySelectorAll('iframe');for(var k=0;k<fs.length;k++){try{var fd=fs[k].contentDocument;if(fd)sc(fd);}catch(e){}}}sc(document);return r;})()").then(function(list){
+            if (window.chDbgLog) window.chDbgLog('回退抓取 count=' + (list ? list.length : 0));
+            if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, list || []);
+            if (fin) fin(list && list.length > 0);
+          }).catch(function (err) {
+            if (window.chDbgLog) window.chDbgLog('回退抓取异常: ' + (err && err.message ? err.message : err));
+            if (fin) fin(true);
+          });
+        }
+      } catch (e) { if (window.chDbgLog) window.chDbgLog('grab异常2: ' + (e.message || e)); }
+    }
+    webview.addEventListener('media-started-playing', chGrabMedia);
+    var chPollTimer = null;
+    function chPoll() {
+      chPollTimer = null;
+      if (!webview || !webview.parentNode) { chPollTimer = setTimeout(chPoll, 1000); return; }
+      chGrabMedia(function (has9) { chPollTimer = setTimeout(chPoll, has9 ? 3000 : 1000); });
+    }
+    try { chPoll(); } catch (e7) {}
+    webview.addEventListener('media-paused', chGrabMedia);
 
     webview.addEventListener('page-title-updated', (e) => {
       console.log('[Browser] page-title-updated:', e.title);
@@ -12867,6 +12908,11 @@
       if (e.message.startsWith('[WebViewClick]')) {
         var ctxMenu = document.getElementById('app-context-menu');
         if (ctxMenu) ctxMenu.remove();
+      }
+      if (e.message.startsWith('[ChMusic]')) {
+        var chmList = [];
+        try { chmList = JSON.parse(e.message.substring('[ChMusic]'.length)) || []; } catch (em) {}
+        if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, chmList);
       }
     });
 
@@ -13146,6 +13192,9 @@
     webview.id = 'browser-webview-' + tab.id;
     webview.setAttribute('allowpopups', '');
     webview.setAttribute('partition', 'persist:browser');
+    if (webviewPreloadPath) {
+      webview.setAttribute('preload', 'file:///' + webviewPreloadPath.replace(/\\/g, '/'));
+    }
     if (activate) webview.setAttribute('src', (tab.url && tab.url !== 'about:blank') ? tab.url : 'about:blank');
     webview.style.cssText = 'width:100%;height:100%;position:absolute;top:0;left:0;';
     webview.style.display = activate ? '' : 'none';
@@ -14426,6 +14475,11 @@
         var ctxMenu = document.getElementById('app-context-menu');
         if (ctxMenu) ctxMenu.remove();
       }
+      if (e.message.startsWith('[ChMusic]')) {
+        var chmList2 = [];
+        try { chmList2 = JSON.parse(e.message.substring('[ChMusic]'.length)) || []; } catch (em2) {}
+        if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, chmList2);
+      }
     });
   }
 
@@ -15074,6 +15128,10 @@
     tt.className = 'ch-pick-title';
     tt.textContent = '作业上传系统 自动刷题工具';
     pc.appendChild(tt);
+    var note = document.createElement('div');
+    note.className = 'ch-pick-note';
+    note.textContent = '请不要连续同时刷不同的题库\n这会导致被读取到多个题库\n如果你已经刷完(打开)一套题库，建议刷新后再继续';
+    pc.appendChild(note);
     function mkItem(icon, name, fn) {
       var r = document.createElement('div');
       r.className = 'ch-pick-item';
@@ -15137,6 +15195,54 @@
   function updateTabFavicon(tabId, favicon) {
     const tab = browserTabs.find(t => t.id === tabId);
     if (tab && favicon) { tab.favicon = favicon; saveTabs(); renderTabs(); }
+  }
+
+  if (!window.chMusicBridge) window.chMusicBridge = { sources: [] };
+  window.chMusicControl = function (tabId, act, val) {
+    act = (act === 'toggle' || act === 'play' || act === 'pause' || act === 'seek' || act === 'prev' || act === 'next') ? act : 'toggle';
+    var tab = null, i, arr, wcid = 0;
+    arr = typeof browserTabs === 'undefined' ? [] : browserTabs;
+    for (i = 0; i < arr.length; i++) { if (arr[i].id === tabId) { tab = arr[i]; break; } }
+    if (!tab) {
+      arr = typeof xxtTabs === 'undefined' ? [] : xxtTabs;
+      for (i = 0; i < arr.length; i++) { if (arr[i].id === tabId) { tab = arr[i]; break; } }
+    }
+    if (tab && tab.webview) {
+      try { wcid = tab.webview.getWebContentsId(); } catch (e5) {}
+    }
+    if (!tab) {
+      var wcm0 = window.__chHomeWcMap;
+      if (wcm0) {
+        for (var k0 in wcm0) {
+          try {
+            if (wcm0[k0] && wcm0[k0].tbId === tabId) { wcid = parseInt(k0, 10); break; }
+          } catch (eD) {}
+        }
+      }
+    }
+    if (wcid && window.electronAPI && window.electronAPI.chMusicControl) {
+      try { window.electronAPI.chMusicControl(wcid, act, val).catch(function () {}); } catch (e6) {}
+      return;
+    }
+    if (!tab || !tab.webview) return;
+    var js = "(function(a,v){var els=document.querySelectorAll('audio,video');var t=null;for(var i=0;i<els.length;i++){var e=els[i];if(!e||e.readyState<=0)continue;if(!t)t=e;if(!e.paused){t=e;break;}}if(!t)return;if(a==='toggle'){if(t.paused)t.play();else t.pause();}else if(a==='play'){t.play();}else if(a==='pause'){t.pause();}else if(a==='seek'&&v!==undefined){t.currentTime=v;}else if(a==='prev'){t.currentTime=Math.max(0,(t.currentTime||0)-15);}else if(a==='next'){t.currentTime=(t.duration||0);}})(" + JSON.stringify(act) + "," + (val === undefined ? "undefined" : JSON.stringify(val)) + ")";
+    try { tab.webview.executeJavaScript(js).catch(function () {}); } catch (e) {}
+  };
+  function chMusicUpdateSource(tabId, list) {
+    var bridge = window.chMusicBridge || (window.chMusicBridge = { sources: [] });
+    var ns = bridge.sources.filter(function (s) { return s.tabId !== tabId; });
+    if (list) {
+      for (var i = 0; i < list.length; i++) ns.push({
+        tabId: tabId,
+        title: list[i].title || '',
+        cover: list[i].cover || '',
+        currentTime: list[i].cur || 0,
+        duration: list[i].dur || 0,
+        paused: !!list[i].paused
+      });
+    }
+    bridge.sources = ns;
+    try { window.dispatchEvent(new CustomEvent('chMusicUpdate')); } catch (e) {}
   }
 
   function addHistory(title, url) {

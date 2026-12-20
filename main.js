@@ -20,6 +20,7 @@ let callWindow = null;   // 来电窗口
 let childSession = null;   // 桌面分身子会话进程
 let xxtSession = null;  // 学习通专用 session
 const xxtWebContentsIds = new Set();  // 追踪学习通 webview 的 webContents ID
+const homeBrowserWcIds = new Set();  // 追踪自定义主页浏览器卡片 webview 的 webContents ID
 let currentDownloadReq = null;
 let currentDownloadAbort = null;
 let scanInterval = null;
@@ -1650,7 +1651,7 @@ if (!gotTheLock) {
         try {
             const { spawn } = require('child_process');
             const args = [];
-            if (silent) args.push('/S');
+            if (silent) { args.push('/S', '--updated'); }
             if (forceRun) args.push('--force-run');
             const child = spawn(installerPath, args, {
                 detached: true,
@@ -2227,6 +2228,82 @@ ipcMain.handle('win-bounds-get', () => {
     }
     return null;
 });
+// 音乐播放器捕获/控制：在页面主世界挂一个幂等 hook，记录全部媒体实例（含未挂载 DOM 的 new Audio()）与站点注册的 mediaSession 动作
+const CHMUSIC_HOOK_JS = "(function(){try{if(window.__chMusicHook)return 1;var H={reg:[],handlers:{},last:null};window.__chMusicHook=H;function add(el){try{if(!el||el.__chReg)return;if(typeof HTMLMediaElement==='undefined'||!(el instanceof HTMLMediaElement))return;el.__chReg=1;H.reg.push(el);}catch(e){}}H.add=add;try{var P=HTMLMediaElement.prototype,_play=P.play,_pause=P.pause;P.play=function(){try{add(this);H.last=this;}catch(e){}return _play.apply(this,arguments);};P.pause=function(){try{add(this);H.last=this;}catch(e){}return _pause.apply(this,arguments);};}catch(e){}try{var _ce=document.createElement;document.createElement=function(tag){var el=_ce.apply(this,arguments);try{if(typeof tag==='string'&&(tag.toLowerCase()==='audio'||tag.toLowerCase()==='video'))add(el);}catch(e){}return el;};}catch(e){}try{var _A=window.Audio;if(_A){var NA=function(src){var el=arguments.length?new _A(src):new _A();add(el);return el;};NA.prototype=_A.prototype;window.Audio=NA;}}catch(e){}try{var ms=navigator.mediaSession;if(ms&&ms.setActionHandler){var _sah=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,h){try{if(typeof h==='function')H.handlers[a]=h;else delete H.handlers[a];}catch(e){}try{return _sah(a,h);}catch(e){}};}}catch(e){}try{var evs=['play','playing','pause','ended'];for(var i=0;i<evs.length;i++){(function(ev){document.addEventListener(ev,function(e){var t=e.target;if(t&&(t.tagName==='AUDIO'||t.tagName==='VIDEO')){add(t);if(ev==='play'||ev==='playing')H.last=t;}},true);})(evs[i]);}}catch(e){}try{var d=document.querySelectorAll('audio,video');for(var j=0;j<d.length;j++)add(d[j]);}catch(e){}return 1;}catch(e){return 0;}})()";
+const CHMUSIC_GRAB_JS = CHMUSIC_HOOK_JS + ";(function(){var H=window.__chMusicHook||{reg:[]};var ms=null;try{ms=navigator.mediaSession;}catch(e){}var META=null;try{META=ms&&ms.metadata?ms.metadata:null;}catch(e){}var mdArt='';try{if(META&&META.artwork&&META.artwork.length){var bsz=-1;for(var ai=0;ai<META.artwork.length;ai++){var aw=META.artwork[ai];if(!aw||!aw.src)continue;var asz=0;try{var sm=String(aw.sizes||'').match(/(\d+)x(\d+)/);if(sm)asz=parseInt(sm[1],10)*parseInt(sm[2],10);}catch(e){}if(asz>=bsz){mdArt=aw.src;bsz=asz;}}}}catch(e){}var els=[];try{var d=document.querySelectorAll('audio,video');for(var i=0;i<d.length;i++)els.push(d[i]);}catch(e){}try{for(var j=0;j<(H.reg||[]).length;j++){var re=H.reg[j];if(re&&els.indexOf(re)<0)els.push(re);}}catch(e){}var out=[];for(var k=0;k<els.length;k++){var el=els[k];if(!el||el.ended)continue;if(!el.src&&!el.currentSrc)continue;if(el.readyState<1)continue;var dur=el.duration;if(!(dur>0)||!isFinite(dur))dur=0;var cur=el.currentTime||0;var cv='';try{cv=el.getAttribute?el.getAttribute('poster')||'':'';}catch(e){}if(!cv)cv=mdArt;if(!cv){try{var og=document.querySelector('meta[property=\"og:image\"]');if(og&&og.content)cv=og.content;}catch(e){}}if(!cv){try{var im=document.querySelectorAll('img');for(var m=0;m<im.length;m++){if(im[m]&&im[m].naturalWidth>80){cv=im[m].src||'';break;}}}catch(e){}}out.push({title:((META&&META.title)||document.title||'').slice(0,80),dur:dur,cur:cur,paused:!!el.paused,cover:cv});}if(!out.length){try{var ms=navigator.mediaSession,md=ms&&ms.metadata;if(md||(ms&&(ms.playbackState==='playing'||ms.playbackState==='paused'))){var art='';if(md&&md.artwork&&md.artwork.length){for(var a=0;a<md.artwork.length;a++){var s=md.artwork[a]&&md.artwork[a].src;if(s){art=s;break;}}}out.push({title:((md&&md.title)||document.title||'').slice(0,80),artist:(md&&md.artist)||'',dur:0,cur:0,paused:!!(ms&&ms.playbackState==='paused'),cover:art,meta:true});}}catch(e){}}return out;})()";
+const CHMUSIC_CTRL_FN = "function(a,v){var H=window.__chMusicHook||{reg:[],handlers:{}};var hp=H.handlers||{};var ms=null;try{ms=navigator.mediaSession;}catch(e){}var els=[];try{var d=document.querySelectorAll('audio,video');for(var i=0;i<d.length;i++)els.push(d[i]);}catch(e){}try{for(var j=0;j<(H.reg||[]).length;j++){var re=H.reg[j];if(re&&els.indexOf(re)<0)els.push(re);}}catch(e){}var playing=null,playingAny=null,first=null;for(var k=0;k<els.length;k++){var e=els[k];if(!e||e.ended)continue;if(!e.src&&!e.currentSrc)continue;if(!first)first=e;if(!e.paused){if(!playingAny)playingAny=e;if(!e.muted){playing=e;break;}}}var t=playing||playingAny||(H.last&&!H.last.ended&&(H.last.src||H.last.currentSrc)?H.last:first);if(a==='prev'||a==='next'){var ha=a==='prev'?'previoustrack':'nexttrack';var fn=hp[ha];if(typeof fn==='function'){try{fn.call(ms,{action:ha});return true;}catch(e){}}if(!t)return false;try{if(a==='next'){if(t.duration>0&&isFinite(t.duration)){t.currentTime=Math.max(0,t.duration-0.3);return true;}return false;}if(t.currentTime>0){t.currentTime=0;return true;}}catch(e){}return false;}if(a==='seek'){if(v==null)return false;if(t&&t.duration>0&&isFinite(t.duration)){try{t.currentTime=Math.max(0,Math.min(v,t.duration));return true;}catch(e){}}var fs=hp.seekto;if(typeof fs==='function'){try{fs.call(ms,{action:'seekto',seekTime:Number(v)});return true;}catch(e){}}return false;}if(t&&(a==='toggle'||a==='play'||a==='pause')){try{if(a==='pause'){t.pause();return true;}if(a==='play'||(a==='toggle'&&t.paused)){var p=t.play();if(p&&p.catch)p.catch(function(){});return true;}t.pause();return true;}catch(e){}}var hn=hp[a==='pause'?'pause':'play'];if(typeof hn==='function'){try{hn.call(ms,{action:a==='pause'?'pause':'play'});return true;}catch(e){}}try{if(ms){if(a==='play')ms.playbackState='playing';else if(a==='pause')ms.playbackState='paused';}}catch(e){}return false;}";
+ipcMain.handle('chmusic-control', async (event, wcId, act, val) => {
+    try {
+        const wc = webContents.fromId(wcId);
+        if (!wc || wc.isDestroyed()) return false;
+        let frames = [];
+        try {
+            const mf = wc.mainFrame;
+            if (mf && mf.framesInSubtree) { frames = mf.framesInSubtree.slice(); }
+            else if (mf) { frames = [mf]; }
+        } catch (e) {}
+        const js = CHMUSIC_HOOK_JS + ';(' + CHMUSIC_CTRL_FN + ')(' + JSON.stringify(act) + ',' + (val == null ? 'null' : JSON.stringify(val)) + ')';
+        let hit = false;
+        for (let i = 0; i < frames.length; i++) {
+            try {
+                const r = await frames[i].executeJavaScript(js, true);
+                if (r) hit = true;
+            } catch (e) {}
+        }
+        return hit;
+    } catch (e) { return false; }
+});
+
+ipcMain.handle('chmusic-probe', async (event, wcId) => {
+    try {
+        const wc = webContents.fromId(wcId);
+        if (!wc || wc.isDestroyed()) return { list: [], frames: [] };
+        let frames = [];
+        try {
+            const mf = wc.mainFrame;
+            if (mf && mf.framesInSubtree) { frames = mf.framesInSubtree.slice(); }
+            else if (mf) { frames = [mf]; }
+        } catch (e) {}
+        const out = [];
+        const seen = {};
+        const fids = [];
+        for (let i = 0; i < frames.length; i++) {
+            let one = [];
+            try {
+                one = await frames[i].executeJavaScript(CHMUSIC_GRAB_JS, true);
+            } catch (e) {}
+            try { fids.push(String(frames[i].url || '')); } catch (e) { fids.push(''); }
+            if (one && one.length) {
+                for (let k = 0; k < one.length; k++) {
+                    const it = one[k];
+                    const key = (it.title || '') + '|' + (it.dur || 0);
+                    if (seen[key]) continue;
+                    seen[key] = 1;
+                    out.push(it);
+                }
+            }
+        }
+        return { list: out, frames: fids };
+    } catch (e) { return { list: [], frames: [] }; }
+});
+
+ipcMain.handle('chmusic-ls', async () => {
+    const out = [];
+    try {
+        const wcs = webContents.getAllWebContents();
+        for (let i = 0; i < wcs.length && out.length < 24; i++) {
+            const w = wcs[i];
+            try {
+                if (!w || w.isDestroyed() || w.isDevTools()) continue;
+                const u = w.getURL() || '';
+                if (!u || u === 'about:blank' || /^devtools:|^chrome-extension:/.test(u)) continue;
+                out.push(w.id);
+            } catch (e) {}
+        }
+    } catch (e) {}
+    return out;
+});
+
 ipcMain.handle('win-bounds-set', (event, bounds) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
         const b = mainWindow.getBounds();
@@ -4019,6 +4096,11 @@ if (process.argv.includes('--hidden')) {
 
     app.on('web-contents-created', (event, contents) => {
         if (contents.getType() === 'webview') {
+            try {
+                contents.on('dom-ready', () => {
+                    try { contents.executeJavaScript(CHMUSIC_HOOK_JS, true).catch(() => {}); } catch (e) {}
+                });
+            } catch (e) {}
             contents.on('before-input-event', (e, input) => {
                 if (input.type !== 'keyDown') return;
                 if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -4061,7 +4143,14 @@ if (process.argv.includes('--hidden')) {
             });
             contents.on('destroyed', () => { xxtWebContentsIds.delete(contents.id); });
             contents.setWindowOpenHandler(({ url }) => {
-                console.log('[Main] webview windowOpenHandler:', url, 'wcId:', contents.id, 'isXxt:', xxtWebContentsIds.has(contents.id));
+                console.log('[Main] webview windowOpenHandler:', url, 'wcId:', contents.id, 'isXxt:', xxtWebContentsIds.has(contents.id), 'isHome:', homeBrowserWcIds.has(contents.id));
+                if (homeBrowserWcIds.has(contents.id)) {
+                    // 自定义主页浏览器卡片：转发给主页渲染进程在卡片内新建标签，不跳转 app 浏览器页
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        mainWindow.webContents.send('home-open-new-tab', { wcId: contents.id, url: url });
+                    }
+                    return { action: 'deny' };
+                }
                 if (url && url !== 'about:blank' && url !== 'about:blank#blocked') {
                     if (url.indexOf('http://') === 0 || url.indexOf('https://') === 0) {
                         if (xxtWebContentsIds.has(contents.id)) {
@@ -4729,6 +4818,11 @@ if (process.argv.includes('--hidden')) {
             console.log('[Main] register-xxt-webview:', webContentsId, 'total:', xxtWebContentsIds.size);
         });
 
+        ipcMain.on('register-home-browser-webview', (event, webContentsId) => {
+            homeBrowserWcIds.add(webContentsId);
+            console.log('[Main] register-home-browser-webview:', webContentsId, 'total:', homeBrowserWcIds.size);
+        });
+
         ipcMain.handle('xxt-check-cookies', async () => {
             const xxtSession = session.fromPartition('persist:xxt');
             try {
@@ -4910,6 +5004,7 @@ if (process.argv.includes('--hidden')) {
         });
 
         ipcMain.handle('get-xxt-preload-path', () => path.join(__dirname, 'xxt-preload.js'));
+        ipcMain.handle('get-webview-preload-path', () => path.join(__dirname, 'webview-preload.js'));
 
         // 查找学习通 PC 客户端安装路径
         function findCXStudyByRegistry() {
