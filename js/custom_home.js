@@ -1497,7 +1497,7 @@
     card.style.gridRow = row + ' / span ' + h;
     card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
     card.innerHTML =
-      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-cloud-sun"></i> 天气<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-cloud-sun"></i> 天气<button type="button" class="ch-card-refresh" title="刷新"><i class="fa-solid fa-rotate"></i></button><button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
       '<div class="ch-weather-body"></div>' +
       '<i class="ch-resize-handle"></i>';
     grid.appendChild(card);
@@ -4335,6 +4335,7 @@
       if (rf && card) {
         if (card.dataset.type === 'work-tree') chRenderWorkBody(card);
         else if (card.dataset.type === 'resource-tree') chRenderResourceBody(card);
+        else if (card.dataset.type === 'weather' && window.__weatherBridge && window.__weatherBridge.refresh) window.__weatherBridge.refresh();
         toast('提示', '已刷新', 'info', 1500, false);
         return;
       }

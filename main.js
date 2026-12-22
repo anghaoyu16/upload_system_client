@@ -4103,6 +4103,21 @@ if (process.argv.includes('--hidden')) {
             } catch (e) {}
             contents.on('before-input-event', (e, input) => {
                 if (input.type !== 'keyDown') return;
+                // 内嵌浏览器页面：F12 / Ctrl+Shift+I 单独打开该 webview 的 DevTools 窗口（所有用户可用）
+                let _isBrowserView = false;
+                try { _isBrowserView = contents.session === session.fromPartition('persist:browser'); } catch (err) {}
+                if (_isBrowserView) {
+                    const _isInspect = (!input.control && !input.shift && !input.alt && !input.meta && input.key === 'F12')
+                        || (input.control && input.shift && !input.alt && !input.meta && (input.code === 'KeyI' || input.key === 'I' || input.key === 'i'));
+                    if (_isInspect) {
+                        e.preventDefault();
+                        try {
+                            if (contents.isDevToolsOpened()) contents.closeDevTools();
+                            else contents.openDevTools({ mode: 'detach' });
+                        } catch (err) {}
+                        return;
+                    }
+                }
                 if (!mainWindow || mainWindow.isDestroyed()) return;
                 const notifyPage = (key) => mainWindow.webContents.send('window-key-shortcut', {
                     key: key || input.key,
@@ -4118,6 +4133,16 @@ if (process.argv.includes('--hidden')) {
                 if (input.control && !input.alt && !input.meta) {
                     const isZoomIn = input.code === 'Equal' || input.code === 'NumpadAdd';
                     const isZoomOut = input.code === 'Minus' || input.code === 'NumpadSubtract';
+                    // 浏览器页面：捕获 Ctrl + 加/减，同步主窗口“页面缩放”（与主窗口快捷键行为一致）
+                    if ((isZoomIn || isZoomOut) && _isBrowserView) {
+                        e.preventDefault();
+                        try {
+                            currentZoomPercent = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, currentZoomPercent + (isZoomIn ? ZOOM_STEP : -ZOOM_STEP)));
+                            mainWindow.webContents.setZoomFactor(currentZoomPercent / 100);
+                            mainWindow.webContents.send('zoom-factor-updated', currentZoomPercent);
+                        } catch (err) {}
+                        return;
+                    }
                     if (isZoomIn || isZoomOut) notifyPage(input.key);
                 }
             });
