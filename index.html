@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="css/minecraft_launcher.css">
   <link rel="stylesheet" href="css/custom_home.css">
   <link rel="stylesheet" href="css/widgets.css">
+  <link rel="stylesheet" href="css/survey.css">
   <link rel="stylesheet" href="js/xterm/xterm.css">
   <link rel="stylesheet" href="static/css/fontawesome-all.min.css">
   <link rel="stylesheet" href="static/css/fontawesome.css">
@@ -136,6 +137,7 @@
       <div id="global-progress"></div>
 
       <div class="page active" id="page-home">
+        <div id="survey-banner" class="survey-banner" style="display:none;"></div>
         <div id="learning-info" class="learning-info-card info-hidden" style="display: none; margin: 0 10px 10px;">
           <table style="width: 100%; border-collapse: collapse;">
             <tr id="learning-info-data-row">
@@ -2414,9 +2416,9 @@
 <div id="network-overlay" class="network-overlay hidden">
   <div class="message-box">
             <i id="network-icon" class="fa-solid fa-server"></i>
-    <h2 id="network-title">正在连接服务器...</h2>
-    <p id="network-message">正在尝试连接后端，请稍候。</p>
-    <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
+    <h2 id="network-title">正在检查连接状态</h2>
+    <p id="network-message"></p>
+    <div id="network-overlay-actions" style="display: none; gap: 10px; justify-content: center; margin-top: 15px;">
       <div class="ip-selector-w" id="ip-selector-w-error" style="flex:2; min-width:0;">
         <button type="button" class="ip-selector-btn" id="ip-selector-btn-error"><span class="ip-selector-val">选择后端</span><i class="fa-solid fa-chevron-down"></i></button>
         <div class="ip-selector-menu" id="ip-selector-menu-error" style="display:none;"></div>
@@ -2700,6 +2702,7 @@
   <script src="js/chaoxing.js"></script>
   <script src="js/custom_home.js"></script>
   <script src="js/widgets.js"></script>
+  <script src="js/survey.js"></script>
   <script type="module" src="js/mmd.js"></script>
 
 <!-- ===== 首次使用安装向导（临时覆盖层，由 bootstrap.js 驱动） ===== -->

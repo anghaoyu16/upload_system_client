@@ -278,6 +278,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveImageAs: (filePath) => ipcRenderer.invoke('save-image-as', filePath),
     saveVideoAs: (filePath) => ipcRenderer.invoke('save-video-as', filePath),
     readImageFile: (filePath) => ipcRenderer.invoke('read-image-file', filePath),
+    readScriptFile: (name) => ipcRenderer.invoke('read-script-file', name),
     fileUrlFromPath: (filePath) => {
         try { return require('url').pathToFileURL(filePath).href; } catch (e) { return null; }
     },
@@ -295,6 +296,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     xxtSsoLoginSync: (creds) => ipcRenderer.invoke('xxt-sso-login-sync', creds),
     xxtFetchChatToken: (params) => ipcRenderer.invoke('xxt-fetch-chat-token', params),
     getXxtPreloadPath: () => ipcRenderer.invoke('get-xxt-preload-path'),
+    getWebviewPreloadPath: () => ipcRenderer.invoke('get-webview-preload-path'),
     getCxstudyPath: () => ipcRenderer.invoke('get-cxstudy-path'),
     readCxstudyConfig: () => ipcRenderer.invoke('read-cxstudy-config'),
 

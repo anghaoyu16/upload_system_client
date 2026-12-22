@@ -176,6 +176,7 @@
   ];
 
   const SYS_ITEMS = [
+    { id: 'fg-sys-soundfx', name: '启用音效', icon: 'fa-volume-high' },
     { id: 'fg-sys-autostart', name: '开机自动启动', icon: 'fa-power-off' },
     { id: 'fg-sys-browser', name: '设为默认浏览器', icon: 'fa-globe' },
     { id: 'fg-sys-image', name: '设为系统默认图片查看器', icon: 'fa-image' },
@@ -189,6 +190,7 @@
     const v = L.getItem(it.lsKey);
     states[it.lsKey] = v === null ? !!it.def : v === 'true';
   });
+  states.soundFx = L.getItem('soundFxEnabled') !== 'false';
   states.autoStart = L.getItem('autoStart') === 'true';
   states.asDefaultBrowser = false;
   states.asImage = false;
@@ -257,6 +259,7 @@
     const box = $('fg-sys-toggles');
     if (!box) return;
     function valOf(key) {
+      if (key === 'soundfx') return states.soundFx;
       if (key === 'autostart') return states.autoStart;
       if (key === 'browser') return states.asDefaultBrowser;
       if (key === 'image') return states.asImage;
@@ -265,7 +268,10 @@
     let html = '';
     SYS_ITEMS.forEach(function(it) {
       const key = it.id.replace('fg-sys-', '');
-      if (key === 'autostart') {
+      if (key === 'soundfx') {
+        html += '<div class="fg-toggle-item" style="display:flex"><span><i class="' + ico(it.icon) + '"></i> ' + it.name + '</span>' +
+          '<label class="fg-switch"><input type="checkbox" data-key="soundfx"' + (valOf(key) ? ' checked' : '') + '><span class="fg-slider"></span></label></div>';
+      } else if (key === 'autostart') {
         html += '<div class="fg-toggle-item" style="display:flex"><span><i class="' + ico(it.icon) + '"></i> ' + it.name + '</span>' +
           '<label class="fg-switch"><input type="checkbox" data-key="autostart"' + (valOf(key) ? ' checked' : '') + '><span class="fg-slider"></span></label></div>';
       } else {
@@ -274,7 +280,7 @@
     });
     box.innerHTML = html;
     box.querySelectorAll('input[data-key]').forEach(function(cb) {
-      cb.addEventListener('change', function() { states.autoStart = cb.checked; });
+      cb.addEventListener('change', function() { if (cb.getAttribute('data-key') === 'soundfx') states.soundFx = cb.checked; else states.autoStart = cb.checked; });
     });
     box.querySelectorAll('.fg-sys-btn').forEach(function(b) {
       b.addEventListener('click', function() {
@@ -347,6 +353,7 @@
     try {
       L.setItem('startupTab', states.startupTab);
       SIDEBAR_ITEMS.forEach(function(it) { L.setItem(it.lsKey, states[it.lsKey] ? 'true' : 'false'); });
+      L.setItem('soundFxEnabled', states.soundFx ? 'true' : 'false');
       L.setItem('autoStart', states.autoStart ? 'true' : 'false');
       L.setItem('firstGuideDone', 'true');
     } catch (e) { }
@@ -417,6 +424,9 @@
       const cb = document.querySelector('#fg-sidebar-toggles input[data-ls="' + it.lsKey + '"]');
       if (cb) cb.checked = states[it.lsKey];
     });
+    states.soundFx = L.getItem('soundFxEnabled') !== 'false';
+    const scb = document.querySelector('#fg-sys-toggles input[data-key="soundfx"]');
+    if (scb) scb.checked = states.soundFx;
     states.autoStart = L.getItem('autoStart') === 'true';
     const acb = document.querySelector('#fg-sys-toggles input[data-key="autostart"]');
     if (acb) acb.checked = states.autoStart;

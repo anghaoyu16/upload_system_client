@@ -5296,6 +5296,18 @@ if (process.argv.includes('--hidden')) {
             return pythonRunProc !== null || pythonReplProc !== null;
         });
 
+        ipcMain.handle('read-script-file', async (event, name) => {
+            try {
+                const fn = String(name || '').replace(/[^a-zA-Z0-9_\-]/g, '');
+                if (!fn) return { error: '非法的脚本名' };
+                const filePath = path.join(__dirname, 'js', 'zhejiangn', fn + '.js');
+                if (!fs.existsSync(filePath)) return { error: '脚本不存在: ' + fn };
+                return { success: true, content: fs.readFileSync(filePath, 'utf-8') };
+            } catch (e) {
+                return { error: '读取失败: ' + e.message };
+            }
+        });
+
         ipcMain.handle('read-image-file', async (event, srcPath) => {
             if (!srcPath || !fs.existsSync(srcPath)) return { error: '图片文件不存在' };
             try {

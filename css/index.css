@@ -2109,7 +2109,10 @@ body.dark #network-overlay .message-box p { color: #a0aec0; }
 }
 #network-overlay .message-box i:not(.fa-chevron-down) {
   font-size: 36px;
-  color: #e17055;
+  color: #333;
+}
+body.dark #network-overlay .message-box i:not(.fa-chevron-down) {
+  color: #e2e8f0;
 }
 #network-overlay .message-box select,
 #network-overlay .message-box button {
@@ -3901,6 +3904,9 @@ body.with-bg .xxt-placeholder {
   height: 100%;
   background: rgba(255, 255, 255, 0.5);
 }
+.ch-pick-switch .switch { flex: 0 0 auto; margin: 0; }
+.ch-pick-switch .ch-pick-name { flex: 1 1 auto; }
+.ch-pick-switch { cursor: pointer; }
 .browser-launch-btn {
   position: absolute;
   right: 12px;

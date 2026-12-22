@@ -5,12 +5,7 @@
   var API = window.electronAPI || {};
   var toast = window.showToast || function () {};
   var chWvPreloadPath = '';
-  window.chDbgLog = window.chDbgLog || function (msg) {
-    if (!window._chMusicDbg) window._chMusicDbg = [];
-    window._chMusicDbg.unshift('[' + new Date().toLocaleTimeString() + '] ' + msg);
-    if (window._chMusicDbg.length > 20) window._chMusicDbg.length = 20;
-    console.log('[ChMusicDbg]', msg);
-  };
+  window.chDbgLog = window.chDbgLog || function () {};
   if (API.getWebviewPreloadPath) API.getWebviewPreloadPath().then(function (p) { chWvPreloadPath = p || ''; }).catch(function () {});
   var GRID_COLS = 32, GRID_ROWS = 20;
   var CH_RANGE = {
@@ -804,7 +799,6 @@
     window.__chMusicGlobalPoll = true;
     (function chMusicPoll() {
       if (!window.electronAPI || !window.electronAPI.chMusicProbe) {
-        window.chDbgLog('轮询API不可用,1秒后重试');
         setTimeout(chMusicPoll, 1000);
         return;
       }
@@ -824,7 +818,6 @@
         var i = 0, hasAny = false;
         function next() {
           if (i >= ids.length) {
-            window.chDbgLog('轮询完成 hasAny=' + hasAny + ' 窗口数=' + ids.length);
             setTimeout(chMusicPoll, hasAny ? 3000 : 1000);
             return;
           }
@@ -836,9 +829,7 @@
             var e = (window.__chHomeWcMap || {})[wcId];
             var tb = (e && e.tbId) || String(wcId);
             if (window.chMusicUpdateSource) window.chMusicUpdateSource(tb, rl, wcId);
-            window.chDbgLog('probe wcId=' + wcId + ' 音频=' + rl.length);
           }).catch(function (er) {
-            window.chDbgLog('probe异常 wcId=' + wcId + ' ' + ((er && er.message) || er));
           }).then(next);
         }
         next();
@@ -848,7 +839,6 @@
   function chMusicSources() {
     var b = window.chMusicBridge || {};
     var out = (b.sources || []).filter(function (s) { return s && !s.ended && (!!s.title || !!s.dur); });
-    window.chDbgLog('读取bridge 原始=' + (b.sources || []).length + ' 过滤后=' + out.length);
     return out;
   }
   function chMusicSec(t) {
@@ -967,7 +957,6 @@
     var durEl = card.querySelector('.ch-music-dur');
     var tog = card.querySelector('.ch-music-toggle');
     var src = srcList[idx];
-    window.chDbgLog('渲染 call srcList=' + srcList.length + ' idx=' + idx + ' src=' + (src ? (src.title || src.tabId || '?') : 'null'));
     if (!src) {
       if (cover) cover.innerHTML = '<i class="fa-solid fa-music"></i>';
       if (nameEl) nameEl.textContent = '暂无正在播放的音频';
@@ -8072,7 +8061,6 @@
           if (cm.indexOf('[ChMusic]') === 0) {
             var cml = [];
             try { cml = JSON.parse(cm.substring('[ChMusic]'.length)) || []; } catch (er) {}
-            window.chDbgLog('轮询上报[ChMusic] count=' + cml.length + ' len=' + cm.length);
             var ctid = 'chbrw-' + uid + '-' + t.id;
             if (window.chMusicUpdateSource) window.chMusicUpdateSource(ctid, cml);
           }
@@ -8091,25 +8079,20 @@
               window.electronAPI.chMusicProbe(wcid).then(function (r2) {
                 r2 = r2 || {};
                 var rl2 = r2.list || [];
-                window.chDbgLog('主进程帧抓取 list=' + rl2.length + ' frames=' + (r2.frames && r2.frames.join(',')));
                 if (window.chMusicUpdateSource) window.chMusicUpdateSource('chbrw-' + uid + '-' + t.id, rl2);
                 if (fin) fin(rl2.length > 0);
               }).catch(function (err2) {
-                window.chDbgLog('主进程抓取异常: ' + (err2 && err2.message ? err2.message : err2));
                 if (fin) fin(true);
               });
             } else {
-              window.chDbgLog('主进程抓取不可用,回退页面抓取');
               wv.executeJavaScript("(function(){var r=[];function sc(doc){var els=doc.querySelectorAll('audio,video');for(var i=0;i<els.length;i++){var el=els[i];if(!el||el.ended||!el.src&&!el.currentSrc)continue;var d=el.duration||0,c=el.currentTime||0;if(el.paused&&(!c||c<=0))continue;var cv=el.getAttribute?el.getAttribute('poster')||'':'';if(!cv){var og=doc.querySelector('meta[property=\"og:image\"]');if(og&&og.content)cv=og.content;}if(!cv){var im=doc.querySelectorAll('img');for(var j=0;j<im.length;j++){if(im[j]&&im[j].naturalWidth>80){cv=im[j].src||'';break;}}}r.push({title:(doc.title||'').slice(0,80),dur:d,cur:c,paused:!!el.paused,cover:cv});}var fs=doc.querySelectorAll('iframe');for(var k=0;k<fs.length;k++){try{var fd=fs[k].contentDocument;if(fd)sc(fd);}catch(e){}}}sc(document);return r;})()").then(function (list) {
-                window.chDbgLog('回退抓取 count=' + (list ? list.length : 0));
                 if (window.chMusicUpdateSource) window.chMusicUpdateSource('chbrw-' + uid + '-' + t.id, list || []);
                 if (fin) fin(list && list.length > 0);
               }).catch(function (err2) {
-                window.chDbgLog('回退抓取异常: ' + (err2 && err2.message ? err2.message : err2));
                 if (fin) fin(true);
               });
             }
-          } catch (e2) { window.chDbgLog('grab异常2: ' + (e2.message || e2)); }
+          } catch (e2) {}
         }
         wv.addEventListener('media-started-playing', function () { t.audible = true; if (t._audibleTimer) { clearTimeout(t._audibleTimer); t._audibleTimer = null; } rd(); chGrabMedia(); });
         wv.addEventListener('media-paused', function () { if (t._audibleTimer) clearTimeout(t._audibleTimer); t._audibleTimer = setTimeout(function () { t.audible = false; t._audibleTimer = null; rd(); }, 3000); chGrabMedia(); });

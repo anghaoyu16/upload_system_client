@@ -370,9 +370,22 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-window-restore"></i></div>' +
           '<div class="widget-entry-name">窗口控制工具(实验性)</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-survey" data-w="survey" style="display:none;">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-clipboard-list"></i></div>' +
+          '<div class="widget-entry-name">收集表管理</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-userlist" data-w="userlist" style="display:none;">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-users"></i></div>' +
+          '<div class="widget-entry-name">用户列表</div>' +
+        '</div>' +
       '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
     page.querySelector('#w-entry-blocks').addEventListener('click', openBlocksLab);
+    var wsv = page.querySelector('#w-entry-survey');
+    if (wsv) wsv.addEventListener('click', function () { if (window.openSurveyAdmin) window.openSurveyAdmin(); });
+    var wlu = page.querySelector('#w-entry-userlist');
+    if (wlu) wlu.addEventListener('click', function () { if (window.openUserList) window.openUserList(); });
+    window.__widgetsBuildGrid = buildGrid;
   }
 
   /* ============ Blocks Lab · 窗口控制工具（主体结构，积木逻辑待实现） ============ */

@@ -36,7 +36,7 @@
   let chaoxingSkinEnabled = localStorage.getItem('chaoxingSkin') === '1';
   let browserGlassEnabled = localStorage.getItem('browserGlassEnabled') === 'true';
   let acrylicEnabled = localStorage.getItem('acrylicEnabled') === 'true';
-  let soundFxEnabled = localStorage.getItem('soundFxEnabled') === 'true';
+  let soundFxEnabled = localStorage.getItem('soundFxEnabled') !== 'false';
   let tapFeedbackEnabled = localStorage.getItem('tapFeedbackEnabled') === 'true';
   let soundFxCtx = null;
   var justLoggedIn = false;
@@ -209,7 +209,10 @@
     ).join('');
   }
 
+  var reconnectTimer = null;
+
   function hideNetworkOverlay() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     const overlay = $('network-overlay');
     if (overlay) {
       overlay._shouldShow = false;
@@ -218,67 +221,155 @@
     }
   }
 
+  function setNetworkOverlayMode(mode) {
+    var title = $('network-title'), msg = $('network-message'), actions = $('network-overlay-actions');
+    if (mode === 'checking') {
+      if (title) title.textContent = '正在检查连接状态';
+      if (msg) { msg.textContent = ''; msg.style.display = 'none'; }
+      if (actions) actions.style.display = 'none';
+    } else if (mode === 'error') {
+      if (title) title.textContent = '无法连接服务器';
+      if (msg) { msg.textContent = '无法连接服务器，正在重新连接...'; msg.style.display = ''; }
+      if (actions) actions.style.display = 'flex';
+      updateNetworkSelector();
+    }
+  }
+
+  // 并发测试一组地址的 /api/ping 延迟：最先成功的 IP 胜出，立即取消其余探测
+  function pingRace(urls, timeoutMs) {
+    urls = urls || [];
+    if (!urls.length) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var group = new AbortController();
+      var remaining = urls.length;
+      var done = false;
+      function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+      function finish(val) {
+        if (done) return;
+        done = true;
+        if (val) { try { group.abort(); } catch (e) {} }
+        resolve(val);
+      }
+      urls.forEach(function (url) {
+        var ctrl = new AbortController();
+        var timer = null;
+        group.signal.addEventListener('abort', function () { try { ctrl.abort(); } catch (e) {} });
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+        var t0 = nowMs();
+        fetch(url + '/api/ping', { signal: ctrl.signal }).then(function (resp) {
+          clearTimeout(timer);
+          if (done) return;
+          if (resp && resp.ok) {
+            finish({ url: url, ms: Math.round(nowMs() - t0) });
+          } else {
+            remaining--;
+            if (remaining <= 0) finish(null);
+          }
+        }).catch(function () {
+          clearTimeout(timer);
+          if (done) return;
+          remaining--;
+          if (remaining <= 0) finish(null);
+        });
+      });
+    });
+  }
+
   async function initBackend() {
     const saved = localStorage.getItem('activeBackend');
     const stored = saved && saved.trim() ? saved.trim() : null;
-
-    let remoteList = [];
-    const probeUrls = stored ? [stored, ...DEFAULT_PROBE_URLS.filter(u => u !== stored)] : DEFAULT_PROBE_URLS;
-    const availableTasks = probeUrls.map(async (testUrl) => {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 5000);
-        const resp = await fetch(testUrl + '/api/available_backends', { signal: controller.signal });
-        clearTimeout(tid);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (Array.isArray(data) && data.length) return data;
-        }
-      } catch (e) {}
-      return null;
-    });
-    try {
-      var firstResult = await Promise.any(availableTasks);
-      if (firstResult && Array.isArray(firstResult)) remoteList = firstResult;
-    } catch (e) {}
-
-    let candidates = [];
-    if (stored) candidates.push(stored);
-    for (const url of remoteList) { if (!candidates.includes(url)) candidates.push(url); }
-    for (const url of DEFAULT_PROBE_URLS) { if (!candidates.includes(url)) candidates.push(url); }
-
+    let savedList = [];
+    try { savedList = JSON.parse(localStorage.getItem('backendList') || '[]') || []; } catch (e) { savedList = []; }
+    const candidates = [];
+    const addCand = function (u) { if (u && typeof u === 'string' && candidates.indexOf(u) < 0) candidates.push(u); };
+    if (stored) addCand(stored);
+    savedList.forEach(addCand);
+    DEFAULT_PROBE_URLS.forEach(addCand);
     const lanIPs = candidates.filter(isLanIP);
-    const otherIPs = candidates.filter(u => !isLanIP(u));
-    const sorted = [...lanIPs, ...otherIPs];
-    if (sorted.length === 0) {
-      const savedBackends = JSON.parse(localStorage.getItem('backendList') || '[]');
-      const savedLan = savedBackends.filter(isLanIP);
-      const savedOther = savedBackends.filter(u => !isLanIP(u));
-      BACKENDS = [...new Set([...savedLan, ...savedOther])];
-      if (!BACKENDS.length) BACKENDS = [...DEFAULT_PROBE_URLS];
-    } else {
-      BACKENDS = [...sorted];
-      localStorage.setItem('backendList', JSON.stringify(BACKENDS));
-    }
+    const otherIPs = candidates.filter(function (u) { return !isLanIP(u); });
+    BACKENDS = lanIPs.concat(otherIPs);
+    try { localStorage.setItem('backendList', JSON.stringify(BACKENDS)); } catch (e) {}
 
-    for (const url of lanIPs) {
-      const ok = await quickProbe(url);
-      if (ok) { setBackend(url); hideNetworkOverlay(); return; }
-    }
+    const firstGroup = lanFirst ? lanIPs : otherIPs;
+    const secondGroup = lanFirst ? otherIPs : lanIPs;
+    // 1) 并发测试局域网延迟：最快的成功即选定，并取消同组其他探测
+    let win = await pingRace(firstGroup, 3000);
+    // 2) 第一组全部失败/3 秒超时后，才并发测试另一组（默认公网）
+    let usedSecondGroup = false;
+    if (!win) { win = await pingRace(secondGroup, 3000); if (win) usedSecondGroup = true; }
 
-    if (stored && !isLanIP(stored)) {
-      const ok = await quickProbe(stored);
-      if (ok) { setBackend(stored); hideNetworkOverlay(); return; }
+    if (win) {
+      setBackend(win.url);
+      hideNetworkOverlay();
+      // 优先局域网模式下连上公网：等连接完成后，再一次性重试局域网（应对服务器刚启动时局域网探测失败）
+      if (lanFirst && usedSecondGroup && !isLanIP(win.url)) { startLanRecheck(win.url); }
+      return win.url;
     }
+    // 3) 所有 IP 都超时：弹错误态遮罩（含 IP 选择框）并自动重连
+    activeBackend = '';
+    setNetworkOverlayMode('error');
+    $('network-overlay')._shouldShow = true;
+    updateNetworkOverlayVisibility();
+    startReconnectLoop();
+    return null;
+  }
 
-    for (const url of otherIPs) {
-      if (url === stored) continue;
-      const ok = await quickProbe(url);
-      if (ok) { setBackend(url); hideNetworkOverlay(); return; }
-    }
+  var lanRecheckTimer = null;
+  function startLanRecheck(publicUrl) {
+    if (lanRecheckTimer) { clearTimeout(lanRecheckTimer); lanRecheckTimer = null; }
+    // 已连上公网期间，每 5 秒检测一次局域网是否恢复（服务器刚启动时局域网可能稍后才可用）
+    var tick = function () {
+      lanRecheckTimer = null;
+      if (!lanFirst) return;
+      if (activeBackend !== publicUrl) return;
+      var lanIPs = BACKENDS.filter(isLanIP);
+      if (!lanIPs.length) { lanRecheckTimer = setTimeout(tick, 5000); return; }
+      pingRace(lanIPs, 3000).then(function (w) {
+        if (w && activeBackend === publicUrl) {
+          setBackend(w.url);
+          updateNetworkSelector();
+          showToast('建立连接', '已切换到局域网 ' + w.url, 'success');
+          refreshBackendList();
+          if (token) { loadUserInfo().then(function () { loadHomeData(); }); }
+          return;
+        }
+        if (activeBackend === publicUrl) lanRecheckTimer = setTimeout(tick, 5000);
+      });
+    };
+    lanRecheckTimer = setTimeout(tick, 5000);
+  }
 
-    setBackend(sorted[0] || DEFAULT_PROBE_URLS[0]);
-    hideNetworkOverlay();
+  function startReconnectLoop() {
+    if (reconnectTimer) return;
+    var attempt = function () {
+      reconnectTimer = null;
+      var ov = $('network-overlay');
+      if (!ov || !ov._shouldShow) return;
+      var lanIPs = BACKENDS.filter(isLanIP);
+      var otherIPs = BACKENDS.filter(function (u) { return !isLanIP(u); });
+      var firstGroup = lanFirst ? lanIPs : otherIPs;
+      var secondGroup = lanFirst ? otherIPs : lanIPs;
+      pingRace(firstGroup, 3000).then(function (w1) {
+        if (w1) return w1;
+        var ov2 = $('network-overlay');
+        if (!ov2 || !ov2._shouldShow) return null;
+        return pingRace(secondGroup, 3000);
+      }).then(function (w) {
+        if (w) {
+          setBackend(w.url);
+          hideNetworkOverlay();
+          if (lanFirst && !isLanIP(w.url)) startLanRecheck(w.url);
+          updateNetworkSelector();
+          if (token) { loadUserInfo().then(function () { loadHomeData(); }); }
+          showToast('建立连接', '已连接到 ' + w.url, 'success');
+          refreshBackendList();
+        } else {
+          var ov3 = $('network-overlay');
+          if (ov3 && ov3._shouldShow) reconnectTimer = setTimeout(attempt, 1500);
+        }
+      });
+    };
+    reconnectTimer = setTimeout(attempt, 1200);
   }
 
   function abortConnections() {
@@ -1530,7 +1621,7 @@
     try { applyFont(); } catch (e) {}
   };
   window.syncA11ySettings = function () {
-    soundFxEnabled = localStorage.getItem('soundFxEnabled') === 'true';
+    soundFxEnabled = localStorage.getItem('soundFxEnabled') !== 'false';
     tapFeedbackEnabled = localStorage.getItem('tapFeedbackEnabled') === 'true';
   };
 
@@ -4920,6 +5011,7 @@
     ensureDownloadCancelHandler();
 
     if (!_networkDeferred) {
+      setNetworkOverlayMode('checking');
       $('network-overlay')._shouldShow = true;
       updateNetworkOverlayVisibility();
       updateNetworkSelector();
@@ -5527,11 +5619,13 @@
         } catch (e) {
           pingFailCount++;
           if (pingFailCount >= 3 && !$('network-overlay').classList.contains('show')) {
+            setNetworkOverlayMode('error');
             $('network-overlay')._shouldShow = true;
             $('network-overlay').classList.remove('hidden');
             $('network-overlay').classList.add('show');
             updateNetworkSelector();
             updateNetworkOverlayVisibility();
+            startReconnectLoop();
           }
         }
       };
@@ -5626,7 +5720,7 @@
         refreshBackendList();
       } else {
         showToast('连接失败', '无法连接到 ' + newIp, 'error', 5000, true);
-        $('network-message').textContent = '无法连接到服务器，请检查网络后手动重试';
+        setNetworkOverlayMode('error');
       }
       retryConnecting = false;
       $('retry-connection-btn').disabled = false;
@@ -12779,6 +12873,8 @@
     webview.addEventListener('did-finish-load', () => {
       console.log('[Browser] did-finish-load, reinject glass CSS');
       injectBrowserGlassCSS(webview);
+      // 页面每次重新加载后自动关闭“自动纠成正确答案”
+      setTimeout(function () { disableZiAutoCorrectOnReload(webview); }, 0);
     });
 
     webview.addEventListener('did-navigate', (e) => {
@@ -12836,32 +12932,26 @@
     });
     function chGrabMedia(fin) {
       try {
-        if (window.chDbgLog) window.chDbgLog('媒体事件触发 tabId=' + tabId);
         var wcid = 0;
         try { wcid = webview.getWebContentsId(); } catch (ew) {}
         if (window.electronAPI && window.electronAPI.chMusicProbe && wcid) {
           window.electronAPI.chMusicProbe(wcid).then(function (r) {
             r = r || {};
             var rl = r.list || [];
-            if (window.chDbgLog) window.chDbgLog('主进程帧抓取 list=' + rl.length + ' frames=' + (r.frames && r.frames.join(',')));
             if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, rl);
             if (fin) fin(rl.length > 0);
           }).catch(function (err) {
-            if (window.chDbgLog) window.chDbgLog('主进程抓取异常: ' + (err && err.message ? err.message : err));
             if (fin) fin(true);
           });
         } else {
-          if (window.chDbgLog) window.chDbgLog('主进程抓取不可用,回退页面抓取');
           webview.executeJavaScript("(function(){var r=[];function sc(doc){var els=doc.querySelectorAll('audio,video');for(var i=0;i<els.length;i++){var el=els[i];if(!el||el.ended||(!el.src&&!el.currentSrc))continue;var d=el.duration||0,c=el.currentTime||0;if(el.paused&&(!c||c<=0))continue;var cv=el.getAttribute?el.getAttribute('poster')||'':'';if(!cv){var og=doc.querySelector('meta[property=\"og:image\"]');if(og&&og.content)cv=og.content;}if(!cv){var im=doc.querySelectorAll('img');for(var j=0;j<im.length;j++){if(im[j]&&im[j].naturalWidth>80){cv=im[j].src||'';break;}}}r.push({title:(doc.title||'').slice(0,80),dur:d,cur:c,paused:!!el.paused,cover:cv});}var fs=doc.querySelectorAll('iframe');for(var k=0;k<fs.length;k++){try{var fd=fs[k].contentDocument;if(fd)sc(fd);}catch(e){}}}sc(document);return r;})()").then(function(list){
-            if (window.chDbgLog) window.chDbgLog('回退抓取 count=' + (list ? list.length : 0));
             if (window.chMusicUpdateSource) window.chMusicUpdateSource(tabId, list || []);
             if (fin) fin(list && list.length > 0);
           }).catch(function (err) {
-            if (window.chDbgLog) window.chDbgLog('回退抓取异常: ' + (err && err.message ? err.message : err));
             if (fin) fin(true);
           });
         }
-      } catch (e) { if (window.chDbgLog) window.chDbgLog('grab异常2: ' + (e.message || e)); }
+      } catch (e) {}
     }
     webview.addEventListener('media-started-playing', chGrabMedia);
     var chPollTimer = null;
@@ -13849,6 +13939,7 @@
     activeTabId = id;
     const tab = browserTabs.find(t => t.id === id);
     updateBrowserLaunchBtn(tab ? tab.url : '');
+    setTimeout(tryAutoInjectZiAutoCorrect, 250);
     if (tab && tab.webview && tab.url) {
       tab.webview.style.display = '';
       $('browser-webview-container').style.display = '';
@@ -15135,13 +15226,30 @@
     function mkItem(icon, name, fn) {
       var r = document.createElement('div');
       r.className = 'ch-pick-item';
-      r.innerHTML = '<i class="fa-solid ' + icon + '"</i><span class="ch-pick-name">' + name + '</span>';
+      r.innerHTML = '<i class="fa-solid ' + icon + '"></i><span class="ch-pick-name">' + name + '</span>';
       r.addEventListener('click', function () {
         pc.classList.remove('show');
         fn();
       });
       return r;
     }
+    var ziAutoRow = document.createElement('div');
+    ziAutoRow.className = 'ch-pick-item ch-pick-switch';
+    ziAutoRow.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i><span class="ch-pick-name">启用 自动纠成正确答案</span>' +
+      '<label class="switch"><input type="checkbox" id="zi-auto-correct-toggle"' + (ziAutoCorrectOn() ? ' checked' : '') + '><span class="slider"></span></label>';
+    var ziSw = ziAutoRow.querySelector('#zi-auto-correct-toggle');
+    ziSw.addEventListener('change', function () {
+      var on = !!ziSw.checked;
+      try { localStorage.setItem('ziAutoCorrect', on ? 'true' : 'false'); } catch (e) {}
+      applyZiAutoCorrect(on);
+      showToast('自动纠成正确答案', on ? '已启用' : '已关闭', on ? 'success' : 'info', 1800);
+    });
+    ziAutoRow.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('label.switch')) return;
+      ziSw.checked = !ziSw.checked;
+      ziSw.dispatchEvent(new Event('change'));
+    });
+    pc.appendChild(ziAutoRow);
     pc.appendChild(mkItem('fa-check-double', '刷全对', function () { runZiScript('js_is_true'); }));
     pc.appendChild(mkItem('fa-xmark', '刷全错', function () { runZiScript('false_js'); }));
     var btn = document.getElementById('browser-launch-btn');
@@ -15167,6 +15275,53 @@
         showToast('错误', '脚本执行失败: ' + err, 'error');
       });
     }).catch(function (err) { showToast('错误', String(err), 'error'); });
+  }
+
+  function isZiExamUrl(url) {
+    try {
+      var u = new URL(url);
+      return u.hostname === 'zhejiangn.cantaicloud.com' && u.pathname.indexOf('/ctstudent/') === 0;
+    } catch (e) { return false; }
+  }
+  function ziAutoCorrectOn() {
+    try { return localStorage.getItem('ziAutoCorrect') === 'true'; } catch (e) { return false; }
+  }
+  function applyZiAutoCorrect(on) {
+    var tab = browserTabs.find(function (t) { return t.id === activeTabId; });
+    if (!tab || !tab.webview || !window.electronAPI || !window.electronAPI.readScriptFile) return;
+    if (on) {
+      var url = '';
+      try { url = tab.webview.getURL ? tab.webview.getURL() : (tab.url || ''); } catch (e) {}
+      if (!isZiExamUrl(url)) return;
+      window.electronAPI.readScriptFile('auto_correct').then(function (res) {
+        if (!res || res.error) { showToast('错误', res ? res.error : '读取脚本失败', 'error'); return; }
+        tab.webview.executeJavaScript(res.content).catch(function (err) {
+          showToast('错误', '自动纠错脚本执行失败: ' + err, 'error');
+        });
+      }).catch(function (err) { showToast('错误', String(err), 'error'); });
+    } else {
+      try { tab.webview.executeJavaScript("window.__ziAutoCorrectApi && window.__ziAutoCorrectApi.setEnabled(false)").catch(function () {}); } catch (e) {}
+    }
+  }
+  function tryAutoInjectZiAutoCorrect() {
+    if (!ziAutoCorrectOn()) return;
+    var tab = browserTabs.find(function (t) { return t.id === activeTabId; });
+    if (!tab || !tab.webview) return;
+    var url = '';
+    try { url = tab.webview.getURL ? tab.webview.getURL() : (tab.url || ''); } catch (e) {}
+    if (!isZiExamUrl(url)) return;
+    applyZiAutoCorrect(true);
+  }
+  function disableZiAutoCorrectOnReload(webview) {
+    if (!ziAutoCorrectOn()) return;
+    try { localStorage.setItem('ziAutoCorrect', 'false'); } catch (e) {}
+    var cb = document.getElementById('zi-auto-correct-toggle');
+    if (cb) cb.checked = false;
+    try {
+      if (webview && webview.executeJavaScript) {
+        webview.executeJavaScript("window.__ziAutoCorrectApi && window.__ziAutoCorrectApi.setEnabled(false)").catch(function () {});
+      }
+    } catch (e) {}
   }
 
   function updateTabUrl(tabId, url) {
@@ -15485,6 +15640,8 @@
     getXxtTabs: function () { return xxtTabs; },
     get userInfo() { return userInfo; },
     get avatar() { return avatar; },
+    get apiFetch() { return apiFetch; },
+    get apiBase() { return activeBackend || ''; },
     loadLearningInfo: loadLearningInfo
   };
 })();
