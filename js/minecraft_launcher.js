@@ -1942,8 +1942,260 @@
     });
   }
 
+  // ===== Modrinth 整合包导入 / 拖拽安装 =====
+  function mlaLoaderLabel(l, v) {
+    var mp = { vanilla: '原版', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+    var s = mp[l] || l || '原版';
+    if (v) s += ' ' + v;
+    return s;
+  }
+  function mlaPackRequirements(info) {
+    return 'Minecraft ' + (info.mcVersion || '?') + ' · ' + mlaLoaderLabel(info.loader, info.loaderVersion) + ' · ' + (info.fileCount || 0) + ' 个文件';
+  }
+  function mlaPackFindToast(key) {
+    var container = $('toast-container');
+    if (!container) return null;
+    var all = container.querySelectorAll('.toast-download');
+    for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-key') === key) return all[i];
+    return null;
+  }
+  function mlaPackToastSet(key, title, message, percent) {
+    var container = $('toast-container');
+    if (!container) return null;
+    var pctRaw = Number(percent); if (!isFinite(pctRaw)) pctRaw = 0;
+    var pct = Math.max(0, Math.min(100, Math.round(pctRaw)));
+    var t = mlaPackFindToast(key);
+    if (!t) {
+      var fn = window.showToast || toast;
+      t = fn(title, message, 'download', 0, false);
+      if (!t) return null;
+      t.setAttribute('data-key', key);
+    } else {
+      var te = t.querySelector('.toast-title'); if (te) te.textContent = title;
+      var me = t.querySelector('.toast-msg'); if (me) me.textContent = message == null ? '' : String(message);
+    }
+    var tr = t.querySelector('.toast-download-track'); if (tr) tr.style.display = '';
+    var fl = t.querySelector('.toast-download-fill');
+    if (fl) { fl.style.width = pct + '%'; if (pct <= 0) fl.classList.add('flow'); else fl.classList.remove('flow'); }
+    return t;
+  }
+  function mlaPackToastRemovePrefix(name) {
+    var container = $('toast-container');
+    if (!container) return;
+    var all = container.querySelectorAll('.toast');
+    for (var i = all.length - 1; i >= 0; i--) {
+      var k = all[i].getAttribute('data-key') || '';
+      if (k.indexOf('mcpack:') !== 0) continue;
+      if (name && k.slice(-(String(name).length + 1)) !== ':' + String(name)) continue;
+      if (all[i].parentNode) all[i].parentNode.removeChild(all[i]);
+    }
+  }
+  function mlaPackApplyProgress(p) {
+    var name = p.name || '';
+    var pct = Number(p.percent); if (!isFinite(pct)) pct = 0;
+    var totalTitle = p.total && p.total.title ? p.total.title : ('总进度 · ' + name);
+    var totalMsg = p.total && p.total.message ? p.total.message : (p.message || '安装中...');
+    var totalPct = p.total && p.total.percent != null ? p.total.percent : pct;
+    var modTitle = p.module && p.module.title ? p.module.title : ('当前模块 · ' + (p.moduleTitle || '安装整合包'));
+    var modMsg = p.module && p.module.message != null ? p.module.message : (p.message || '');
+    var modPct = p.module && p.module.percent != null ? p.module.percent : (p.modulePercent != null ? p.modulePercent : pct);
+    var fileTitle = p.file && p.file.title ? p.file.title : '当前文件';
+    var fileMsg = p.file && p.file.message != null ? p.file.message : (p.fileMessage || '');
+    var filePct = p.file && p.file.percent != null ? p.file.percent : (p.filePercent != null ? p.filePercent : pct);
+    mlaPackToastSet('mcpack:total:' + name, totalTitle, totalMsg, totalPct);
+    mlaPackToastSet('mcpack:module:' + name, modTitle, modMsg, modPct);
+    mlaPackToastSet('mcpack:file:' + name, fileTitle, fileMsg, filePct);
+  }
+  function mlaOnModpackProgress(p) {
+    if (!p || !p.name) return;
+    if (p.phase === 'done') {
+      if (p.aborted) { mlaPackToastRemovePrefix(p.name); return; }
+      if (p.ok) {
+        mlaPackToastSet('mcpack:total:' + p.name, '总进度 · ' + p.name, p.message || '安装完成', 100);
+        mlaPackToastSet('mcpack:module:' + p.name, '当前模块 · 完成', p.message || '', 100);
+        mlaPackToastSet('mcpack:file:' + p.name, '当前文件', '', 100);
+        setTimeout(function () { mlaPackToastRemovePrefix(p.name); }, 2600);
+      } else {
+        mlaPackToastSet('mcpack:total:' + p.name, '总进度 · ' + p.name, p.message || '安装失败', p.percent || 0);
+        setTimeout(function () { mlaPackToastRemovePrefix(p.name); }, 4500);
+      }
+      return;
+    }
+    mlaPackApplyProgress(p);
+  }
+  function mlaPackRun(info, versionDir) {
+    if (!info || !info.filePath || !versionDir) return Promise.resolve({ ok: false, msg: '参数不完整' });
+    if (!API.mcInstallModpack) { toast('提示', '当前环境不支持安装整合包', 'warning', 3000, true); return Promise.resolve({ ok: false }); }
+    console.log('[modpack] 开始安装:', info.name, '->', versionDir, 'file=', info.filePath);
+    toast('开始安装', '正在安装整合包 ' + info.name + '...', 'info', 3000, false);
+    mlaPackToastSet('mcpack:total:' + info.name, '总进度 · ' + info.name, '准备安装整合包...', 1);
+    mlaPackToastSet('mcpack:module:' + info.name, '当前模块 · 准备安装', '', 0);
+    mlaPackToastSet('mcpack:file:' + info.name, '当前文件', '', 0);
+    return API.mcInstallModpack({ filePath: info.filePath, versionDir: versionDir, name: info.name }).then(function (r) {
+      console.log('[modpack] 安装返回:', info.name, JSON.stringify(r && { ok: r.ok, aborted: r.aborted, added: r.added, skipped: r.skipped, overrides: r.overrides, msg: r.msg }));
+      if (!r) r = { ok: false, msg: '未知错误' };
+      if (r.ok) {
+        try { renderInstances(); refreshInstanceMods(); } catch (e) {}
+        if (r.msg) toast('完成', r.msg, 'success', 4000, false);
+      } else if (r.aborted) {
+        toast('已取消', '已取消整合包安装', 'info', 2500, false);
+      } else {
+        toast('失败', r.msg || '整合包安装失败', 'error', 5000, true);
+      }
+      return r;
+    }).catch(function (e) {
+      toast('失败', String((e && e.message) || e || '整合包安装异常'), 'error', 5000, true);
+      return { ok: false, msg: String((e && e.message) || e) };
+    });
+  }
+  function mlaSanitizeInstName(s) {
+    var v = String(s || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!v) v = 'modpack';
+    if (v.length > 60) v = v.slice(0, 60);
+    return v || 'modpack';
+  }
+  function mlaUniqueInstName(base) {
+    var exists = {};
+    try {
+      var box = $('mla-instance-list');
+      if (box) Array.prototype.forEach.call(box.querySelectorAll('[data-vid]'), function (el) { exists[el.getAttribute('data-vid')] = 1; });
+    } catch (e) {}
+    if (!exists[base]) return base;
+    for (var i = 2; i < 1000; i++) { var n = base + '-' + i; if (!exists[n]) return n; }
+    return base + '-' + Date.now();
+  }
+  function mlaJoinPath() {
+    var base = String(mcActiveFolder || '').replace(/[\/]+$/, '');
+    var sep = (base.indexOf('/') >= 0 && base.indexOf('\\') < 0) ? '/' : '\\';
+    var parts = Array.prototype.slice.call(arguments, 1);
+    return base + sep + parts.join(sep);
+  }
+  function mlaCloseCreatePage() {
+    var pg = $('mla-create-page');
+    if (pg) pg.style.display = 'none';
+    var app = document.querySelector('#page-minecraft .mla-app');
+    if (app) app.style.display = 'flex';
+  }
+  function mlaInstallModpackAsNewInstance(info) {
+    if (!mcActiveFolder) { toast('提示', '请先选择实例文件夹', 'warning', 3000, true); return; }
+    var defaultName = mlaUniqueInstName(mlaSanitizeInstName(info.name || info.versionId || 'modpack'));
+    var msg = '整合包：' + info.name + (info.versionId ? '（' + info.versionId + '）' : '') + '\n' +
+      '需要：' + mlaPackRequirements(info) + '\n' +
+      '将自动查找对应版本与加载器，单独创建新实例并下载安装。\n\n请输入新实例名称：';
+    mlaPrompt('安装整合包', msg, '实例名称', defaultName).then(function (inputName) {
+      if (inputName === null || inputName === undefined) return;
+      var name = String(inputName).trim();
+      if (!/^[\w.-]+$/.test(name)) { toast('提示', '实例名只能包含字母、数字、_、.、-', 'warning', 3500, true); return; }
+      var exists = false;
+      try { var box = $('mla-instance-list'); if (box) exists = Array.prototype.some.call(box.querySelectorAll('[data-vid]'), function (el) { return el.getAttribute('data-vid') === name; }); } catch (e) {}
+      if (exists) { toast('失败', '实例名 ' + name + ' 已存在，请换一个名字', 'error', 3500, true); return; }
+      mlaCloseCreatePage();
+      toast('开始创建', '正在创建实例 ' + name + '（' + info.mcVersion + ' · ' + mlaLoaderLabel(info.loader, info.loaderVersion) + '）...', 'info', 4000, false);
+      API.mcCreateInstance({ folderPath: mcActiveFolder, name: name, gameVersion: info.mcVersion, loader: info.loader, loaderVersion: info.loaderVersion }).then(function (r) {
+        console.log('[modpack] 创建实例结果:', name, JSON.stringify(r && { ok: r.ok, msg: r.msg }));
+        if (!r || !r.ok) { toast('创建失败', (r && r.msg) || '实例创建失败', 'error', 5000, true); return; }
+        var versionDir = mlaJoinPath('versions', name);
+        return mlaPackRun(info, versionDir);
+      }).catch(function (e) {
+        toast('创建异常', String((e && e.message) || e || '未知错误'), 'error', 5000, true);
+      });
+    });
+  }
+  function mlaImportModpackClick() {
+    if (!mcActiveFolder) { toast('提示', '请先选择实例文件夹', 'warning', 3000, true); return; }
+    if (!API.mcPickModpack || !API.mcParseModpack) { toast('提示', '当前环境不支持导入整合包', 'warning', 3000, true); return; }
+    API.mcPickModpack().then(function (fp) {
+      if (!fp) return;
+      return API.mcParseModpack(fp).then(function (res) {
+        if (!res || !res.ok || !res.info) { toast('提示', (res && res.msg) || '不是可识别的 Modrinth 整合包', 'warning', 4000, true); return; }
+        mlaInstallModpackAsNewInstance(res.info);
+      });
+    }).catch(function (e) {
+      toast('失败', String((e && e.message) || e || '导入异常'), 'error', 5000, true);
+    });
+  }
+  var mlaDragDepth = 0;
+  function mlaDropOverlayEnsure() {
+    var ov = $('mla-drop-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'mla-drop-overlay';
+      ov.className = 'mla-drop-overlay';
+      ov.innerHTML = '<div class="mla-drop-box"><i class="fa-solid fa-file-import"></i><span>松开以创建新实例并安装 Modrinth 整合包</span></div>';
+      var pg = $('page-minecraft');
+      (pg || document.body).appendChild(ov);
+    }
+    return ov;
+  }
+  function mlaDropOverlayShow(show) {
+    var ov = mlaDropOverlayEnsure();
+    if (show) ov.classList.add('show'); else ov.classList.remove('show');
+  }
+  function mlaHandleDroppedFile(fp) {
+    if (!fp) { toast('提示', '未获取到文件路径', 'warning', 3000, false); return; }
+    if (!API.mcParseModpack) return;
+    if (!mcActiveFolder) { toast('提示', '请先选择实例文件夹', 'warning', 3000, true); return; }
+    API.mcParseModpack(fp).then(function (res) {
+      if (!res || !res.ok || !res.info) {
+        toast('提示', (res && res.msg) || '不是可识别的 Modrinth 整合包', 'warning', 3500, true);
+        return;
+      }
+      mlaInstallModpackAsNewInstance(res.info);
+    }).catch(function () { toast('提示', '不是可识别的 Modrinth 整合包', 'warning', 3000, true); });
+  }
+  function initModpackUi() {
+    if (API.onModpackProgress) API.onModpackProgress(mlaOnModpackProgress);
+    var imp = $('mla-import-modpack');
+    if (imp && !imp.dataset.bound) {
+      imp.dataset.bound = '1';
+      imp.addEventListener('click', mlaImportModpackClick);
+    }
+    var page = $('page-minecraft');
+    if (page && !page.dataset.modpackDropBound) {
+      page.dataset.modpackDropBound = '1';
+      var hasFiles = function (e) {
+        try {
+          var dt = e.dataTransfer;
+          if (!dt) return false;
+          if (dt.types) { for (var i = 0; i < dt.types.length; i++) if (dt.types[i] === 'Files') return true; }
+          return false;
+        } catch (err) { return false; }
+      };
+      page.addEventListener('dragenter', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        mlaDragDepth++;
+        mlaDropOverlayShow(true);
+      });
+      page.addEventListener('dragover', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+        mlaDropOverlayShow(true);
+      });
+      page.addEventListener('dragleave', function (e) {
+        var rt = e.relatedTarget;
+        if (rt && page.contains(rt)) return;
+        mlaDragDepth = 0;
+        mlaDropOverlayShow(false);
+      });
+      page.addEventListener('drop', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        mlaDragDepth = 0;
+        mlaDropOverlayShow(false);
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        var fp = f && (f.path || '');
+        if (!fp) { toast('提示', '无法读取拖入的文件路径', 'warning', 3000, false); return; }
+        mlaHandleDroppedFile(fp);
+      });
+    }
+  }
+
   function init() {
     readFolders();
+    initModpackUi();
     gridLoad();
     bindEvents();
     bindGridDrag();

@@ -1387,7 +1387,7 @@ body.dark #mla-add-instance-dialog .modal-content {
 .mla-log-page {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: 100;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1416,3 +1416,45 @@ body.dark #mla-add-instance-dialog .modal-content {
 }
 .mla-log-status { flex: 0 0 auto; font-size: 12px; color: var(--text-secondary, #999); }
 .mla-log-status.mla-log-exited { color: #f59e0b; }
+
+/* ===== Modrinth 整合包拖拽遮罩（仅覆盖 Minecraft 页面内容区，不遮挡标题栏与侧边栏） ===== */
+.mla-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(128, 128, 128, 0.32);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s ease, visibility .18s ease;
+}
+.mla-drop-overlay.show {
+  opacity: 1;
+  visibility: visible;
+  animation: mlaDropBgPulse 1.6s ease-in-out infinite;
+}
+.mla-drop-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 34px;
+  border: 2px dashed rgba(255, 255, 255, .7);
+  border-radius: 16px;
+  background: rgba(70, 70, 76, .55);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .25);
+  transform: none;
+}
+.mla-drop-box i { font-size: 30px; color: #fff; }
+@keyframes mlaDropBgPulse {
+  0%, 100% { background: rgba(128, 128, 128, 0.26); }
+  50% { background: rgba(128, 128, 128, 0.4); }
+}

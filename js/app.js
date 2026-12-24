@@ -772,6 +772,11 @@
         removeToast(toast);
         return;
       }
+      if (k0.indexOf('mcpack:') === 0) {
+        if (window.electronAPI && window.electronAPI.mcModpackCancel) window.electronAPI.mcModpackCancel();
+        removeToast(toast);
+        return;
+      }
       if (window.electronAPI && window.electronAPI.mcInstallModCancel) window.electronAPI.mcInstallModCancel();
       var k = toast.getAttribute('data-key');
       if (k && String(k).indexOf('mc:') === 0) {

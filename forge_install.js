@@ -33,7 +33,16 @@ function readZip(buf) {
         const exLen = buf.readUInt16LE(off + 30);
         const cmLen = buf.readUInt16LE(off + 32);
         const lho = buf.readUInt32LE(off + 42);
-        const nm = buf.slice(off + 46, off + 46 + fnLen).toString('utf8').replace(/\\/g, '/');
+        const flag = buf.readUInt16LE(off + 8);
+        const nameBuf = buf.slice(off + 46, off + 46 + fnLen);
+        let nm;
+        if (flag & 0x800) {
+            nm = nameBuf.toString('utf8');
+        } else {
+            try { nm = new TextDecoder('utf-8', { fatal: true }).decode(nameBuf); }
+            catch (e) { try { nm = new TextDecoder('gbk').decode(nameBuf); } catch (e2) { nm = nameBuf.toString('utf8'); } }
+        }
+        nm = nm.replace(/\\/g, '/');
         entries.set(nm, { method: method, compSize: compSize, size: size, lho: lho });
         off += 46 + fnLen + exLen + cmLen;
     }

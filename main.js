@@ -12,6 +12,7 @@ const { exec, spawn, execFile } = require('child_process');
 const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
 const { installForge } = require('./forge_install');
+const { parseModrinthPack, installModrinthPack } = require('./modpack_install');
 const os = require('os');
 
 let mainWindow = null;
@@ -2968,6 +2969,77 @@ ipcMain.handle('mc-install-mod', async (event, payload) => {
 });
 
 // Minecraft 实例启动：读取版本配置，构建必要参数，直接以子进程启动（日志写入 userData/mc-logs）
+let mcModpackAbort = null;
+ipcMain.handle('mc-pick-modpack', async () => {
+    try {
+        const { dialog } = require('electron');
+        const result = await dialog.showOpenDialog(mainWindow, {
+            title: '选择 Modrinth 整合包',
+            properties: ['openFile'],
+            filters: [
+                { name: 'Modrinth 整合包', extensions: ['mrpack', 'zip'] },
+                { name: '所有文件', extensions: ['*'] }
+            ]
+        });
+        if (result.canceled || !result.filePaths.length) return null;
+        return result.filePaths[0];
+    } catch (e) { return null; }
+});
+ipcMain.handle('mc-parse-modpack', async (event, filePath) => {
+    try {
+        const info = parseModrinthPack(String(filePath || ''));
+        return {
+            ok: true,
+            info: {
+                filePath: info.filePath,
+                name: info.name,
+                versionId: info.versionId,
+                summary: info.summary,
+                mcVersion: info.mcVersion,
+                loader: info.loader,
+                loaderVersion: info.loaderVersion,
+                fileCount: info.fileCount,
+                overrides: info.overrides
+            }
+        };
+    } catch (e) {
+        return { ok: false, msg: (e && e.message) || '解析失败' };
+    }
+});
+ipcMain.on('mc-modpack-cancel', () => {
+    if (mcModpackAbort) { try { mcModpackAbort.abort(); } catch (e) {} }
+});
+ipcMain.handle('mc-install-modpack', async (event, payload) => {
+    try {
+        const filePath = payload && payload.filePath ? String(payload.filePath) : '';
+        const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+        if (!filePath || !versionDir) return { ok: false, msg: '参数不完整' };
+        const push = (p) => {
+            try { if (event.sender && !event.sender.isDestroyed()) event.sender.send('mc-modpack-progress', p); } catch (e) {}
+        };
+        const signal = (mcModpackAbort = new AbortController()).signal;
+        const info = parseModrinthPack(filePath);
+        console.log('[mc-modpack] 开始安装:', info.name, '文件数=' + info.fileCount, '->', versionDir);
+        push({ phase: 'prepare', name: info.name, percent: 2, done: 0, total: info.fileCount, message: '准备下载 ' + info.fileCount + ' 个文件...', moduleTitle: '准备安装', modulePercent: 0, fileMessage: '解析清单完成', filePercent: 100 });
+        const r = await installModrinthPack({
+            filePath: filePath,
+            versionDir: versionDir,
+            info: info,
+            signal: signal,
+            push: push,
+            mcDownloadStream: mcDownloadStream
+        });
+        mcModpackAbort = null;
+        if (r && r.ok) console.log('[mc-modpack] 安装完成:', info.name, '->', versionDir, '新增', r.added, '跳过', r.skipped, '覆盖', r.overrides);
+        else console.warn('[mc-modpack] 安装未完成:', info.name, r && r.msg);
+        return r;
+    } catch (e) {
+        mcModpackAbort = null;
+        console.error('[mc-modpack] 异常:', (e && e.message) || e);
+        return { ok: false, msg: '整合包安装失败：' + ((e && e.message) || '未知错误') };
+    }
+});
+
 ipcMain.handle('mc-open-instance-folder', async (event, folderPath) => {
     try {
         const { shell } = require('electron');
@@ -3231,22 +3303,35 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 } catch (e) { return { ok: false, msg: loader + ' profile 获取失败（网络异常）' }; }
                 if (!prof || typeof prof !== 'object') return { ok: false, msg: loader + ' profile 数据异常' };
                 // 合并 vanilla 库与 loader profile 库（Fabric profile 不含原版库），保证 classpath 完整
-                const libs = [];
-                const seenKeys = new Set();
-                const mergeLibs = (arr) => {
+                // 按 group:artifact[:classifier] 去重；loader profile 的库覆盖原版同坐标库（例如 ASM 版本），避免启动时报 duplicate classes
+                const libKeyOf = (l) => {
+                    const nm = (l && typeof l.name === 'string') ? l.name.trim() : '';
+                    if (nm) {
+                        const p = nm.split(':');
+                        if (p.length >= 2) return p[0] + ':' + p[1] + ':' + (p[3] || '');
+                        return nm;
+                    }
+                    const ap = l && l.downloads && l.downloads.artifact && l.downloads.artifact.path;
+                    return ap ? String(ap) : '';
+                };
+                const libMap = new Map();
+                const mergeLibs = (arr, override) => {
                     const src = (arr && Array.isArray(arr)) ? arr : [];
                     for (let i = 0; i < src.length; i++) {
                         const l = src[i];
                         if (!l || typeof l !== 'object') continue;
-                        const key = l.name || (l.downloads && l.downloads.artifact && l.downloads.artifact.path) || '';
-                        if (!key || seenKeys.has(key)) continue;
-                        seenKeys.add(key);
-                        libs.push(l);
+                        const key = libKeyOf(l);
+                        if (!key) continue;
+                        if (!libMap.has(key) || override) libMap.set(key, l);
                     }
                 };
-                mergeLibs(cfg.libraries);
+                mergeLibs(cfg.libraries, false);
                 if (prof && typeof prof === 'object') {
-                    mergeLibs(prof.libraries);
+                    mergeLibs(prof.libraries, true);
+                }
+                const libs = [];
+                libMap.forEach(function (v) { libs.push(v); });
+                if (prof && typeof prof === 'object') {
                     prof.id = name;
                     if (!prof.assets && cfg.assets) prof.assets = cfg.assets;
                     prof.libraries = libs;
@@ -3778,11 +3863,44 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
             _cpParts.push(raw);
         };
         _addCp(jarPath);
+        // 同 group:artifact[:classifier] 存在多个版本时只取版本最高的一个，避免 Fabric 等报 duplicate classes
+        const _cmpLibVer = function (a, b) {
+            const pa = String(a || '').split(/[.\-_+]/).map(function (x) { return parseInt(x, 10) || 0; });
+            const pb = String(b || '').split(/[.\-_+]/).map(function (x) { return parseInt(x, 10) || 0; });
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                const x = pa[i] || 0, y = pb[i] || 0;
+                if (x !== y) return x > y ? 1 : -1;
+            }
+            return 0;
+        };
+        const _libPick = new Map();
+        if (Array.isArray(cfg.libraries)) {
+            for (let di = 0; di < cfg.libraries.length; di++) {
+                const dl = cfg.libraries[di];
+                if (!dl || typeof dl !== 'object' || typeof dl.name !== 'string') continue;
+                const dp = dl.name.split(':');
+                if (dp.length < 3) continue;
+                const dk = dp[0] + ':' + dp[1] + ':' + (dp[3] || '');
+                const prev = _libPick.get(dk);
+                if (!prev) { _libPick.set(dk, dl); continue; }
+                const pp = String(prev.name).split(':');
+                if (_cmpLibVer(dp[2], pp[2]) > 0) _libPick.set(dk, dl);
+            }
+        }
         let cp = '';
         if (Array.isArray(cfg.libraries)) {
             for (let i = 0; i < cfg.libraries.length; i++) {
                 const lib = cfg.libraries[i];
                 if (!lib || typeof lib !== 'object') continue;
+                if (typeof lib.name === 'string') {
+                    const lp = lib.name.split(':');
+                    if (lp.length >= 3) {
+                        const lk = lp[0] + ':' + lp[1] + ':' + (lp[3] || '');
+                        const picked = _libPick.get(lk);
+                        if (picked && picked !== lib) continue;
+                    }
+                }
+                const libIsNativeOnly = false;
                 if (Array.isArray(lib.rules)) {
                     let allow = false;
                     for (let j = 0; j < lib.rules.length; j++) {
