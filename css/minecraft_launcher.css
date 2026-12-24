@@ -22,7 +22,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(14, 1fr);
-  grid-template-rows: repeat(10, 1fr);
+  grid-template-rows: repeat(12, 1fr);
   gap: 8px;
   padding: 4px;
   box-sizing: border-box;
@@ -1345,3 +1345,74 @@ body.dark.with-bg .mla-mod-menu {
 body.dark #mla-add-instance-dialog .modal-content {
   background: rgba(27,29,36,.75) !important;
 }
+
+/* ===== 正在运行的实例卡片（左侧自定义卡片网格） ===== */
+.mla-running-card { display: flex; flex-direction: column; overflow: hidden; }
+.mla-running-card-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 58px;
+  font-size: calc(13px * var(--mla-s, 1));
+  font-weight: 700;
+  color: var(--text, #ddd);
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mla-running-card-title i { font-size: 12px; color: var(--theme, #2a5298); }
+.mla-running-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.mla-running-empty { font-size: 12px; color: var(--text-secondary, #888); text-align: center; padding: 10px 0; }
+.mla-running-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: rgba(127,127,127,.10); }
+.mla-running-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
+.mla-running-info { flex: 1 1 auto; min-width: 0; }
+.mla-running-name { font-size: 12.5px; font-weight: 700; color: var(--text, #ddd); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mla-running-sub { font-size: 10.5px; color: var(--text-secondary, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mla-running-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.mla-running-act { width: 26px; height: 26px; padding: 0; border: none; border-radius: 50%; cursor: pointer; font-size: 12.5px; display: flex; align-items: center; justify-content: center; transition: background .15s, color .15s; }
+.mla-running-act.mla-running-open { color: #3b82f6; background: rgba(59,130,246,.16); }
+.mla-running-act.mla-running-open:hover { background: #3b82f6; color: #fff; }
+.mla-running-act.mla-running-log { color: #f59e0b; background: rgba(245,158,11,.16); }
+.mla-running-act.mla-running-log:hover { background: #f59e0b; color: #fff; }
+.mla-running-act.mla-running-stop { color: #ef4444; background: rgba(239,68,68,.16); }
+.mla-running-act.mla-running-stop:hover { background: #ef4444; color: #fff; }
+.mla-instance-item-launch.is-running { border-color: #ef4444; color: #ef4444; background: rgba(239,68,68,.12); }
+.mla-instance-item-launch.is-running:hover { background: rgba(239,68,68,.24); }
+.mla-last-relaunch.is-running { background: #ef4444; color: #fff; }
+.mla-last-relaunch.is-running:hover { background: #dc2626; filter: none; }
+
+/* ===== Minecraft 日志页（页面内视图） ===== */
+.mla-log-page {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--bg, #111);
+}
+.mla-log-topbar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.mla-log-title { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; color: var(--text, #ddd); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mla-log-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.mla-log-auto { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary, #999); cursor: pointer; user-select: none; }
+.mla-log-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: #0d1117;
+  color: #c9d1d9;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.mla-log-status { flex: 0 0 auto; font-size: 12px; color: var(--text-secondary, #999); }
+.mla-log-status.mla-log-exited { color: #f59e0b; }

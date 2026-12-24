@@ -11,6 +11,7 @@ const https = require('https');
 const { exec, spawn, execFile } = require('child_process');
 const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
+const { installForge } = require('./forge_install');
 const os = require('os');
 
 let mainWindow = null;
@@ -2439,7 +2440,7 @@ function mlaNeoGt(a, b) {
 const mlaLoaders = [
     { name: 'fabric', label: 'Fabric', url: (v) => 'https://meta.fabricmc.net/v2/versions/loader/' + encodeURIComponent(v), json: true },
     { name: 'quilt', label: 'Quilt', url: (v) => 'https://meta.quiltmc.org/v3/versions/loader/' + encodeURIComponent(v), json: true },
-    { name: 'forge', label: 'Forge', url: (v) => ['https://files.minecraftforge.net/net/minecraftforge/forge/index_' + encodeURIComponent(v) + '.html'], html: true },
+    { name: 'forge', label: 'Forge', url: () => ['https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml', 'https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/maven-metadata.xml'], xmlForge: true },
     { name: 'neoforge', label: 'NeoForge', url: (v) => ['https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml', 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml'], xmlNeo: true }
 ];
 var mlaManifestUrls = [
@@ -2519,6 +2520,30 @@ ipcMain.handle('mc-fetch-loaders', async (event, gameVersion) => {
                 }
                 console.log('[loaders][NeoForge] gameVersion=' + gameVersion + ', 可用=' + avail + ', latest=' + latest);
                 stableLatest = latest;
+            } else if (ld.xmlForge) {
+                const txt = await res.text();
+                const vs = [];
+                const re = /<version>([^<]+)<\/version>/g;
+                let mm;
+                while ((mm = re.exec(txt))) {
+                    const v = mm[1];
+                    if (v.indexOf(gameVersion + '-') !== 0) continue;
+                    vs.push(v.slice(gameVersion.length + 1));
+                }
+                vs.sort(function (a, b) { return a === b ? 0 : (mlaNeoGt(a, b) ? -1 : 1); });
+                verArr = vs;
+                avail = vs.length > 0;
+                latest = vs.length ? vs[0] : '';
+                stableLatest = latest;
+                try {
+                    const pr = await fetch('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(6000) });
+                    if (pr.ok) {
+                        const pj = await pr.json();
+                        const rec = pj && (pj[gameVersion + '-recommended'] || pj[gameVersion + '-latest']);
+                        if (rec && vs.indexOf(String(rec)) >= 0) stableLatest = String(rec);
+                    }
+                } catch (e2) {}
+                console.log('[loaders][Forge] gameVersion=' + gameVersion + ', 可用=' + avail + ', 数量=' + vs.length + ', latest=' + latest + ', stable=' + stableLatest);
             }
         } catch (e) {
             console.log('[loaders][' + ld.label + '] 检查异常: ' + ((e && e.message) || e));
@@ -2715,6 +2740,45 @@ function mcExtractMcVersion(str) {
     var m2 = s.match(/\d+\.\d+(?:\.\d+)?/g);
     return (m2 && m2.length) ? m2[0] : s;
 }
+async function mcFileSha1Hex(filePath) {
+    return new Promise(function (resolve) {
+        try {
+            const h = crypto.createHash('sha1');
+            const st = fs.createReadStream(filePath);
+            st.on('error', function () { resolve(''); });
+            st.on('data', function (d) { h.update(d); });
+            st.on('end', function () { resolve(h.digest('hex')); });
+        } catch (e) { resolve(''); }
+    });
+}
+// 校验文件大小与 SHA1；均通过返回 true
+async function mcVerifyFile(filePath, expectedSize, expectedSha1) {
+    try {
+        if (!fs.existsSync(filePath)) return false;
+        const st = fs.statSync(filePath);
+        if (!st.isFile()) return false;
+        const expSize = Number(expectedSize || 0);
+        if (expSize > 0) { if (st.size !== expSize) return false; }
+        else if (st.size <= 0) return false;
+        if (expectedSha1) {
+            const got = await mcFileSha1Hex(filePath);
+            if (!got || String(got).toLowerCase() !== String(expectedSha1).toLowerCase()) return false;
+        }
+        return true;
+    } catch (e) { return false; }
+}
+function mcExtractZip(zipFile, destDir) {
+    return new Promise(function (resolve, reject) {
+        try {
+            const cp = require('child_process');
+            const p = cp.spawn('tar', ['-xf', zipFile, '-C', destDir], { windowsHide: true });
+            let err = '';
+            p.stderr && p.stderr.on('data', function (d) { err += String(d); });
+            p.on('error', function (e) { reject(e); });
+            p.on('close', function (code) { code === 0 ? resolve() : reject(new Error('tar 退出码 ' + code + ' ' + err.slice(0, 200))); });
+        } catch (e) { reject(e); }
+    });
+}
 // 流式下载文件到目标路径，返回 { ok, error, bytes }
 async function mcDownloadStream(url, destPath, sendProgress, progName, signal, timeoutMs) {
     const ctrl = new AbortController();
@@ -2903,7 +2967,7 @@ ipcMain.handle('mc-install-mod', async (event, payload) => {
     }
 });
 
-// Minecraft 实例启动：读取版本配置，构建必要参数，经 Windows Terminal 启动
+// Minecraft 实例启动：读取版本配置，构建必要参数，直接以子进程启动（日志写入 userData/mc-logs）
 ipcMain.handle('mc-open-instance-folder', async (event, folderPath) => {
     try {
         const { shell } = require('electron');
@@ -2914,6 +2978,11 @@ ipcMain.handle('mc-open-instance-folder', async (event, folderPath) => {
     } catch (e) { return { ok: false, msg: '打开失败' }; }
 });
 
+let mcCreateAbort = null;
+ipcMain.on('mc-create-cancel', () => {
+    if (mcCreateAbort) { try { mcCreateAbort.abort(); } catch (e) {} }
+});
+
 ipcMain.handle('mc-create-instance', async (event, payload) => {
     var versionsRoot = '', librariesRoot = '', abortSignal = null;
     try {
@@ -2922,7 +2991,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         const gameVersion = payload && payload.gameVersion ? String(payload.gameVersion) : '';
         const loader = payload && payload.loader ? String(payload.loader) : 'vanilla';
         const loaderVersion = payload && payload.loaderVersion ? String(payload.loaderVersion) : '';
-        abortSignal = (mcInstallAbort = new AbortController()).signal;
+        abortSignal = (mcCreateAbort = new AbortController()).signal;
         if (!folderPath || !name || !gameVersion) return { ok: false, msg: '参数不完整' };
         if (!/^[\w.-]+$/.test(name)) return { ok: false, msg: '实例名只能包含字母数字_-.' };
         versionsRoot = path.join(folderPath, 'versions', name);
@@ -2931,12 +3000,65 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         if (fs.existsSync(versionsRoot)) return { ok: false, msg: '实例名 ' + name + ' 已存在，请换一个名字' };
         try { fs.mkdirSync(versionsRoot, { recursive: true }); fs.mkdirSync(librariesRoot, { recursive: true }); }
         catch (e) { return { ok: false, msg: '创建实例目录失败' }; }
-        const send = (phase, fname, percent, index, total) => {
-            if (event.sender && !event.sender.isDestroyed()) {
-                event.sender.send('mc-mod-install-progress', { phase, name: fname, percent: phase === 'done' ? 100 : percent, index, total });
-            }
-        };
+        // —— 三级进度事件：总进度 / 当前模块 / 当前文件（独立于模组安装的 mc-mod-install-progress）——
+        const prog = (function () {
+            const st = { base: 0, weight: 0, overall: 0, moduleTitle: '准备安装', moduleMsg: '', modulePct: 0, fileMsg: '', filePct: 0, last: 0, timer: null };
+            const emit = function () {
+                if (!event.sender || event.sender.isDestroyed()) return;
+                try {
+                    event.sender.send('mc-create-progress', {
+                        name: name,
+                        total: { title: '总进度 · ' + name, message: st.moduleTitle + (st.moduleMsg ? ' · ' + st.moduleMsg : ''), percent: Math.round(st.overall * 10) / 10 },
+                        module: { title: '当前模块 · ' + st.moduleTitle, message: st.moduleMsg || (Math.round(st.modulePct) + '%'), percent: Math.round(st.modulePct) },
+                        file: { title: '当前文件', message: st.fileMsg || st.moduleTitle, percent: Math.round(st.filePct) }
+                    });
+                } catch (e) {}
+            };
+            const flush = function (force) {
+                const now = Date.now();
+                if (force || now - st.last >= 120) { st.last = now; emit(); return; }
+                if (!st.timer) st.timer = setTimeout(function () { st.timer = null; st.last = Date.now(); emit(); }, 130);
+            };
+            return {
+                stage: function (title, weight, msg) {
+                    if (st.weight > 0) st.base += st.weight;
+                    st.weight = weight || 0;
+                    st.moduleTitle = title;
+                    st.moduleMsg = msg || '';
+                    st.modulePct = 0;
+                    st.fileMsg = msg || '';
+                    st.filePct = 0;
+                    st.overall = st.base;
+                    flush(true);
+                },
+                module: function (pct, msg) {
+                    st.modulePct = Math.max(0, Math.min(100, Number(pct) || 0));
+                    if (msg !== undefined) st.moduleMsg = String(msg);
+                    st.overall = st.base + st.weight * (st.modulePct / 100);
+                    flush(false);
+                },
+                file: function (fname, pct) {
+                    st.fileMsg = String(fname || '');
+                    st.filePct = Math.max(0, Math.min(100, Number(pct) || 0));
+                    flush(false);
+                },
+                finish: function (ok, msg) {
+                    if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+                    if (!event.sender || event.sender.isDestroyed()) return;
+                    try {
+                        event.sender.send('mc-create-progress', {
+                            name: name, finished: true, ok: !!ok, message: msg || '',
+                            total: { title: '总进度 · ' + name, message: msg || (ok ? '安装完成' : '安装失败'), percent: ok ? 100 : Math.round(st.overall * 10) / 10 },
+                            module: { title: '当前模块 · ' + st.moduleTitle, message: st.moduleMsg || '', percent: Math.round(st.modulePct) },
+                            file: { title: '当前文件', message: st.fileMsg || '', percent: Math.round(st.filePct) }
+                        });
+                    } catch (e) {}
+                }
+            };
+        })();
         let dlCum = 0;
+        const nativeJarList = [];
+        const libState = { total: 0, done: 0, started: false };
         const downloadLibsConcurrent = async (arr) => {
             if (!arr || !Array.isArray(arr) || !arr.length) return;
             const tasks = [];
@@ -2944,11 +3066,15 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 const lib = arr[i] || {};
                 let rel = '';
                 let urls = [];
+                let expSize = 0;
+                let expSha1 = '';
                 const art = lib.downloads && lib.downloads.artifact;
                 if (art && art.path && art.url && !/lzma$/.test(art.path)) {
                     rel = art.path;
+                    expSize = art.size || 0;
+                    expSha1 = art.sha1 || '';
                     urls = ['https://bmclapi2.bangbang93.com/maven/' + rel, 'https://maven.aliyun.com/repository/public/' + rel, art.url];
-                } else if (lib.name && !/lzma$/.test(String(lib.name))) {
+                } else if (lib.name && !(lib.natives && lib.downloads && lib.downloads.classifiers && !(lib.downloads.artifact && lib.downloads.artifact.path)) && !/lzma$/.test(String(lib.name))) {
                     const parts = String(lib.name).split(':');
                     if (parts.length >= 3) {
                         const grp = parts[0].replace(/\./g, '/');
@@ -2965,62 +3091,78 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     const cl = lib.downloads.classifiers[nspNet[c]];
                     if (!cl || !cl.path || !cl.url) continue;
                     const cdest = path.join(librariesRoot, cl.path);
-                    try { if (fs.existsSync(cdest)) continue; fs.mkdirSync(path.dirname(cdest), { recursive: true }); } catch (e) {}
-                    tasks.push({ rel: cl.path, urls: ['https://bmclapi2.bangbang93.com/maven/' + cl.path, 'https://maven.aliyun.com/repository/public/' + cl.path, cl.url], dest: cdest });
+                    let okEx = false;
+                    try { okEx = await mcVerifyFile(cdest, cl.size, cl.sha1); } catch (e) {}
+                    if (okEx) { if (nativeJarList.indexOf(cdest) < 0) nativeJarList.push(cdest); continue; }
+                    try { if (fs.existsSync(cdest)) fs.unlinkSync(cdest); fs.mkdirSync(path.dirname(cdest), { recursive: true }); } catch (e) {}
+                    tasks.push({ rel: cl.path, urls: ['https://bmclapi2.bangbang93.com/maven/' + cl.path, 'https://maven.aliyun.com/repository/public/' + cl.path, cl.url], dest: cdest, size: cl.size || 0, sha1: cl.sha1 || '' });
+                    if (nativeJarList.indexOf(cdest) < 0) nativeJarList.push(cdest);
                 }
                 if (!rel) continue;
                 const dest = path.join(librariesRoot, rel);
-                try { if (fs.existsSync(dest)) continue; fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
-                tasks.push({ rel, urls, dest });
+                let okEx2 = false;
+                try { okEx2 = await mcVerifyFile(dest, expSize, expSha1); } catch (e) {}
+                if (okEx2) continue;
+                try { if (fs.existsSync(dest)) fs.unlinkSync(dest); fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
+                tasks.push({ rel, urls, dest, size: expSize, sha1: expSha1 });
             }
             if (!tasks.length) return;
-            const batchTotal = tasks.length;
-            dlCum += batchTotal;
-            const total = dlCum;
+            libState.total += tasks.length;
+            if (!libState.started) {
+                libState.started = true;
+                prog.stage('下载库文件', 45, '0/' + libState.total);
+            }
             let cursor = 0;
-            let idx = 0;
             const runner = async () => {
                 while (cursor < tasks.length) {
                     if (abortSignal.aborted) break;
                     const t = tasks[cursor++];
-                    const li = (total - batchTotal) + (++idx);
-                    console.log('[lib-dl] 开始', li, '/', total, t.rel);
+                    console.log('[lib-dl] 开始', libState.done + 1, '/', libState.total, t.rel);
                     let ld = null;
                     for (let rtry = 0; rtry < 3; rtry++) {
                         if (abortSignal && abortSignal.aborted) break;
                         ld = null;
                         for (var uiX = 0; uiX < t.urls.length && !(ld && ld.ok) && !abortSignal.aborted; uiX++) {
-                            try { ld = await mcDownloadStream(t.urls[uiX], t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal, 60000); } catch (eX) { ld = null; }
+                            try { ld = await mcDownloadStream(t.urls[uiX], t.dest, (p) => { prog.file(t.rel, p); }, t.rel, abortSignal, 60000); } catch (eX) { ld = null; }
+                            if (ld && ld.ok) {
+                                const good = await mcVerifyFile(t.dest, t.size, t.sha1);
+                                if (!good) { try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {} ld = { ok: false, error: '文件校验失败(大小/SHA1 不符)' }; }
+                            }
                         }
-                        if (ld.ok || (abortSignal && abortSignal.aborted)) break;
+                        if ((ld && ld.ok) || (abortSignal && abortSignal.aborted)) break;
                         console.warn('[lib-dl] 失败重试', rtry + 1, t.rel, '->', ld && ld.error);
                         if (rtry < 2) {
-                            try { fs.unlinkSync(t.dest); } catch (x) {}
+                            try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {}
                             await new Promise((r) => setTimeout(r, 800));
                         }
                     }
-                    if (ld.ok) {
+                    if (ld && ld.ok) {
                         console.log('[lib-dl] 成功', t.rel, (ld.bytes || 0), 'bytes');
-                        send('download', t.rel, 100, li, total);
+                        libState.done++;
+                        prog.module(Math.min(100, Math.round(libState.done / Math.max(1, libState.total) * 100)), libState.done + '/' + libState.total);
+                        prog.file(t.rel, 100);
                     } else {
                         console.error('[lib-dl] 最终失败', t.rel, '->', ld && ld.error);
-                        try { fs.unlinkSync(t.dest); } catch (x) {}
+                        try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {}
                         failLibs.push(t.rel + ' (' + (ld && ld.error || '未知错误') + ')');
-                        send('download', t.rel, 100, li, total);
+                        libState.done++;
+                        prog.module(Math.min(100, Math.round(libState.done / Math.max(1, libState.total) * 100)), libState.done + '/' + libState.total);
+                        prog.file(t.rel, 100);
                     }
                 }
             };
-            const n = Math.max(1, Math.min(mcGetConcurrency(), total));
+            const n = Math.max(1, Math.min(mcGetConcurrency(), tasks.length));
             await Promise.all(Array.from({ length: n }, runner));
         };
-        send('start', name, 0, 1, 1);
+        // 1. 拉取版本清单
+        prog.stage('获取版本配置', 3, '拉取版本清单');
         let mJson = null;
         try { mJson = await mlaFetchManifest(); } catch (e) {}
         if (!mJson) return { ok: false, msg: '版本清单下载失败（请检查网络）' };
         const vrow = ((mJson && mJson.versions) || []).find((x) => x && x.id === gameVersion);
         if (!vrow || !vrow.url) return { ok: false, msg: '未能找到版本 ' + gameVersion };
         // 2. 下载原版版本 json 与客户端 jar（国内镜像优先，官方兜底+限时切换）
-        send('download', '获取版本详情', 0, 1, 2);
+        prog.module(20, '拉取版本 JSON');
         let cfg = null;
         try {
             cfg = await mlaRaceFetch([
@@ -3037,14 +3179,27 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
             jarUrl
         ];
         console.log('[jar-dl] 主客户端 jar 下载源:', JSON.stringify(jarSrcs, null, 2));
-        const dl = await mcRaceDownloadStream(jarSrcs, jarPath, (p) => send('download', name + '.jar', p, 1, 2), name + '.jar', abortSignal);
-        if (!dl.ok) { try { fs.unlinkSync(jarPath); } catch (x) {} return { ok: false, msg: '客户端 jar 下载失败：' + dl.error }; }
+        prog.stage('下载客户端 JAR', 7, '0%');
+        const jarProg = (p) => { prog.module(p, Math.round(p) + '%'); prog.file(name + '.jar', p); };
+        let dl = null;
+        for (let jt = 0; jt < 2 && !(abortSignal && abortSignal.aborted); jt++) {
+            dl = await mcRaceDownloadStream(jarSrcs, jarPath, jarProg, name + '.jar', abortSignal);
+            if (dl && dl.ok) {
+                const good = await mcVerifyFile(jarPath, cfg.downloads.client.size, cfg.downloads.client.sha1);
+                if (!good) { try { if (fs.existsSync(jarPath)) fs.unlinkSync(jarPath); } catch (x) {} dl = { ok: false, error: 'jar 校验失败(大小/SHA1 不符)' }; }
+            }
+            if (dl && dl.ok) break;
+        }
+        if (!dl || !dl.ok) { try { if (fs.existsSync(jarPath)) fs.unlinkSync(jarPath); } catch (x) {} return { ok: false, msg: '客户端 jar 下载失败：' + ((dl && dl.error) || '未知错误') }; }
+        prog.module(100, '已下载');
+        // 3. 写入版本 json（id 改为实例名）
         const jsonPath = path.join(versionsRoot, name + '.json');
         if (cfg && typeof cfg === 'object') cfg.id = name;
         fs.writeFileSync(jsonPath, JSON.stringify(cfg));
+        // 4. loader 处理
         if (loader && loader !== 'vanilla') {
             if (loader === 'fabric' || loader === 'quilt') {
-                send('download', '获取 ' + loader + ' profile', 0, 2, 2);
+                prog.stage('配置 ' + loader, 10, '获取 loader profile');
                 const base = loader === 'fabric' ? 'https://meta.fabricmc.net/v2/versions/loader/' : 'https://meta.quiltmc.org/v3/versions/loader/';
                 let lArr = null;
                 try {
@@ -3101,19 +3256,23 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
                     return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' };
                 }
+                prog.module(100, '配置完成');
                 await downloadLibsConcurrent(libs);
             } else if (loader === 'neoforge') {
-                send('download', '获取 NeoForge 版本', 0, 2, 2);
+                prog.stage('配置 NeoForge', 10, '解析版本信息');
                 const cleanNeo = () => { try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {} };
                 let neoVer = '';
                 try {
                     let nRes = null;
                     for (const nu of ['https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml', 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml']) {
-                        if (abortSignal && abortSignal.aborted) break;
-                        try {
-                            nRes = await fetch(nu, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(15000) });
-                            if (nRes && nRes.ok) break;
-                        } catch (e) {}
+                        for (let nt = 0; nt < 3 && !nRes && !(abortSignal && abortSignal.aborted); nt++) {
+                            try {
+                                nRes = await fetch(nu, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: AbortSignal.timeout(15000) });
+                                if (nRes && nRes.ok) break;
+                                nRes = null;
+                            } catch (e) { console.warn('[neo-install] 版本源访问失败(' + (nt + 1) + '/3):', nu, (e && e.message) || e); }
+                        }
+                        if (nRes && nRes.ok) break;
                     }
                     if (nRes && nRes.ok) {
                         const nTxt = await nRes.text();
@@ -3132,7 +3291,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 } catch (e) { console.warn('[neo-install] 版本解析异常:', e && e.message); }
                 console.log('[neo-install] gameVersion=' + gameVersion + ' -> 选定版本 ' + (neoVer || '(无)'));
                 if (!neoVer) { cleanNeo(); return { ok: false, msg: 'NeoForge 无 ' + gameVersion + ' 的可用版本（网络异常或源不可用）' }; }
-                send('download', '获取 NeoForge 配置', 30, 2, 2);
+                prog.module(40, '获取 NeoForge 配置');
                 let prof = null;
                 try {
                     prof = await mlaRaceFetch([
@@ -3163,6 +3322,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 prof.libraries = libs;
                 fs.writeFileSync(jsonPath, JSON.stringify(prof));
                 if (!libs.length) { cleanNeo(); return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' }; }
+                prog.module(100, '配置完成');
                 await downloadLibsConcurrent(libs);
                 if (!abortSignal || !abortSignal.aborted) {
                     try {
@@ -3204,14 +3364,22 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                                         return 'java';
                                     };
                                     const jb = await needJb();
-                                    const itj = path.join(libsRoot, 'net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar');
+                                    let itVer = '4.0.17';
+                                    try {
+                                        const il = (libs || []).find(lb => /installertools/i.test(String(lb.name || '')) && String(lb.name || '').split(':').length >= 3);
+                                        if (il) itVer = String(il.name).split(':')[2];
+                                    } catch (e) {}
+                                    const itjRel = 'net/neoforged/installertools/installertools/' + itVer + '/installertools-' + itVer + '-fatjar.jar';
+                                    const itj = path.join(libsRoot, itjRel);
                                     if (!fs.existsSync(itj)) {
-                                        console.log('[neo-bpatch] installertools fatjar 缺失，尝试下载...');
-                                        const itjRel = 'net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar';
-                                        const it1 = await mcDownloadStream('https://maven.neoforged.net/releases/' + itjRel, itj, null, itjRel, abortSignal, 90000);
-                                        const it2 = (it1 && it1.ok) ? it1 : await mcDownloadStream('https://maven.aliyun.com/repository/public/' + itjRel, itj, null, itjRel, abortSignal, 90000);
-                                        if (it2.ok) console.log('[neo-bpatch] installertools fatjar 下载成功');
-                                        else console.error('[neo-bpatch] installertools fatjar 下载失败:', it2 && it2.error);
+                                        console.log('[neo-bpatch] installertools fatjar 缺失，尝试下载... ver=' + itVer);
+                                        let itOk = null;
+                                        const itSrcs = ['https://maven.neoforged.net/releases/' + itjRel, 'https://maven.aliyun.com/repository/public/' + itjRel, 'https://bmclapi2.bangbang93.com/maven/' + itjRel];
+                                        for (let ii = 0; ii < itSrcs.length && !(itOk && itOk.ok) && !(abortSignal && abortSignal.aborted); ii++) {
+                                            try { itOk = await mcDownloadStream(itSrcs[ii], itj, null, itjRel, abortSignal, 90000); } catch (e2) { itOk = null; }
+                                        }
+                                        if (itOk && itOk.ok) console.log('[neo-bpatch] installertools fatjar 下载成功');
+                                        else console.error('[neo-bpatch] installertools fatjar 下载失败:', itOk && itOk.error);
                                     }
                                     if (fs.existsSync(itj)) {
                                         const proc = (prof.processors || []).find(p => /PROCESS_MINECRAFT_JAR/.test(JSON.stringify(p)));
@@ -3253,6 +3421,33 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                         }
                     } catch (neoErr) { console.log('[neo-processor]', neoErr && neoErr.message); }
                 }
+            } else if (loader === 'forge') {
+                try {
+                    await installForge({
+                        gameVersion: gameVersion,
+                        loaderVersion: loaderVersion,
+                        folderPath: folderPath,
+                        versionsRoot: versionsRoot,
+                        librariesRoot: librariesRoot,
+                        name: name,
+                        vanillaCfg: cfg,
+                        jarPath: jarPath,
+                        jsonPath: jsonPath,
+                        abortSignal: abortSignal,
+                        prog: prog,
+                        mcDownloadStream: mcDownloadStream,
+                        mcRaceDownloadStream: mcRaceDownloadStream,
+                        mcVerifyFile: mcVerifyFile,
+                        mcFileSha1Hex: mcFileSha1Hex,
+                        downloadLibsConcurrent: downloadLibsConcurrent,
+                        mcScanJavaFromRegistry: mcScanJavaFromRegistry,
+                        failLibs: failLibs
+                    });
+                } catch (forgeErr) {
+                    console.warn('[forge-install] 失败:', (forgeErr && forgeErr.message) || forgeErr);
+                    try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
+                    return { ok: false, msg: 'Forge 安装失败：' + ((forgeErr && forgeErr.message) || '未知错误') };
+                }
             } else {
                 try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {}
                 return { ok: false, msg: loader + ' 暂不支持自动安装，请手动创建' };
@@ -3261,46 +3456,34 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         // 原版/其他：确保 vanilla 库也已下载（loader 分支已合并下载）
         const vLibs = (cfg && Array.isArray(cfg.libraries)) ? cfg.libraries : [];
         await downloadLibsConcurrent(vLibs);
+        // 5. 解压 natives 到 libraries/natives/<实例名>（旧版本 LWJGL2 需要）
+        if (nativeJarList.length) {
+            const ndir = path.join(librariesRoot, 'natives', name);
+            try { fs.mkdirSync(ndir, { recursive: true }); } catch (e) {}
+            for (const jf of nativeJarList) {
+                if (!fs.existsSync(jf)) continue;
+                try { await mcExtractZip(jf, ndir); } catch (e) { console.warn('[natives] 解压失败:', path.basename(jf), (e && e.message) || e); }
+            }
+            console.log('[natives] 已解压', nativeJarList.length, '个 natives jar ->', ndir);
+        }
         if (abortSignal && abortSignal.aborted) {
             try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
             return { ok: false, msg: '已取消，实例已清理' };
         }
-        // 5. assets 客户端资源下载：索引缺失先拉索引，再并发补齐全部对象文件，并入同一总进度
-        const dlAssets = async (aList) => {
-            if (!aList || !aList.length) return;
-            const ab = aList.length;
-            dlCum += ab;
-            const total = dlCum;
-            let cursor = 0, idx = 0;
-            const runner = async () => {
-                while (cursor < aList.length) {
-                    if (abortSignal.aborted) break;
-                    const t = aList[cursor++];
-                    const li = (total - ab) + (++idx);
-                    let ld = null;
-                    for (let rtry = 0; rtry < 3; rtry++) {
-                        if (abortSignal.aborted) break;
-                        ld = await mcRaceDownloadStream(t.urls, t.dest, (p) => send('download', t.rel, p, li, total), t.rel, abortSignal);
-                        if (ld.ok || abortSignal.aborted) break;
-                        if (rtry < 2) { try { fs.unlinkSync(t.dest); } catch (x) {} await new Promise((r) => setTimeout(r, 800)); }
-                    }
-                    if (ld && ld.ok) { console.log('[assets] ok', t.rel); send('download', t.rel, 100, li, total); }
-                    else { try { fs.unlinkSync(t.dest); } catch (x) {} failLibs.push(t.rel); send('download', t.rel, 100, li, total); }
-                }
-            };
-            const W = Math.min(mcGetConcurrency(), aList.length);
-            await Promise.all(new Array(W).fill(0).map(() => runner()));
-        };
+        // 6. assets 客户端资源下载：共享到 .minecraft/assets，按大小+SHA1校验，避免每个实例重复下载
         {
+            const assetsRoot = path.join(folderPath, 'assets');
+            prog.stage('下载资源文件', loader === 'forge' ? 30 : 35, '获取资源索引');
             const aIdx = cfg && cfg.assetIndex && typeof cfg.assetIndex === 'object' ? cfg.assetIndex : null;
             const aStream = aIdx && aIdx.id ? String(aIdx.id) : (cfg && cfg.assets ? String(cfg.assets) : '');
             if (aStream) {
-                const idxDir = path.join(folderPath, 'assets', 'indexes');
+                const idxDir = path.join(assetsRoot, 'indexes');
                 const idxFile = path.join(idxDir, aStream + '.json');
                 let aObj = null;
                 try { fs.mkdirSync(idxDir, { recursive: true }); aObj = JSON.parse(fs.readFileSync(idxFile, 'utf-8')); } catch (e) { aObj = null; }
                 if (!aObj) {
                     try {
+                        prog.file('assets/indexes/' + aStream + '.json', 0);
                         const ires = await mlaRaceFetch([
                             'https://bmclapi2.bangbang93.com/assets/indexes/' + aStream + '.json',
                             (aIdx && aIdx.url) || ('https://piston-meta.mojang.com/mc/assets/' + aStream + '.json')
@@ -3309,7 +3492,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                     } catch (e) { console.warn('[assets] 索引下载失败:', aStream, e && e.message); }
                 }
                 if (aObj && aObj.objects && typeof aObj.objects === 'object') {
-                    const objDir = path.join(folderPath, 'assets', 'objects');
+                    const objDir = path.join(assetsRoot, 'objects');
                     const oList = [];
                     const kList = Object.keys(aObj.objects);
                     for (let i = 0; i < kList.length; i++) {
@@ -3317,36 +3500,234 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                         if (!o || !o.hash) continue;
                         const h2 = String(o.hash).slice(0, 2);
                         const dest = path.join(objDir, h2, String(o.hash));
-                        try {
-                            if (fs.existsSync(dest)) { const st = fs.statSync(dest); const want = o.size ? o.size : -1; if (want < 0 || st.size === want) continue; }
-                            fs.mkdirSync(path.dirname(dest), { recursive: true });
-                        } catch (e) {}
-                        oList.push({ rel: kList[i], urls: ['https://bmclapi2.bangbang93.com/assets/' + h2 + '/' + o.hash, 'https://resources.download.minecraft.net/' + h2 + '/' + o.hash], dest });
+                        let okEx = false;
+                        try { okEx = await mcVerifyFile(dest, o.size, o.hash); } catch (e) {}
+                        if (okEx) continue;
+                        try { if (fs.existsSync(dest)) fs.unlinkSync(dest); fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
+                        oList.push({ rel: kList[i], urls: ['https://bmclapi2.bangbang93.com/assets/' + h2 + '/' + o.hash, 'https://resources.download.minecraft.net/' + h2 + '/' + o.hash], dest, size: o.size || 0, sha1: o.hash });
                     }
                     console.log('[assets] 需要下载对象文件:', oList.length, '/', kList.length);
-                    await dlAssets(oList);
+                    if (oList.length) {
+                        let adone = 0;
+                        const ab = oList.length;
+                        prog.module(0, '0/' + ab);
+                        let cursor = 0;
+                        const runner = async () => {
+                            while (cursor < oList.length) {
+                                if (abortSignal.aborted) break;
+                                const t = oList[cursor++];
+                                let ld = null;
+                                for (let rtry = 0; rtry < 3; rtry++) {
+                                    if (abortSignal.aborted) break;
+                                    ld = await mcRaceDownloadStream(t.urls, t.dest, (p) => { prog.file(t.rel, p); }, t.rel, abortSignal);
+                                    if (ld && ld.ok) {
+                                        const good = await mcVerifyFile(t.dest, t.size, t.sha1);
+                                        if (!good) { try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {} ld = { ok: false, error: '资源校验失败(HASH/大小)' }; }
+                                    }
+                                    if (ld && ld.ok) break;
+                                    if (rtry < 2) { try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {} await new Promise((r) => setTimeout(r, 800)); }
+                                }
+                                if (ld && ld.ok) {
+                                    adone++;
+                                    prog.module(Math.min(100, Math.round(adone / ab * 100)), adone + '/' + ab);
+                                    prog.file(t.rel, 100);
+                                } else {
+                                    console.error('[assets] 失败', t.rel, ld && ld.error);
+                                    try { if (fs.existsSync(t.dest)) fs.unlinkSync(t.dest); } catch (x) {}
+                                    failLibs.push(t.rel);
+                                    adone++;
+                                    prog.module(Math.min(100, Math.round(adone / ab * 100)), adone + '/' + ab);
+                                    prog.file(t.rel, 100);
+                                }
+                            }
+                        };
+                        const W = Math.max(1, Math.min(mcGetConcurrency(), oList.length));
+                        await Promise.all(new Array(W).fill(0).map(() => runner()));
+                    } else {
+                        prog.module(100, '资源已完整');
+                    }
                 }
+            } else {
+                prog.module(100, '无资源索引');
             }
         }
         if (failLibs.length) {
-            send('error', '文件下载失败（' + failLibs.length + '个）：' + failLibs.slice(0, 5).join('；') + (failLibs.length > 5 ? ' 等' + failLibs.length + '个文件' : ''), 100, 1, 1);
+            console.error('[mc-create] 下载失败文件:', failLibs.slice(0, 10).join('；'), failLibs.length > 10 ? '...' : '');
             try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e2) {}
-            mcInstallAbort = null;
+            mcCreateAbort = null;
             return { ok: false, msg: '实例创建失败：' + failLibs.length + '个文件下载失败，已自动删除残缺实例' };
         }
-        send('done', name, 100, 1, 1);
-        mcInstallAbort = null;
+        prog.finish(true, '实例 ' + name + ' 安装完成');
+        mcCreateAbort = null;
         return { ok: true, msg: '实例 ' + name + ' 创建完成' };
     } catch (e) {
         console.error('[mc-create-instance] 异常:', e && e.message);
         try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
-        try { event.sender.send('mc-mod-install-progress', { phase: 'done', name: (payload && payload.name) || '', percent: 100 }); } catch (x) {}
         return { ok: false, msg: '创建实例异常，已自动删除残缺实例：' + ((e && e.message) || '未知错误') };
     } finally {
         if (abortSignal && abortSignal.aborted && versionsRoot) {
             try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (x) {}
         }
-        if (abortSignal && abortSignal.aborted) mcInstallAbort = null;
+        if (abortSignal && abortSignal.aborted) mcCreateAbort = null;
+    }
+});
+
+// ==================== Minecraft 运行中实例管理 ====================
+const mcRunningFile = path.join(app.getPath('userData'), 'mc-running.json');
+const mcLogDir = path.join(app.getPath('userData'), 'mc-logs');
+const mcRunning = new Map(); // key: folder|versionId
+const mcLastExit = new Map(); // key -> { code, at }
+
+function mcRunKey(folder, vid) { return String(folder) + '|' + String(vid); }
+function mcSaveRunning() {
+    try {
+        const arr = [];
+        mcRunning.forEach(function (x) {
+            arr.push({ key: x.key, pid: x.pid, folder: x.folder, versionId: x.versionId, startedAt: x.startedAt, logFile: x.logFile, username: x.username || '' });
+        });
+        fs.mkdirSync(path.dirname(mcRunningFile), { recursive: true });
+        fs.writeFileSync(mcRunningFile, JSON.stringify(arr, null, 2));
+    } catch (e) {}
+}
+function mcPidAlive(pid) {
+    const n = Number(pid);
+    if (!n || n <= 0) return false;
+    try { process.kill(n, 0); return true; } catch (e) { return !!(e && e.code === 'EPERM'); }
+}
+function mcBroadcastRunning() {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mc-running-changed');
+    } catch (e) {}
+}
+function mcGetProcessCmdline(pid) {
+    return new Promise(function (resolve) {
+        try {
+            const { execFile } = require('child_process');
+            execFile('powershell', ['-NoProfile', '-Command', "$p=Get-CimInstance Win32_Process -Filter 'ProcessId=" + Number(pid) + "'; if($p){$p.CommandLine}"],
+                { timeout: 3000, windowsHide: true, encoding: 'utf8' }, function (err, stdout) {
+                    resolve(err ? '' : String(stdout || '').trim());
+                });
+        } catch (e) { resolve(''); }
+    });
+}
+async function mcHydrateRunning() {
+    try {
+        const arr = JSON.parse(fs.readFileSync(mcRunningFile, 'utf-8'));
+        if (Array.isArray(arr)) {
+            for (const rec of arr) {
+                if (!rec || !rec.key || !rec.pid) continue;
+                if (!mcPidAlive(rec.pid)) continue;
+                if (rec.versionId) {
+                    const cmd = await mcGetProcessCmdline(rec.pid);
+                    if (cmd && cmd.toLowerCase().indexOf(('--version ' + rec.versionId).toLowerCase()) < 0) continue;
+                }
+                mcRunning.set(rec.key, { key: rec.key, pid: rec.pid, folder: rec.folder, versionId: rec.versionId, startedAt: rec.startedAt, logFile: rec.logFile, username: rec.username || '' });
+            }
+        }
+    } catch (e) {}
+    mcSaveRunning();
+    mcBroadcastRunning();
+    const t = setInterval(function () {
+        let changed = false;
+        mcRunning.forEach(function (rec, key) {
+            if (!rec.proc && !mcPidAlive(rec.pid)) { mcRunning.delete(key); changed = true; }
+        });
+        if (changed) { mcSaveRunning(); mcBroadcastRunning(); }
+    }, 3000);
+    if (t && t.unref) t.unref();
+}
+mcHydrateRunning();
+
+ipcMain.handle('mc-running-list', async () => {
+    const out = [];
+    mcRunning.forEach(function (rec, key) {
+        if (!rec.proc && !mcPidAlive(rec.pid)) { mcRunning.delete(key); return; }
+        out.push({ key: rec.key, pid: rec.pid, folder: rec.folder, versionId: rec.versionId, startedAt: rec.startedAt, logFile: rec.logFile, username: rec.username || '' });
+    });
+    return out;
+});
+
+ipcMain.handle('mc-stop-instance', async (event, payload) => {
+    try {
+        const key = payload && payload.key ? String(payload.key) : '';
+        const rec = key ? mcRunning.get(key) : null;
+        if (!rec || !rec.pid) return { ok: false, msg: '未找到正在运行的实例' };
+        await new Promise(function (resolve) {
+            try {
+                const cpSpawn = require('child_process').spawn;
+                const p = cpSpawn('taskkill', ['/PID', String(rec.pid), '/T', '/F'], { windowsHide: true });
+                p.on('exit', function () { resolve(); });
+                p.on('error', function () { resolve(); });
+            } catch (e) { resolve(); }
+        });
+        mcLastExit.set(key, { code: -9, at: Date.now() });
+        mcRunning.delete(key);
+        mcSaveRunning();
+        mcBroadcastRunning();
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, msg: String(e && e.message || e) };
+    }
+});
+
+function mcDecodeLogBuf(buf) {
+    try {
+        const u8 = buf.toString('utf8');
+        if (u8.indexOf('\uFFFD') < 0) return u8;
+    } catch (e) {}
+    try { return iconv.decode(buf, 'gbk'); } catch (e) { return buf.toString('utf8'); }
+}
+function mcCleanLogText(s) {
+    return String(s || '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '');
+}
+
+ipcMain.handle('mc-read-log', async (event, payload) => {
+    try {
+        const key = payload && payload.key ? String(payload.key) : '';
+        const rec = key ? mcRunning.get(key) : null;
+        const logFile = (rec && rec.logFile) || (payload && payload.logFile ? String(payload.logFile) : '');
+        const exitInfo = key ? mcLastExit.get(key) : null;
+        if (!logFile || !fs.existsSync(logFile)) {
+            return { ok: false, text: '', nextOffset: 0, total: 0, running: !!rec, exited: !rec, exitCode: exitInfo ? exitInfo.code : null };
+        }
+        const st = fs.statSync(logFile);
+        let offset = Number(payload && payload.offset);
+        if (!isFinite(offset) || offset < 0) offset = 0;
+        if (payload && payload.tail) {
+            offset = Math.max(0, st.size - 512 * 1024);
+            if (offset > 0) {
+                try {
+                    const pre = Buffer.alloc(256);
+                    const f0 = fs.openSync(logFile, 'r');
+                    let n = 0;
+                    try { n = fs.readSync(f0, pre, 0, 256, offset); } finally { fs.closeSync(f0); }
+                    const nl = pre.subarray(0, n).indexOf(0x0A);
+                    if (nl >= 0) offset += nl + 1;
+                } catch (e) {}
+            }
+        }
+        if (offset > st.size) offset = 0;
+        const len = Math.min(512 * 1024, st.size - offset);
+        let text = '';
+        let nextOffset = offset;
+        if (len > 0) {
+            const fd = fs.openSync(logFile, 'r');
+            const buf = Buffer.alloc(len);
+            let read = 0;
+            try { read = fs.readSync(fd, buf, 0, len, offset); } finally { fs.closeSync(fd); }
+            let end = read;
+            if (offset + read < st.size) {
+                const nl = buf.subarray(0, read).lastIndexOf(0x0A);
+                if (nl >= 0) end = nl + 1;
+            }
+            if (end > 0) {
+                text = mcCleanLogText(mcDecodeLogBuf(buf.subarray(0, end)));
+                nextOffset = offset + end;
+            }
+        }
+        return { ok: true, text: text, nextOffset: nextOffset, total: st.size, running: !!rec, exited: !rec && nextOffset >= st.size, exitCode: exitInfo ? exitInfo.code : null };
+    } catch (e) {
+        return { ok: false, text: '', nextOffset: 0, total: 0, running: false, exited: true, error: String(e && e.message || e) };
     }
 });
 
@@ -3360,6 +3741,8 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const profileId = payload && payload.profileId ? String(payload.profileId) : '';
         const accessToken = payload && payload.accessToken ? String(payload.accessToken) : '';
         if (!folderPath || !versionId || !username) return { ok: false, msg: '参数不完整' };
+        const runKey = folderPath + '|' + versionId;
+        if (mcRunning.has(runKey)) return { ok: false, msg: '该实例正在运行' };
         const jsonPath = path.join(folderPath, 'versions', versionId, versionId + '.json');
         if (!fs.existsSync(jsonPath)) return { ok: false, msg: '版本配置文件不存在: ' + jsonPath };
         let cfg;
@@ -3367,6 +3750,10 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         catch (e) { return { ok: false, msg: '版本配置解析失败' }; }
         const mainClass = cfg.mainClass || 'net.minecraft.client.main.Main';
         const assetIndex = cfg.assets || versionId;
+        // 资源目录：优先实例隔离目录（若其中有对应 index），否则回退到 .minecraft/assets
+        const instAssetsDir = path.join(folderPath, 'versions', versionId, 'assets');
+        const rootAssetsDir = path.join(folderPath, 'assets');
+        const assetsDir = fs.existsSync(path.join(instAssetsDir, 'indexes', assetIndex + '.json')) ? instAssetsDir : rootAssetsDir;
         const uuid = mcGetUuid(isOnline ? { id: profileId, name: username } : username, isOnline);
         const uuidDashed = String(uuid).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
         const jarPath = path.join(folderPath, 'versions', versionId, versionId + '.jar');
@@ -3379,7 +3766,19 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 console.log('[mc-launch] 实例隔离布局, gameDir =', gameDir);
             }
         } catch (e) {}
-        let cp = jarPath;
+        // classpath 去重（版本 JSON 里库可能重复列出，重复 jar 会让 NeoForge 的 UnionFileSystem 报 Duplicate key）
+        const _cpParts = [];
+        const _cpSeen = new Set();
+        const _addCp = (p) => {
+            if (!p) return;
+            const raw = String(p);
+            const k = raw.toLowerCase();
+            if (_cpSeen.has(k)) return;
+            _cpSeen.add(k);
+            _cpParts.push(raw);
+        };
+        _addCp(jarPath);
+        let cp = '';
         if (Array.isArray(cfg.libraries)) {
             for (let i = 0; i < cfg.libraries.length; i++) {
                 const lib = cfg.libraries[i];
@@ -3414,7 +3813,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 if (rel) {
                     let libFile = path.join(folderPath, 'libraries', rel);
                     if (!fs.existsSync(libFile)) libFile = path.join(folderPath, 'versions', versionId, 'libraries', rel);
-                    if (fs.existsSync(libFile)) cp += ';' + libFile;
+                    if (fs.existsSync(libFile)) _addCp(libFile);
                 }
                 if (lib.downloads && lib.downloads.classifiers) {
                     const cls = lib.downloads.classifiers;
@@ -3432,7 +3831,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                                 ], nFile, null, 'natives:' + cls[ck].path);
                             } catch (e) { console.warn('[mc-launch] 补下原生库失败:', cls[ck].path, e && e.message); }
                         }
-                        if (fs.existsSync(nFile)) cp += ';' + nFile;
+                        if (fs.existsSync(nFile)) _addCp(nFile);
                     }
                 }
             }
@@ -3453,7 +3852,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                     ], lwDest, null, 'launchwrapper');
                 } catch (e) { console.warn('[mc-launch] 补下 launchwrapper 失败:', e && e.message); }
             }
-            if (fs.existsSync(lwDest)) cp += ';' + lwDest;
+            if (fs.existsSync(lwDest)) _addCp(lwDest);
         }
         const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
         // 从注册表扫描 Java，按实例需求挑版本（launchwrapper 老版本需要 Java 8）
@@ -3469,11 +3868,12 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const javaBin = path.join(picked.home, 'bin', 'java.exe');
         if (!fs.existsSync(javaBin)) return { ok: false, msg: 'Java 可执行文件不存在: ' + javaBin };
         console.log('[mc-launch] java:', picked.ver, picked.home);
+        cp = _cpParts.join(path.delimiter);
         const resolveArg = (s) => {
             const map = {
                 'library_directory': path.join(folderPath, 'libraries'),
                 'game_directory': gameDir,
-                'assets_root': path.join(folderPath, 'versions', versionId, 'assets'),
+                'assets_root': assetsDir,
                 'assets_index_name': assetIndex,
                 'version_name': versionId,
                 'version_type': cfg.type || 'release',
@@ -3483,7 +3883,13 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 'auth_player_name': username,
                 'auth_access_token': accessToken || '0',
                 'user_type': isOnline ? 'msa' : 'legacy',
-                'natives_directory': path.join(folderPath, 'libraries', 'natives', versionId)
+                'natives_directory': path.join(folderPath, 'libraries', 'natives', versionId),
+                'classpath': cp,
+                'classpath_separator': path.delimiter,
+                'clientid': profileId || '0',
+                'auth_xuid': '',
+                'auth_session': 'token:' + (accessToken || '0'),
+                'user_properties': '{}'
             };
             return String(s).replace(/\$\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
         };
@@ -3498,7 +3904,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                     if (r.os.name && r.os.name !== 'windows') ok = false;
                     if (r.os.version && /windows 10/i.test(r.os.version)) ok = true;
                 }
-                if (r.features && r.features.is_demo_user === true) ok = false;
+                if (r.features) ok = false; // 不支持 demo/自定义分辨率等特性参数，一律跳过
                 if (ok) { hit = true; allow = r.action !== 'disallow'; }
             }
             if (a.rules && a.rules.length && !hit) return false;
@@ -3522,32 +3928,69 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 }
             }
         }
-        const args = [
+        const baseArgs = [
             '--username', username,
             '--version', versionId,
             '--gameDir', gameDir,
-            '--assetsDir', path.join(folderPath, 'versions', versionId, 'assets'),
+            '--assetsDir', assetsDir,
             '--assetIndex', assetIndex,
             '--uuid', uuidDashed,
             '--accessToken', accessToken || '0',
             '--userType', isOnline ? 'msa' : 'legacy',
             '--versionType', cfg.type || 'release'
-        ].concat(gameFlags);
-        const batDir = path.join(app.getPath('temp'), 'mc-launch');
-        try { fs.mkdirSync(batDir, { recursive: true }); } catch (e) {}
-        const batPath = path.join(batDir, 'mc_' + String(versionId).replace(/[^\w.-]/g, '_') + '_' + Date.now() + '.bat');
-        const runLine = '"' + javaBin + '" -cp ' + q(cp) + ' ' + mainClass + ' ' + args.map(a => q(a)).join(' ');
-        const batContent = '@echo off\r\n' +
-            'cd /d ' + q(gameDir) + '\r\n' +
-            runLine + '\r\n' +
-            'if errorlevel 1 (\r\n  echo.\r\n  echo [Minecraft] 启动遇到错误已崩溃，请查看上方日志后按任意键关闭。\r\n  pause >nul\r\n)\r\n';
-        fs.writeFileSync(batPath, iconv.encode(batContent, 'gbk'));
-        console.log('[mc-launch] bat:', batPath);
-        console.log('[mc-launch] cmd:', runLine);
-        const proc = spawn('wt.exe', ['-w', 'new', 'cmd', '/k', q(batPath)], { detached: false, stdio: 'inherit', windowsHide: false, windowsVerbatimArguments: true });
-        proc.on('error', (e) => console.error('[mc-launch] wt.exe 启动失败:', e && e.message));
+        ];
+        // 现代版本（1.13+ / Forge / NeoForge / Fabric）的版本 JSON 自带完整 game 参数，
+        // 直接使用解析后的 gameFlags，避免与 baseArgs 重复；没有时退回旧式 baseArgs。
+        let useGameArgsFromProfile = !!(cfg.arguments && Array.isArray(cfg.arguments.game) && cfg.arguments.game.length);
+        // 旧版（<=1.12.2）：游戏参数在 minecraftArguments 字符串里，按引号安全切分并解析占位符
+        if (!useGameArgsFromProfile && typeof cfg.minecraftArguments === 'string' && cfg.minecraftArguments.trim()) {
+            const rawLegacy = cfg.minecraftArguments.trim();
+            const legacyRe = /"([^"]*)"|(\S+)/g;
+            let lm;
+            while ((lm = legacyRe.exec(rawLegacy))) {
+                gameFlags.push(resolveArg(lm[1] !== undefined ? lm[1] : lm[2]));
+            }
+            useGameArgsFromProfile = true;
+        }
+        const args = useGameArgsFromProfile ? gameFlags.slice() : baseArgs.concat(gameFlags);
+        try { fs.mkdirSync(mcLogDir, { recursive: true }); } catch (e) {}
+        const logFile = path.join(mcLogDir, String(versionId).replace(/[^\w.-]/g, '_') + '_' + Date.now() + '.log');
+        try {
+            const nativeCands = [path.join(folderPath, 'libraries', 'natives', versionId), path.join(folderPath, 'versions', versionId, versionId + '-natives')];
+            let nativeDir = '';
+            for (let ni = 0; ni < nativeCands.length; ni++) { if (fs.existsSync(nativeCands[ni])) { nativeDir = nativeCands[ni]; break; } }
+            const hasLibPath = jvmFlags.some(function (fl) { return /^-Djava\.library\.path=/.test(String(fl)); });
+            if (!hasLibPath && nativeDir) jvmFlags.unshift('-Djava.library.path=' + nativeDir);
+        } catch (e) {}
+        const spawnArgs = jvmFlags.concat(['-cp', cp, mainClass], args);
+        // mc-log-cmdline-printed
+        let _hideNext = false;
+        const cmdDisplay = '"' + javaBin + '" ' + spawnArgs.map(function (a) { if (_hideNext) { _hideNext = false; return '***'; } if (a === '--accessToken') _hideNext = true; return /[\s"]/.test(String(a)) ? '"' + String(a).replace(/"/g, '\\"') + '"' : String(a); }).join(' ');
+        console.log('[mc-launch] cmdline:', cmdDisplay);
+        const unresolved = spawnArgs.filter(function (a) { return /\$\{[^}]+\}/.test(String(a)); });
+        if (unresolved.length) console.warn('[mc-launch] 未解析的占位符:', unresolved.join(' | '));
+        console.log('[mc-launch] spawn:', javaBin, 'cwd=', gameDir, 'log=', logFile);
+        const logFd = fs.openSync(logFile, 'a');
+        const proc = spawn(javaBin, spawnArgs, { cwd: gameDir, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd] });
+        try { fs.closeSync(logFd); } catch (e) {}
+        if (!proc || !proc.pid) return { ok: false, msg: '启动 Minecraft 进程失败' };
+        const rec = { key: runKey, pid: proc.pid, folder: folderPath, versionId: versionId, startedAt: Date.now(), logFile: logFile, username: username, proc: proc };
+        mcRunning.set(runKey, rec);
+        mcSaveRunning();
+        mcBroadcastRunning();
+        proc.on('error', (e) => {
+            console.error('[mc-launch] 进程启动错误:', e && e.message);
+            const cur = mcRunning.get(runKey);
+            if (cur && cur.pid === proc.pid) { mcRunning.delete(runKey); mcSaveRunning(); mcBroadcastRunning(); }
+        });
+        proc.on('exit', (code) => {
+            console.log('[mc-launch] 实例退出:', versionId, 'code=', code);
+            mcLastExit.set(runKey, { code: typeof code === 'number' ? code : -1, at: Date.now() });
+            const cur = mcRunning.get(runKey);
+            if (cur && cur.pid === proc.pid) { mcRunning.delete(runKey); mcSaveRunning(); mcBroadcastRunning(); }
+        });
         proc.unref();
-        return { ok: true, msg: '已在 Windows Terminal 中启动' };
+        return { ok: true, msg: '已启动', pid: proc.pid, logFile: logFile };
     } catch (e) {
         console.error('[main] mc-launch-instance 异常:', e && e.message);
         return { ok: false, msg: String(e && e.message || e) };

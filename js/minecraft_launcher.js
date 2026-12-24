@@ -423,6 +423,7 @@
 
   function launchVersion(folder, vid) {
     if (!vid || !folder) return;
+    if (mcRunIsOn(folder, vid)) { toast('提示', '该实例正在运行中', 'info', 2500, false); return; }
     var isOnline = false, uname = '', pid = '', atk = '';
     try {
       if (localStorage.getItem('mcAccountTab') === 'microsoft') {
@@ -433,10 +434,10 @@
     if (!uname) uname = mcOfflineName;
     if (!uname) { toast('提示', '请先设置离线玩家名或登录正版账户', 'warning', 4000, true); return; }
     if (!API.mcLaunchInstance) return;
-    toast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
+    toast('启动中', '正在启动 ' + vid + ' ...', 'info', 3000, false);
     API.mcLaunchInstance({ folderPath: folder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function (res) {
       if (res && res.ok) {
-        toast('已启动', '实例 ' + vid + ' 已在 Windows Terminal 中启动', 'success', 4000, false);
+        toast('已启动', '实例 ' + vid + ' 已启动', 'success', 4000, false);
         try { localStorage.setItem('mcLastLaunch', JSON.stringify({ folder: folder, version: vid, time: Date.now() })); } catch (e) {}
         try {
           var lts = JSON.parse(localStorage.getItem('mcLaunchTimes') || '{}') || {};
@@ -444,7 +445,181 @@
           localStorage.setItem('mcLaunchTimes', JSON.stringify(lts));
         } catch (e) {}
         renderLast();
+        mcRunningRefresh();
       } else toast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+    });
+  }
+
+  // ==================== Minecraft 运行中实例 ====================
+  var mcRunningMap = {};
+  var mcRunLogState = { key: '', logFile: '', offset: 0, timer: null, busy: false };
+
+  function mcRunK(folder, vid) { return String(folder || '') + '|' + String(vid || ''); }
+  function mcRunIsOn(folder, vid) { return !!mcRunningMap[mcRunK(folder, vid)]; }
+
+  function mcRunningRefresh() {
+    if (!API || !API.mcRunningList) return;
+    API.mcRunningList().then(function (list) {
+      mcRunningMap = {};
+      (list || []).forEach(function (it) { if (it && it.key) mcRunningMap[it.key] = it; });
+      renderRunningCard();
+      applyRunningState();
+    }).catch(function () {});
+  }
+
+  function applyRunningState() {
+    var list = $('mla-instance-list');
+    if (list) {
+      Array.prototype.forEach.call(list.querySelectorAll('.mla-instance-item'), function (item) {
+        var vid = item.getAttribute('data-vid') || '';
+        var btn = item.querySelector('.mla-instance-item-launch');
+        if (!btn) return;
+        var on = mcRunIsOn(mcActiveFolder, vid);
+        btn.textContent = on ? '停止运行' : '启动';
+        btn.disabled = false;
+        btn.classList.toggle('is-running', on);
+      });
+    }
+    var lastBox = $('mla-last');
+    if (lastBox) {
+      var rb = lastBox.querySelector('.mla-last-relaunch');
+      if (rb) {
+        var f = rb.getAttribute('data-folder') || mcActiveFolder || '';
+        var v = rb.getAttribute('data-vid') || '';
+        var on2 = mcRunIsOn(f, v);
+        rb.textContent = on2 ? '停止运行' : '继续游玩';
+        rb.disabled = false;
+        rb.classList.toggle('is-running', on2);
+      }
+    }
+  }
+
+  function mcStopWithConfirm(key, vid) {
+    var rec = key ? mcRunningMap[key] : null;
+    window.showConfirm('强制停止', '是否强制停止游戏?通常只在游戏卡死状态才会使用强制停止功能，是否强制停止?').then(function (ok) {
+      if (!ok || !API || !API.mcStopInstance) return;
+      API.mcStopInstance({ key: key }).then(function (r) {
+        if (r && r.ok) {
+          toast('已停止', '已强制停止 ' + (vid || (rec && rec.versionId) || ''), 'info', 2500, false);
+          mcRunningRefresh();
+        } else {
+          toast('停止失败', (r && r.msg) || '未知错误', 'error', 3000, true);
+        }
+      });
+    });
+  }
+
+  function renderRunningCard() {
+    var box = $('mla-running-list');
+    if (!box) return;
+    var keys = Object.keys(mcRunningMap);
+    if (!keys.length) { box.innerHTML = '<div class="mla-running-empty">暂无正在运行的实例</div>'; return; }
+    keys.sort(function (a, b) { return (mcRunningMap[a].startedAt || 0) - (mcRunningMap[b].startedAt || 0); });
+    var html = '';
+    keys.forEach(function (k) {
+      var r = mcRunningMap[k] || {};
+      html += '<div class="mla-running-row" data-key="' + mlaEsc(k) + '" data-folder="' + mlaEsc(r.folder || '') + '">' +
+        '<span class="mla-running-dot"></span>' +
+        '<div class="mla-running-info">' +
+          '<div class="mla-running-name">' + mlaEsc(r.versionId || '') + '</div>' +
+          '<div class="mla-running-sub" title="' + mlaEsc(r.folder || '') + '">' + mlaEsc(r.folder || '') + (r.startedAt ? ' · ' + mlaEsc(mlaFmtTime(r.startedAt)) : '') + '</div>' +
+        '</div>' +
+        '<div class="mla-running-actions">' +
+          '<button type="button" class="mla-running-act mla-running-open" title="打开实例文件夹"><i class="fa-solid fa-folder-open"></i></button>' +
+          '<button type="button" class="mla-running-act mla-running-log" title="显示日志"><i class="fa-solid fa-file-lines"></i></button>' +
+          '<button type="button" class="mla-running-act mla-running-stop" title="强制停止"><i class="fa-solid fa-stop"></i></button>' +
+        '</div>' +
+      '</div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function openMcLogPage(rec) {
+    var page = $('mla-log-page');
+    if (!page || !rec) return;
+    mcRunLogState.key = rec.key || '';
+    mcRunLogState.logFile = rec.logFile || '';
+    mcRunLogState.offset = 0;
+    mcRunLogState.busy = false;
+    var body = $('mla-log-body');
+    if (body) body.textContent = '';
+    var title = $('mla-log-title');
+    if (title) title.textContent = 'Minecraft 日志 · ' + (rec.versionId || '');
+    var st = $('mla-log-status');
+    if (st) { st.textContent = '正在加载日志...'; st.classList.remove('mla-log-exited'); }
+    page.style.display = 'flex';
+    if (mcRunLogState.timer) { clearInterval(mcRunLogState.timer); mcRunLogState.timer = null; }
+    pullMcRunningLog(true);
+    mcRunLogState.timer = setInterval(function () { pullMcRunningLog(false); }, 500);
+  }
+
+  function closeMcLogPage() {
+    var page = $('mla-log-page');
+    if (page) page.style.display = 'none';
+    if (mcRunLogState.timer) { clearInterval(mcRunLogState.timer); mcRunLogState.timer = null; }
+  }
+
+  function pullMcRunningLog(first) {
+    if (!API || !API.mcReadLog || mcRunLogState.busy) return;
+    mcRunLogState.busy = true;
+    var payload = { key: mcRunLogState.key, logFile: mcRunLogState.logFile, offset: mcRunLogState.offset };
+    if (first) payload.tail = true;
+    API.mcReadLog(payload).then(function (r) {
+      mcRunLogState.busy = false;
+      if (!r) return;
+      if (typeof r.nextOffset === 'number') mcRunLogState.offset = r.nextOffset;
+      if (r.text) appendMcLogText(r.text);
+      var st = $('mla-log-status');
+      if (st) {
+        if (r.running) { st.textContent = '正在运行中...'; st.classList.remove('mla-log-exited'); }
+        else if (r.exited) {
+          st.textContent = '进程已退出' + (r.exitCode !== null && r.exitCode !== undefined ? '（退出码 ' + r.exitCode + '）' : '');
+          st.classList.add('mla-log-exited');
+        } else { st.textContent = '正在读取日志...'; }
+      }
+      if (!r.running && r.exited) {
+        if (mcRunLogState.timer) { clearInterval(mcRunLogState.timer); mcRunLogState.timer = null; }
+        mcRunningRefresh();
+      } else if (r.text && r.nextOffset < (r.total || 0)) {
+        setTimeout(function () { pullMcRunningLog(false); }, 30);
+      }
+    }).catch(function () { mcRunLogState.busy = false; });
+  }
+
+  function appendMcLogText(text) {
+    var body = $('mla-log-body');
+    if (!body) return;
+    body.textContent += text;
+    if (body.textContent.length > 800000) body.textContent = body.textContent.slice(-700000);
+    var auto = $('mla-log-autoscroll');
+    if (!auto || auto.checked) body.scrollTop = body.scrollHeight;
+  }
+
+  function initMcRunning() {
+    if (!API) return;
+    if (API.onMcRunningChanged) {
+      try { API.onMcRunningChanged(function () { mcRunningRefresh(); }); } catch (e) {}
+    }
+    mcRunningRefresh();
+    var back = $('mla-log-back');
+    if (back) back.addEventListener('click', function () { closeMcLogPage(); });
+    var runBox = $('mla-running-list');
+    if (runBox) runBox.addEventListener('click', function (e) {
+      var row = e.target && e.target.closest ? e.target.closest('.mla-running-row') : null;
+      if (!row) return;
+      var key = row.getAttribute('data-key') || '';
+      var rec = mcRunningMap[key] || null;
+      if (e.target.closest('.mla-running-open')) {
+        var folder = row.getAttribute('data-folder') || (rec && rec.folder) || '';
+        if (folder && API.mcOpenInstanceFolder) {
+          API.mcOpenInstanceFolder(folder).then(function (r) {
+            if (r && r.ok === false) toast('提示', r.msg || '打开失败', 'warning', 3000, true);
+          });
+        }
+        return;
+      }
+      if (e.target.closest('.mla-running-log')) { openMcLogPage(rec); return; }
+      if (e.target.closest('.mla-running-stop')) { mcStopWithConfirm(key, rec && rec.versionId); }
     });
   }
 
@@ -505,6 +680,7 @@
       empty.style.display = 'none';
       list.style.display = 'flex';
       list.innerHTML = html;
+      try { applyRunningState(); } catch (e) {}
       renderInstanceMods();
     }).catch(function () { if (box.isConnected) showMsg('读取实例失败'); });
   }
@@ -532,6 +708,7 @@
         '<span class="mla-last-tag">上次启动:</span>' +
         '<span class="mla-last-time">' + mlaFmtTime(rec.time) + '</span>' + footB +
       '</div>' + actR + '</div>';
+    try { applyRunningState(); } catch (e) {}
   }
   function mlaFmtTime(t) {
     if (!t) return '';
@@ -901,9 +1078,10 @@
   }
 
   /* ===== 左侧 10×14 网格自定义卡片 ===== */
-  var GRID_COLS = 14, GRID_ROWS = 10;
+  var GRID_COLS = 14, GRID_ROWS = 12;
   var GRID_RANGE = {
     last:     { minW: 4, minH: 2, maxW: 8, maxH: 4 },
+    running:  { minW: 4, minH: 2, maxW: 14, maxH: 4 },
     mods:     { minW: 4, minH: 4, maxW: 8, maxH: 10 },
     instmods: { minW: 4, minH: 4, maxW: 8, maxH: 10 },
     skin3d:   { minW: 2, minH: 3, maxW: 8, maxH: 8 }
@@ -915,10 +1093,12 @@
       var raw = JSON.parse(localStorage.getItem('mlaGridCards') || 'null');
       if (raw && typeof raw === 'object') gridCards = raw;
     } catch (e) { gridCards = {}; }
+    var hadSavedGrid = Object.keys(gridCards).length > 0;
     if (!gridCards.mods) gridCards.mods = { c: 1, r: 1, w: 6, h: 6 };
     if (!gridCards.instmods) gridCards.instmods = { c: 8, r: 1, w: 6, h: 6 };
-    if (!gridCards.last) gridCards.last = { c: 1, r: 7, w: 5, h: 3 };
-    if (!gridCards.skin3d) gridCards.skin3d = { c: 8, r: 7, w: 6, h: 4 };
+    if (!gridCards.last) gridCards.last = { c: 1, r: 9, w: 6, h: 4 };
+    if (!gridCards.skin3d) gridCards.skin3d = { c: 8, r: 9, w: 6, h: 4 };
+    if (!gridCards.running) gridCards.running = hadSavedGrid ? { c: 1, r: 11, w: 14, h: 2 } : { c: 1, r: 7, w: 14, h: 2 };
   }
   function gridSave() { try { localStorage.setItem('mlaGridCards', JSON.stringify(gridCards)); } catch (e) {} }
   function gridSizeOf(card, id) {
@@ -1061,6 +1241,7 @@
 
   var GRID_META = {
     last: { name: '继续游玩', icon: 'fa-gamepad' },
+    running: { name: '正在运行的实例', icon: 'fa-play' },
     mods: { name: '模组列表', icon: 'fa-puzzle-piece' },
     instmods: { name: '该实例中的模组', icon: 'fa-cubes' },
     skin3d: { name: '皮肤模型', icon: 'fa-person' }
@@ -1342,6 +1523,23 @@
         }
       }
     });
+    if (API.onCreateProgress) API.onCreateProgress(function (p) {
+      if (!p || !p.name) return;
+      try {
+        if (p.finished) {
+          if (typeof window.updateMcInstallToast === 'function' && p.total) {
+            window.updateMcInstallToast('total', p.name, p.total.title, p.total.message, p.total.percent);
+          }
+          if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(p.name, 100, true);
+          if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(p.name, true);
+          return;
+        }
+        if (p.total && typeof window.updateMcInstallToast === 'function') window.updateMcInstallToast('total', p.name, p.total.title, p.total.message, p.total.percent);
+        if (typeof window.syncDownloadTask === 'function' && p.total) window.syncDownloadTask(p.name, p.total.percent || 0);
+        if (p.module && typeof window.updateMcInstallToast === 'function') window.updateMcInstallToast('module', p.name, p.module.title, p.module.message, p.module.percent);
+        if (p.file && typeof window.updateMcInstallToast === 'function') window.updateMcInstallToast('file', p.name, p.file.title, p.file.message, p.file.percent);
+      } catch (e) {}
+    });
     document.addEventListener('click', function () { toggleModMenu(false); if (typeof closeLastPicker === 'function') closeLastPicker(); });
     function mlaCacheGet(key) {
       try { var raw = localStorage.getItem(key); if (!raw) return null; var o = JSON.parse(raw); if (!o || !o.d) return null; return o.d; } catch (e) { return null; }
@@ -1558,11 +1756,11 @@
       mlaAddCreate.style.opacity = '.5';
       hideCreatePage();
       toast('开始下载', '正在创建实例 ' + nameV + '（' + ver + (ln === 'vanilla' ? '' : ' + ' + ln) + '），文件较多请耐心等待', 'info', 10000, false);
-      if (typeof updateDownloadToast === 'function') updateDownloadToast('mc:' + nameV, nameV, '正在下载 ' + nameV, 0);
       mlaInstallBuf.length = 0;
       mlaLibProg = {};
-      mlaToastKey = 'mc:' + nameV;
+      mlaToastKey = '';
       mlaLastDl = '';
+      if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(nameV, false);
       var ln = lrSel ? lrSel.getAttribute('data-name') : 'vanilla';
       var ldvSel = document.querySelector('#mla-add-ldver-list .mla-add-ver.sel');
       var lmVer = ldvSel ? String(ldvSel.getAttribute('data-v')).trim() : '';
@@ -1570,21 +1768,30 @@
         mlaAddCreate.removeAttribute('disabled');
         mlaAddCreate.style.opacity = '';
         if (r && r.ok) {
+          if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(nameV, 100, true);
+          if (typeof window.updateMcInstallToast === 'function') window.updateMcInstallToast('total', nameV, '总进度 · ' + nameV, '安装完成', 100);
+          if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(nameV, true);
           toast('完成', r.msg || '实例创建完成', 'success', 4000, false);
           if (API.mcReadInstances) renderInstances();
         } else {
-          toast('失败', (r && r.msg) || '创建失败，请重试', 'error', 5000, true);
+          if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(nameV, 0, true);
+          if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(nameV, false);
+          var msg2 = (r && r.msg) || '创建失败，请重试';
+          if (msg2.indexOf('取消') >= 0) toast('已取消', '已取消下载，残缺实例已清理', 'info', 4000, false);
+          else toast('失败', msg2, 'error', 5000, true);
         }
       }).catch(function (e) {
         mlaAddCreate.removeAttribute('disabled');
         mlaAddCreate.style.opacity = '';
+        if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(nameV, 0, true);
+        if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(nameV, false);
         toast('创建异常', String((e && e.message) || e || '未知错误'), 'error', 5000, true);
       });
     });
     var box = $('mla-instances');
     if (box) box.addEventListener('click', function (e) {
       var lb = e.target.closest ? e.target.closest('.mla-instance-item-launch') : null;
-      if (lb) { var lv = lb.getAttribute('data-vid'); if (lv && mcActiveFolder) launchVersion(mcActiveFolder, lv); return; }
+      if (lb) { var lv = lb.getAttribute('data-vid'); if (lv && mcActiveFolder) { if (mcRunIsOn(mcActiveFolder, lv)) mcStopWithConfirm(mcRunK(mcActiveFolder, lv), lv); else launchVersion(mcActiveFolder, lv); } return; }
       var it = e.target.closest ? e.target.closest('.mla-instance-item') : null;
       if (!it) return;
       var vid = it.getAttribute('data-vid');
@@ -1698,7 +1905,7 @@
       var sw = e.target.closest ? e.target.closest('.mla-last-switch') : null;
       if (sw) { openLastPicker(sw); return; }
       var b = e.target.closest ? e.target.closest('.mla-last-relaunch') : null;
-      if (b) { var v = b.getAttribute('data-vid'), f = b.getAttribute('data-folder') || mcActiveFolder; if (v && f) launchVersion(f, v); }
+      if (b) { var v = b.getAttribute('data-vid'), f = b.getAttribute('data-folder') || mcActiveFolder; if (v && f) { if (mcRunIsOn(f, v)) mcStopWithConfirm(mcRunK(f, v), v); else launchVersion(f, v); } }
     });
     var sel = $('mla-folder-select');
     if (sel) sel.addEventListener('click', function () { if (API.mcPickFolder) API.mcPickFolder().then(function (p) { if (p) addFolder(p); }); });
@@ -1747,6 +1954,7 @@
     nameShowMode();
     renderInstances();
     renderLast();
+    initMcRunning();
     setModSrc(mcModSrc, false);
     fetchModList();
     renderInstanceMods();
@@ -1767,6 +1975,7 @@
           renderInstances();
           renderGridCards();
           renderLast();
+          mcRunningRefresh();
           if (window.mlaPrefetch) window.mlaPrefetch();
         }
       }).observe(pageEl, { attributes: true, attributeFilter: ['class'] });

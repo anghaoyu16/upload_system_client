@@ -765,6 +765,13 @@
     toast.querySelector('.toast-close').addEventListener('click', () => removeToast(toast));
     const cancelBtn = toast.querySelector('.toast-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', () => {
+      var k0 = toast.getAttribute('data-key') || '';
+      if (k0.indexOf('mcinst:') === 0) {
+        if (window.electronAPI && window.electronAPI.mcCreateCancel) window.electronAPI.mcCreateCancel();
+        if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(null, false);
+        removeToast(toast);
+        return;
+      }
       if (window.electronAPI && window.electronAPI.mcInstallModCancel) window.electronAPI.mcInstallModCancel();
       var k = toast.getAttribute('data-key');
       if (k && String(k).indexOf('mc:') === 0) {
@@ -862,6 +869,48 @@
       }
     }
     return toast;
+  };
+  // ===== Minecraft 实例安装：3 条可共存进度条 Toast（总进度 / 当前模块 / 当前文件） =====
+  window.updateMcInstallToast = function (kind, name, title, message, percent) {
+    var container = $('toast-container');
+    if (!container) return null;
+    var key = 'mcinst:' + kind + ':' + name;
+    var toast = null;
+    var all = container.querySelectorAll('.toast-download');
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-key') === key) { toast = all[i]; break; } }
+    var pctRaw = Number(percent);
+    if (!isFinite(pctRaw)) pctRaw = 0;
+    var pct = Math.max(0, Math.min(100, Math.round(pctRaw)));
+    if (!toast) {
+      toast = showToast(String(title), String(message == null ? '' : message), 'download', 0, false);
+      if (!toast) return null;
+      toast.setAttribute('data-key', key);
+    } else {
+      var te = toast.querySelector('.toast-title'); if (te) te.textContent = String(title);
+      var me = toast.querySelector('.toast-msg'); if (me) me.textContent = String(message == null ? '' : message);
+    }
+    var tr = toast.querySelector('.toast-download-track'); if (tr) tr.style.display = '';
+    var fl = toast.querySelector('.toast-download-fill');
+    if (fl) {
+      fl.style.width = pct + '%';
+      if (pct <= 0) fl.classList.add('flow'); else fl.classList.remove('flow');
+    }
+    return toast;
+  };
+  window.closeMcInstallToasts = function (name, keepTotal) {
+    var container = $('toast-container');
+    if (!container) return;
+    var all = container.querySelectorAll('.toast');
+    for (var i = all.length - 1; i >= 0; i--) {
+      var k = all[i].getAttribute('data-key') || '';
+      if (k.indexOf('mcinst:') !== 0) continue;
+      if (name && k.slice(-(String(name).length + 1)) !== ':' + String(name)) continue;
+      if (keepTotal && k.indexOf('mcinst:total:') === 0) {
+        (function (t) { setTimeout(function () { try { if (t && t.parentNode) removeToast(t); } catch (e) {} }, 2600); })(all[i]);
+        continue;
+      }
+      removeToast(all[i]);
+    }
   };
   window.syncDownloadTask = function (name, percent, done) {
     var taskName = String(name || '');

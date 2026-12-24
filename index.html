@@ -2182,6 +2182,10 @@
               <div class="mla-skin3d-title mla-card-handle"><i class="fa-solid fa-person"></i> 皮肤模型<button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>
               <canvas id="mla-ms-3d" class="mla-ms-3d"></canvas>
             </div>
+            <div class="ch-grid-card mla-grid-card mla-running-card" id="mla-running-card" data-card="running" data-w="6" data-h="2">
+              <div class="mla-running-card-title mla-card-handle"><i class="fa-solid fa-play"></i> 正在运行的实例<button type="button" class="mla-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="mla-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>
+              <div class="mla-running-list" id="mla-running-list"><div class="mla-running-empty">暂无正在运行的实例</div></div>
+            </div>
             <button type="button" class="mla-add-card-btn" title="添加卡片"><i class="fa-solid fa-plus"></i></button>
           </div>
           <div class="mla-side-right">
@@ -2270,6 +2274,17 @@
             <button type="button" class="btn btn-outline" id="mla-add-close">放弃</button>
             <button type="button" class="btn btn-primary" id="mla-add-create">创建实例</button>
           </div>
+        </div>
+        <div class="mla-log-page" id="mla-log-page" style="display:none;">
+          <div class="mla-log-topbar">
+            <button type="button" class="btn btn-outline btn-sm" id="mla-log-back" title="返回"><i class="fa-solid fa-arrow-left"></i> 返回</button>
+            <div class="mla-log-title" id="mla-log-title">Minecraft 日志</div>
+            <div class="mla-log-actions">
+              <label class="mla-log-auto"><input type="checkbox" id="mla-log-autoscroll" checked> 自动滚动</label>
+            </div>
+          </div>
+          <div class="mla-log-body" id="mla-log-body"></div>
+          <div class="mla-log-status" id="mla-log-status">等待日志...</div>
         </div>
       </div>
 
