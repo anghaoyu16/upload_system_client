@@ -3876,7 +3876,7 @@
     document.addEventListener('keydown', onKey);
   }
 
-  function mcLaunch(rec, card) {
+  function mcLaunch(rec, card, btn) {
     // 与启动器 launchVersion 一致的启动参数组装
     var vid = rec && rec.version, folder = rec && rec.folder;
     if (!vid || !folder) { toast('提示', '暂无启动记录，请先在启动器中启动一次', 'warning', 3000, false); return; }
@@ -3893,7 +3893,6 @@
     toast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
     API.mcLaunchInstance({ folderPath: folder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function (res) {
       if (res && res.ok) {
-        toast('已启动', '实例 ' + vid + ' 已在 Windows Terminal 中启动', 'success', 4000, false);
         var nr = { folder: folder, version: vid, time: Date.now() };
         try { localStorage.setItem('mcLastLaunch', JSON.stringify(nr)); } catch (e) {}
         try {
@@ -3902,13 +3901,15 @@
           localStorage.setItem('mcLaunchTimes', JSON.stringify(lts));
         } catch (e) {}
         chCardSet(card, nr);
-      } else toast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+      } else if (!(typeof window.mlaHandleLaunchNeedJava === 'function' && window.mlaHandleLaunchNeedJava(res, function () { mcLaunch(rec, card, btn); }))) {
+        toast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+      }
     });
   }
   function mcLastJson() {
     try { return JSON.parse(localStorage.getItem('mcLastLaunch') || 'null'); } catch (e) { return null; }
   }
-  function chLaunch(card) { mcLaunch(card ? chCardRec(card) : mcLastJson(), card); }
+  function chLaunch(card, btn) { mcLaunch(card ? chCardRec(card) : mcLastJson(), card, btn); }
   function chEnsurePc() {
     var pc = document.getElementById('ch-pick-wrap');
     if (pc) return pc;
@@ -4340,7 +4341,7 @@
         return;
       }
       var la = e.target.closest ? e.target.closest('.ch-launch') : null;
-      if (la) { chLaunch(card); return; }
+      if (la) { chLaunch(card, la); return; }
       var pk = e.target.closest ? e.target.closest('.ch-pick') : null;
       if (pk) { chPickInstance(pk); return; }
       if (card && card.dataset.type === 'mc-account') {
@@ -5719,6 +5720,7 @@
             for (var li = 0; li < launchBtns.length; li++) {
               launchBtns[li].addEventListener('click', function(){
                 var vid = this.getAttribute('data-id');
+                var _launchBtn = this;
                 if (!vid || !mcActiveFolder) return;
                 var isOnline = false;
                 var uname = mcOfflineName || '';
@@ -5740,14 +5742,13 @@
                   showToast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
                   window.electronAPI.mcLaunchInstance({ folderPath: mcActiveFolder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function(res){
                     if (res && res.ok) {
-                      showToast('已启动', '实例 ' + vid + ' 已在 Windows Terminal 中启动', 'success', 4000, false);
                       try {
                         var lts = JSON.parse(localStorage.getItem('mcLaunchTimes') || '{}') || {};
                         lts[String(mcActiveFolder) + '|' + String(vid)] = Date.now();
                         localStorage.setItem('mcLaunchTimes', JSON.stringify(lts));
                       } catch (e) {}
                     }
-                    else showToast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+                    else if (!(typeof window.mlaHandleLaunchNeedJava === 'function' && window.mlaHandleLaunchNeedJava(res, function () { _launchBtn.click(); }))) showToast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
                   });
                 }
               });

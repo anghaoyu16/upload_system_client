@@ -421,7 +421,7 @@
     nameShowMode();
   }
 
-  function launchVersion(folder, vid) {
+  function launchVersion(folder, vid, btnEl) {
     if (!vid || !folder) return;
     if (mcRunIsOn(folder, vid)) { toast('提示', '该实例正在运行中', 'info', 2500, false); return; }
     var isOnline = false, uname = '', pid = '', atk = '';
@@ -437,7 +437,6 @@
     toast('启动中', '正在启动 ' + vid + ' ...', 'info', 3000, false);
     API.mcLaunchInstance({ folderPath: folder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function (res) {
       if (res && res.ok) {
-        toast('已启动', '实例 ' + vid + ' 已启动', 'success', 4000, false);
         try { localStorage.setItem('mcLastLaunch', JSON.stringify({ folder: folder, version: vid, time: Date.now() })); } catch (e) {}
         try {
           var lts = JSON.parse(localStorage.getItem('mcLaunchTimes') || '{}') || {};
@@ -446,22 +445,39 @@
         } catch (e) {}
         renderLast();
         mcRunningRefresh();
-      } else toast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+        mcLaunchingKeys[mcRunK(folder, vid)] = true;
+        try { applyRunningState(); } catch (e) {}
+      } else if (!(typeof window.mlaHandleLaunchNeedJava === 'function' && window.mlaHandleLaunchNeedJava(res, function () { launchVersion(folder, vid, btnEl); }))) {
+        toast('启动失败', (res && res.msg) || '未知错误', 'error', 5000, true);
+      }
     });
   }
 
   // ==================== Minecraft 运行中实例 ====================
   var mcRunningMap = {};
+  var mcLaunchingKeys = {}; // 已启动但游戏窗口尚未创建的实例（按钮显示「正在启动...」）
   var mcRunLogState = { key: '', logFile: '', offset: 0, timer: null, busy: false };
 
   function mcRunK(folder, vid) { return String(folder || '') + '|' + String(vid || ''); }
   function mcRunIsOn(folder, vid) { return !!mcRunningMap[mcRunK(folder, vid)]; }
+
+  if (API && typeof API.onLaunchWindowReady === 'function') {
+    API.onLaunchWindowReady(function (d) {
+      if (!d) return;
+      var k = mcRunK(d.folder || mcActiveFolder, d.versionId || '');
+      if (mcLaunchingKeys[k]) {
+        delete mcLaunchingKeys[k];
+        try { applyRunningState(); } catch (e) {}
+      }
+    });
+  }
 
   function mcRunningRefresh() {
     if (!API || !API.mcRunningList) return;
     API.mcRunningList().then(function (list) {
       mcRunningMap = {};
       (list || []).forEach(function (it) { if (it && it.key) mcRunningMap[it.key] = it; });
+      Object.keys(mcLaunchingKeys).forEach(function (k) { if (!mcRunningMap[k]) delete mcLaunchingKeys[k]; });
       renderRunningCard();
       applyRunningState();
     }).catch(function () {});
@@ -475,9 +491,10 @@
         var btn = item.querySelector('.mla-instance-item-launch');
         if (!btn) return;
         var on = mcRunIsOn(mcActiveFolder, vid);
-        btn.textContent = on ? '停止运行' : '启动';
+        var launching = !!mcLaunchingKeys[mcRunK(mcActiveFolder, vid)];
+        btn.textContent = launching ? '正在启动...' : (on ? '停止运行' : '启动');
         btn.disabled = false;
-        btn.classList.toggle('is-running', on);
+        btn.classList.toggle('is-running', on || launching);
       });
     }
     var lastBox = $('mla-last');
@@ -487,9 +504,10 @@
         var f = rb.getAttribute('data-folder') || mcActiveFolder || '';
         var v = rb.getAttribute('data-vid') || '';
         var on2 = mcRunIsOn(f, v);
-        rb.textContent = on2 ? '停止运行' : '继续游玩';
+        var launching2 = !!mcLaunchingKeys[mcRunK(f, v)];
+        rb.textContent = launching2 ? '正在启动...' : (on2 ? '停止运行' : '继续游玩');
         rb.disabled = false;
-        rb.classList.toggle('is-running', on2);
+        rb.classList.toggle('is-running', on2 || launching2);
       }
     }
   }
@@ -500,6 +518,7 @@
       if (!ok || !API || !API.mcStopInstance) return;
       API.mcStopInstance({ key: key }).then(function (r) {
         if (r && r.ok) {
+          delete mcLaunchingKeys[key];
           toast('已停止', '已强制停止 ' + (vid || (rec && rec.versionId) || ''), 'info', 2500, false);
           mcRunningRefresh();
         } else {
@@ -623,6 +642,119 @@
     });
   }
 
+  function openInstanceJavaConfig(vid) {
+    if (!vid || !mcActiveFolder) return;
+    var oldMask = document.getElementById('mla-java-config-mask');
+    if (oldMask) oldMask.remove();
+    if (!API.mcGetInstanceJava) { toast('提示', '当前环境不支持配置 Java', 'warning', 3000, true); return; }
+    API.mcGetInstanceJava({ folderPath: mcActiveFolder, versionId: vid }).then(function (r) {
+      if (!r || !r.ok) { toast('失败', (r && r.msg) || '读取 Java 配置失败', 'error', 3000, true); return; }
+      buildJavaModal(vid, r.javaList || [], r.javaHome || '');
+    }).catch(function () { toast('失败', '读取 Java 配置失败', 'error', 3000, true); });
+    function buildJavaModal(vid2, list, javaHome) {
+      var mask = document.createElement('div');
+      mask.id = 'mla-java-config-mask';
+      mask.className = 'modal-overlay show';
+      mask.innerHTML = '<div class="modal-content" style="min-width:460px;max-width:560px;width:auto;overflow:visible;">' +
+        '<h3>实例配置 · ' + mlaEsc(vid2) + '</h3>' +
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">' +
+          '<span style="flex:0 0 auto;font-size:13px;">Java 版本</span>' +
+          '<div class="ip-selector-w" id="mla-java-cfg-w" style="flex:1;min-width:0;">' +
+            '<button type="button" class="ip-selector-btn" id="mla-java-cfg-btn"><span class="ip-selector-val">自动选择（按实例版本匹配）</span><i class="fa-solid fa-chevron-down"></i></button>' +
+            '<div class="ip-selector-menu" id="mla-java-cfg-menu" style="display:none;"></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-actions" style="display:flex;align-items:center;gap:8px;">' +
+          '<button type="button" class="btn btn-outline" id="mla-java-cfg-pick" style="margin-right:auto;"><i class="fa-solid fa-folder-open"></i> 选择目录…</button>' +
+          '<button type="button" class="btn btn-outline" id="mla-java-cfg-cancel">取消</button>' +
+          '<button type="button" class="btn btn-primary" id="mla-java-cfg-ok">保存</button>' +
+        '</div></div>';
+      document.body.appendChild(mask);
+      var items = [{ value: '', label: '自动选择（按实例版本匹配）' }];
+      var cur = String(javaHome || '');
+      var curLower = cur.toLowerCase();
+      var found = false;
+      for (var i = 0; i < list.length; i++) {
+        var j = list[i];
+        if (!j || !j.home) continue;
+        var lab = (j.ver || 'Java ' + (j.major || '?')) + ' - ' + j.home;
+        items.push({ value: j.home, label: lab });
+        if (curLower && String(j.home).toLowerCase() === curLower) found = true;
+      }
+      if (cur && !found) items.push({ value: cur, label: '手动 - ' + cur });
+      var curVal = cur;
+      var btn = mask.querySelector('#mla-java-cfg-btn');
+      var menu = mask.querySelector('#mla-java-cfg-menu');
+      var valEl = btn.querySelector('.ip-selector-val');
+      var findLabel = function (v) {
+        var lv = String(v || '').toLowerCase();
+        for (var k = 0; k < items.length; k++) { if (String(items[k].value).toLowerCase() === lv) return items[k].label; }
+        return v ? ('手动 - ' + v) : '自动选择（按实例版本匹配）';
+      };
+      var renderMenu = function () {
+        var html = '';
+        for (var k = 0; k < items.length; k++) {
+          html += '<div class="ip-selector-opt' + (String(items[k].value).toLowerCase() === String(curVal).toLowerCase() ? ' active' : '') + '" data-idx="' + k + '">' + mlaEsc(items[k].label) + '</div>';
+        }
+        menu.innerHTML = html;
+        valEl.textContent = findLabel(curVal);
+      };
+      var closeMenu = function () { menu.style.display = 'none'; };
+      var close = function () {
+        try { mask.remove(); } catch (e) {}
+        document.removeEventListener('keydown', onKey);
+        document.removeEventListener('click', onDocClick, true);
+      };
+      var onDocClick = function (ev) {
+        var w = mask.querySelector('#mla-java-cfg-w');
+        if (w && !w.contains(ev.target)) closeMenu();
+      };
+      var onKey = function (ev) { if (ev.key === 'Escape') close(); };
+      renderMenu();
+      document.addEventListener('keydown', onKey);
+      document.addEventListener('click', onDocClick, true);
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (menu.style.display === 'block') { closeMenu(); return; }
+        renderMenu();
+        menu.style.display = 'block';
+      });
+      menu.addEventListener('click', function (ev) {
+        var o = ev.target.closest ? ev.target.closest('.ip-selector-opt') : null;
+        if (!o) return;
+        var idx = parseInt(o.getAttribute('data-idx'), 10);
+        if (isNaN(idx) || !items[idx]) return;
+        curVal = items[idx].value;
+        renderMenu();
+        closeMenu();
+      });
+      mask.addEventListener('click', function (ev) { if (ev.target === mask) close(); });
+      mask.querySelector('#mla-java-cfg-cancel').addEventListener('click', close);
+      mask.querySelector('#mla-java-cfg-pick').addEventListener('click', function () {
+        if (!API.mcPickJavaDir) return;
+        API.mcPickJavaDir().then(function (pr) {
+          if (!pr || pr.canceled) return;
+          if (!pr.ok) { toast('无效目录', pr.msg || '所选目录不是有效的 Java 目录', 'warning', 3500, true); return; }
+          var exists = false;
+          for (var k = 0; k < items.length; k++) {
+            if (String(items[k].value).toLowerCase() === String(pr.home).toLowerCase()) { curVal = items[k].value; exists = true; break; }
+          }
+          if (!exists) { items.push({ value: pr.home, label: '手动 - ' + pr.home }); curVal = pr.home; }
+          renderMenu();
+          closeMenu();
+        }).catch(function () {});
+      });
+      mask.querySelector('#mla-java-cfg-ok').addEventListener('click', function () {
+        if (!API.mcSetInstanceJava) { close(); return; }
+        var val = curVal || '';
+        API.mcSetInstanceJava({ folderPath: mcActiveFolder, versionId: vid2, javaHome: val }).then(function (sr) {
+          if (!sr || !sr.ok) { toast('失败', (sr && sr.msg) || '保存失败', 'error', 3000, true); return; }
+          close();
+          toast('已保存', val ? ('实例 ' + vid2 + ' 已指定 Java') : ('实例 ' + vid2 + ' 已改回自动匹配 Java'), 'success', 2200, false);
+        }).catch(function () { toast('失败', '保存失败', 'error', 3000, true); });
+      });
+    }
+  }
   function renderInstances() {
     var box = $('mla-instances');
     if (!box) return;
@@ -673,7 +805,8 @@
         html += '<div class="mla-instance-item' + on + '" style="animation-delay:' + (i * 40) + 'ms" data-vid="' + (v.id || '') + '"><i class="fa-solid fa-check mla-instance-check"></i><div class="mla-instance-item-body">' +
           '<div class="mla-instance-item-name">' + (v.id || '') + '</div>' +
           '<div class="mla-instance-item-dir" title="' + (v.dir || '') + '">' + (v.dir || '') + '</div>' +
-          '<button type="button" class="mla-instance-item-launch" data-vid="' + (v.id || '') + '">启动</button></div></div>';
+          '<div class="mla-instance-item-actions"><button type="button" class="mla-instance-item-launch" data-vid="' + (v.id || '') + '">启动</button>' +
+          '<button type="button" class="mla-instance-item-gear" data-vid="' + (v.id || '') + '" title="配置 Java"><i class="fa-solid fa-gear"></i></button></div></div></div>';
         mcVerDirMap[v.id] = v.dir;
       }
       mcSelDir = selId ? (mcVerDirMap[selId] || '') : '';
@@ -1752,7 +1885,13 @@
       } catch (e) {}
       if (exists) { toast('失败', '实例名 ' + nameV + ' 已存在，请换一个名字', 'error', 4000, true); return; }
       if (!API.mcCreateInstance || !mcActiveFolder) { toast('提示', '环境不支持创建实例', 'warning', 3000, true); return; }
-      mlaAddCreate.setAttribute('disabled', 'disabled');
+      mlaResolveJavaForCreate().then(function (jr) {
+        if (!jr || !jr.ok) {
+          if (jr && jr.canceled) toast('已取消', '未安装 Java，已取消创建', 'info', 2500, false);
+          return;
+        }
+        var javaExtra = jr.extra || {};
+        mlaAddCreate.setAttribute('disabled', 'disabled');
       mlaAddCreate.style.opacity = '.5';
       hideCreatePage();
       toast('开始下载', '正在创建实例 ' + nameV + '（' + ver + (ln === 'vanilla' ? '' : ' + ' + ln) + '），文件较多请耐心等待', 'info', 10000, false);
@@ -1764,7 +1903,7 @@
       var ln = lrSel ? lrSel.getAttribute('data-name') : 'vanilla';
       var ldvSel = document.querySelector('#mla-add-ldver-list .mla-add-ver.sel');
       var lmVer = ldvSel ? String(ldvSel.getAttribute('data-v')).trim() : '';
-      API.mcCreateInstance({ folderPath: mcActiveFolder, name: nameV, gameVersion: ver, loader: ln, loaderVersion: lmVer }).then(function (r) {
+        API.mcCreateInstance({ folderPath: mcActiveFolder, name: nameV, gameVersion: ver, loader: ln, loaderVersion: lmVer, installJava: !!javaExtra.installJava, manualJavaHome: javaExtra.manualJavaHome || '' }).then(function (r) {
         mlaAddCreate.removeAttribute('disabled');
         mlaAddCreate.style.opacity = '';
         if (r && r.ok) {
@@ -1787,11 +1926,18 @@
         if (typeof window.closeMcInstallToasts === 'function') window.closeMcInstallToasts(nameV, false);
         toast('创建异常', String((e && e.message) || e || '未知错误'), 'error', 5000, true);
       });
+      });
     });
     var box = $('mla-instances');
     if (box) box.addEventListener('click', function (e) {
+      var gb = e.target.closest ? e.target.closest('.mla-instance-item-gear') : null;
+      if (gb) {
+        var gv = gb.getAttribute('data-vid');
+        if (gv && mcActiveFolder) openInstanceJavaConfig(gv);
+        return;
+      }
       var lb = e.target.closest ? e.target.closest('.mla-instance-item-launch') : null;
-      if (lb) { var lv = lb.getAttribute('data-vid'); if (lv && mcActiveFolder) { if (mcRunIsOn(mcActiveFolder, lv)) mcStopWithConfirm(mcRunK(mcActiveFolder, lv), lv); else launchVersion(mcActiveFolder, lv); } return; }
+      if (lb) { var lv = lb.getAttribute('data-vid'); if (lv && mcActiveFolder) { if (mcRunIsOn(mcActiveFolder, lv) || mcLaunchingKeys[mcRunK(mcActiveFolder, lv)]) mcStopWithConfirm(mcRunK(mcActiveFolder, lv), lv); else launchVersion(mcActiveFolder, lv, lb); } return; }
       var it = e.target.closest ? e.target.closest('.mla-instance-item') : null;
       if (!it) return;
       var vid = it.getAttribute('data-vid');
@@ -1905,7 +2051,7 @@
       var sw = e.target.closest ? e.target.closest('.mla-last-switch') : null;
       if (sw) { openLastPicker(sw); return; }
       var b = e.target.closest ? e.target.closest('.mla-last-relaunch') : null;
-      if (b) { var v = b.getAttribute('data-vid'), f = b.getAttribute('data-folder') || mcActiveFolder; if (v && f) { if (mcRunIsOn(f, v)) mcStopWithConfirm(mcRunK(f, v), v); else launchVersion(f, v); } }
+      if (b) { var v = b.getAttribute('data-vid'), f = b.getAttribute('data-folder') || mcActiveFolder; if (v && f) { if (mcRunIsOn(f, v) || mcLaunchingKeys[mcRunK(f, v)]) mcStopWithConfirm(mcRunK(f, v), v); else launchVersion(f, v, b); } }
     });
     var sel = $('mla-folder-select');
     if (sel) sel.addEventListener('click', function () { if (API.mcPickFolder) API.mcPickFolder().then(function (p) { if (p) addFolder(p); }); });
@@ -2049,9 +2195,11 @@
     });
   }
   function mlaSanitizeInstName(s) {
-    var v = String(s || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+    var v = String(s || '').trim();
+    // 保留任意语言字母/数字（含中文）、_ . -；空白转 -；其余特殊字符直接去掉
+    v = v.replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_.-]+/gu, '').replace(/\.{2,}/g, '.').replace(/-+/g, '-').replace(/^[-.]+|[-.]+$/g, '');
     if (!v) v = 'modpack';
-    if (v.length > 60) v = v.slice(0, 60);
+    if (v.length > 60) v = v.slice(0, 60).replace(/[-.]+$/g, '');
     return v || 'modpack';
   }
   function mlaUniqueInstName(base) {
@@ -2076,6 +2224,47 @@
     var app = document.querySelector('#page-minecraft .mla-app');
     if (app) app.style.display = 'flex';
   }
+  function mlaResolveJavaForCreate() {
+    var check = API.mcCheckJava ? API.mcCheckJava() : Promise.resolve({ ok: true, hasJava: true });
+    return check.catch(function () { return { ok: true, hasJava: true }; }).then(function (r) {
+      if (!r || r.hasJava) return { ok: true, extra: {} };
+      var ask = (typeof window.showCustomDialog === 'function')
+        ? window.showCustomDialog({
+            title: '没有找到Java',
+            message: '未检测到可用的 Java，是否安装 Java？',
+            buttons: [
+              { text: '确认安装', primary: true },
+              { text: '已经安装了Java?' },
+              { text: '取消', cancel: true }
+            ]
+          })
+        : Promise.resolve(2);
+      return ask.then(function (idx) {
+        if (idx === 0) return { ok: true, extra: { installJava: true } };
+        if (idx === 1) {
+          return new Promise(function (resolve) {
+            function pick() {
+              if (!API.mcPickJavaDir) { resolve({ ok: false }); return; }
+              API.mcPickJavaDir().then(function (pr) {
+                if (!pr || pr.canceled) { resolve({ ok: false, canceled: true }); return; }
+                if (pr.ok) { resolve({ ok: true, extra: { manualJavaHome: pr.home } }); return; }
+                var again = (typeof window.showCustomDialog === 'function')
+                  ? window.showCustomDialog({
+                      title: '无效的 Java 目录',
+                      message: pr.msg || '所选目录不是有效的 Java 目录，请重新选择',
+                      buttons: [{ text: '重新选择', primary: true }, { text: '取消', cancel: true }]
+                    })
+                  : Promise.resolve(1);
+                again.then(function (ci) { if (ci === 0) pick(); else resolve({ ok: false, canceled: true }); });
+              }).catch(function () { resolve({ ok: false }); });
+            }
+            pick();
+          });
+        }
+        return { ok: false, canceled: true };
+      });
+    });
+  }
   function mlaInstallModpackAsNewInstance(info) {
     if (!mcActiveFolder) { toast('提示', '请先选择实例文件夹', 'warning', 3000, true); return; }
     var defaultName = mlaUniqueInstName(mlaSanitizeInstName(info.name || info.versionId || 'modpack'));
@@ -2085,19 +2274,26 @@
     mlaPrompt('安装整合包', msg, '实例名称', defaultName).then(function (inputName) {
       if (inputName === null || inputName === undefined) return;
       var name = String(inputName).trim();
-      if (!/^[\w.-]+$/.test(name)) { toast('提示', '实例名只能包含字母、数字、_、.、-', 'warning', 3500, true); return; }
+      if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) { toast('提示', '实例名只能包含中英文、数字、_、.、-', 'warning', 3500, true); return; }
       var exists = false;
       try { var box = $('mla-instance-list'); if (box) exists = Array.prototype.some.call(box.querySelectorAll('[data-vid]'), function (el) { return el.getAttribute('data-vid') === name; }); } catch (e) {}
       if (exists) { toast('失败', '实例名 ' + name + ' 已存在，请换一个名字', 'error', 3500, true); return; }
-      mlaCloseCreatePage();
-      toast('开始创建', '正在创建实例 ' + name + '（' + info.mcVersion + ' · ' + mlaLoaderLabel(info.loader, info.loaderVersion) + '）...', 'info', 4000, false);
-      API.mcCreateInstance({ folderPath: mcActiveFolder, name: name, gameVersion: info.mcVersion, loader: info.loader, loaderVersion: info.loaderVersion }).then(function (r) {
-        console.log('[modpack] 创建实例结果:', name, JSON.stringify(r && { ok: r.ok, msg: r.msg }));
-        if (!r || !r.ok) { toast('创建失败', (r && r.msg) || '实例创建失败', 'error', 5000, true); return; }
-        var versionDir = mlaJoinPath('versions', name);
-        return mlaPackRun(info, versionDir);
-      }).catch(function (e) {
-        toast('创建异常', String((e && e.message) || e || '未知错误'), 'error', 5000, true);
+      mlaResolveJavaForCreate().then(function (jr) {
+        if (!jr || !jr.ok) {
+          if (jr && jr.canceled) toast('已取消', '未安装 Java，已取消安装整合包', 'info', 2500, false);
+          return;
+        }
+        var javaExtra = jr.extra || {};
+        mlaCloseCreatePage();
+        toast('开始创建', '正在创建实例 ' + name + '（' + info.mcVersion + ' · ' + mlaLoaderLabel(info.loader, info.loaderVersion) + '）...', 'info', 4000, false);
+        API.mcCreateInstance({ folderPath: mcActiveFolder, name: name, gameVersion: info.mcVersion, loader: info.loader, loaderVersion: info.loaderVersion, installJava: !!javaExtra.installJava, manualJavaHome: javaExtra.manualJavaHome || '' }).then(function (r) {
+          console.log('[modpack] 创建实例结果:', name, JSON.stringify(r && { ok: r.ok, msg: r.msg }));
+          if (!r || !r.ok) { toast('创建失败', (r && r.msg) || '实例创建失败', 'error', 5000, true); return; }
+          var versionDir = mlaJoinPath('versions', name);
+          return mlaPackRun(info, versionDir);
+        }).catch(function (e) {
+          toast('创建异常', String((e && e.message) || e || '未知错误'), 'error', 5000, true);
+        });
       });
     });
   }

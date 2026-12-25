@@ -1458,3 +1458,22 @@ body.dark #mla-add-instance-dialog .modal-content {
   0%, 100% { background: rgba(128, 128, 128, 0.26); }
   50% { background: rgba(128, 128, 128, 0.4); }
 }
+
+/* ===== 实例项：启动 + 齿轮配置按钮 ===== */
+.mla-instance-item-actions { display: flex; align-items: center; gap: 6px; align-self: flex-start; }
+.mla-instance-item-gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border, rgba(255, 255, 255, .18));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text, #ddd);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.mla-instance-item-gear:hover { background: rgba(42, 82, 152, .25); border-color: var(--theme, #2a5298); color: var(--text, #fff); }

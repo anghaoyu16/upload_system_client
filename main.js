@@ -283,11 +283,15 @@ async function mcScanJavaFromRegistry() {
     const envHomes = ['JAVA_HOME', 'JRE_HOME'].map(k => process.env[k]).filter(Boolean);
     const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
     const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-    const scanBases = [pf, pf86, path.join(pf, 'Java'), path.join(pf, 'Eclipse Adoptium'), path.join(pf86, 'Java'), path.join(pf86, 'Eclipse Adoptium')];
+    const rtRoot = path.join(app.getPath('userData'), 'runtimes');
+    const la = process.env['LOCALAPPDATA'] || '';
+    const scanBases = [pf, pf86, path.join(pf, 'Java'), path.join(pf, 'Eclipse Adoptium'), path.join(pf86, 'Java'), path.join(pf86, 'Eclipse Adoptium'), rtRoot];
+    if (la) scanBases.push(path.join(la, 'Programs', 'Eclipse Adoptium'));
     envHomes.forEach(h => { if (h) scanBases.push(h); });
     for (let i = 0; i < scanBases.length; i++) {
         const base = scanBases[i];
         if (!base || !fs.existsSync(base)) continue;
+        tryAdd(base, mcReadJavaRelease(base) || path.basename(base));
         let subs;
         try { subs = fs.readdirSync(base); } catch (e) { continue; }
         for (let j = 0; j < subs.length; j++) {
@@ -310,8 +314,286 @@ function mcReadJavaRelease(home) {
         return m ? m[1] : '';
     } catch (e) { return ''; }
 }
-const MC_JAVA_VERSIONS = [8, 11, 17, 21, 24, 25, 26, 27];
+const MC_JAVA_VERSIONS = [8, 11, 16, 17, 21, 24, 25, 26, 27];
+const MC_JAVA_INSTALL_VERSIONS = [8, 17, 21, 25];
+function mcRuntimesRoot() { return path.join(app.getPath('userData'), 'runtimes'); }
 
+// 校验目录（本身或其一级子目录）是否是有效的 Java 目录，返回 { home, ver, major } 或 null
+function mcFindJavaInfo(dir) {
+    const d0 = String(dir || '').trim().replace(/[\\/]+$/, '');
+    if (!d0) return null;
+    const cands = [];
+    try {
+        if (fs.existsSync(path.join(d0, 'bin', 'java.exe'))) cands.push(d0);
+        else {
+            const subs = fs.readdirSync(d0, { withFileTypes: true });
+            for (let i = 0; i < subs.length; i++) {
+                if (!subs[i].isDirectory()) continue;
+                const sub = path.join(d0, subs[i].name);
+                if (fs.existsSync(path.join(sub, 'bin', 'java.exe'))) cands.push(sub);
+            }
+        }
+    } catch (e) { return null; }
+    if (!cands.length) return null;
+    let best = null;
+    for (let i = 0; i < cands.length; i++) {
+        const h = cands[i];
+        const rel = mcReadJavaRelease(h);
+        const ver = rel || path.basename(h);
+        const major = mcJavaMajor(ver);
+        if (!best || major > best.major) best = { home: h, ver: ver, major: major };
+    }
+    return best;
+}
+function mcInstJavaKey(folderPath, versionId) { return String(folderPath || '') + '|' + String(versionId || ''); }
+function mcGetInstanceJava(folderPath, versionId) {
+    try {
+        const m = mcLauncherConfig.instanceJava;
+        if (!m || typeof m !== 'object') return '';
+        return String(m[mcInstJavaKey(folderPath, versionId)] || '');
+    } catch (e) { return ''; }
+}
+function mcSetInstanceJava(folderPath, versionId, javaHome) {
+    try {
+        if (!mcLauncherConfig.instanceJava || typeof mcLauncherConfig.instanceJava !== 'object') mcLauncherConfig.instanceJava = {};
+        const k = mcInstJavaKey(folderPath, versionId);
+        const h = String(javaHome || '').trim().replace(/[\\/]+$/, '');
+        if (h) mcLauncherConfig.instanceJava[k] = h;
+        else delete mcLauncherConfig.instanceJava[k];
+        mcSaveLauncherConfig();
+        return true;
+    } catch (e) { return false; }
+}
+// 推断实例所需 Java 大版本：javaVersion.majorVersion > inheritsFrom/_mcVersion 对应的 MC 版本规则
+function mcInferNeedMajor(cfg) {
+    if (cfg && cfg.javaVersion && cfg.javaVersion.majorVersion) {
+        const n = parseInt(cfg.javaVersion.majorVersion, 10);
+        if (n > 0) return n;
+    }
+    let gv = '';
+    if (cfg && cfg.inheritsFrom) gv = String(cfg.inheritsFrom);
+    if (!gv && cfg && cfg._mcVersion) gv = String(cfg._mcVersion);
+    if (!gv && cfg && cfg.id) gv = String(cfg.id);
+    // 26.x 起改用年份版本号（26.1+ 要求 Java 25）
+    const ym = gv.match(/^(\d{2,})\.(\d+)/);
+    if (ym && parseInt(ym[1], 10) >= 26) return 25;
+    const m = gv.match(/1\.(\d+)(?:\.(\d+))?/);
+    if (!m) return 99;
+    const minor = parseInt(m[1], 10), patch = m[2] ? parseInt(m[2], 10) : 0;
+    if (minor > 20 || (minor === 20 && patch >= 5)) return 21;
+    if (minor === 17) return patch >= 1 ? 17 : 16;
+    if (minor >= 18) return 17;
+    return 8;
+}
+
+// ---- 无 Java 时的安装/选择流程 ----
+function mcValidateJavaPick(d) {
+    return mcFindJavaInfo(d);
+}
+function mcTarExtractZip(zipPath, destDir) {
+    return new Promise((resolve, reject) => {
+        let child;
+        try { child = spawn('tar.exe', ['-xf', zipPath, '-C', destDir], { windowsHide: true }); }
+        catch (e) { return reject(e); }
+        let err = '';
+        try { child.stderr.on('data', (d) => { err += String(d); }); } catch (e) {}
+        child.on('error', (e) => reject(e));
+        child.on('close', (code) => code === 0 ? resolve() : reject(new Error('tar 解压失败(' + code + ') ' + err.trim())));
+    });
+}
+function mcPSExpandZip(zipPath, destDir) {
+    return new Promise((resolve, reject) => {
+        const q = (s) => String(s).replace(/'/g, "''");
+        let child;
+        try {
+            child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+                "Expand-Archive -LiteralPath '" + q(zipPath) + "' -DestinationPath '" + q(destDir) + "' -Force"], { windowsHide: true });
+        } catch (e) { return reject(e); }
+        let err = '';
+        try { child.stderr.on('data', (d) => { err += String(d); }); } catch (e) {}
+        child.on('error', (e) => reject(e));
+        child.on('close', (code) => code === 0 ? resolve() : reject(new Error('Expand-Archive 失败(' + code + ') ' + err.trim())));
+    });
+}
+function mcFindJavaRootInDir(dir, depth) {
+    try {
+        if (fs.existsSync(path.join(dir, 'bin', 'java.exe'))) return dir;
+    } catch (e) {}
+    if (depth <= 0) return '';
+    let subs = [];
+    try { subs = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return ''; }
+    for (let i = 0; i < subs.length; i++) {
+        if (!subs[i].isDirectory()) continue;
+        const r = mcFindJavaRootInDir(path.join(dir, subs[i].name), depth - 1);
+        if (r) return r;
+    }
+    return '';
+}
+// 流式下载文件到目标路径，返回 { ok, error, bytes }
+async function mcDownloadStream(url, destPath, sendProgress, progName, signal, timeoutMs) {
+    const ctrl = new AbortController();
+    let timer = null;
+    const onAbort = () => ctrl.abort();
+    if (signal) {
+        if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const armTimeout = () => { if (timer) clearTimeout(timer); if (timeoutMs) timer = setTimeout(() => ctrl.abort(), timeoutMs); };
+    armTimeout();
+    const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)' };
+    var resumeSize = 0;
+    try { if (fs.existsSync(destPath)) resumeSize = fs.statSync(destPath).size || 0; } catch (e) {}
+    if (resumeSize > 0) headers['Range'] = 'bytes=' + resumeSize + '-';
+    var received = 0, totalFull = 0, lastPct = -1;
+    try {
+        const resp = await fetch(url, { headers, signal: ctrl.signal });
+        if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
+        const isResume = (resumeSize > 0 && resp.status === 206);
+        var total = parseInt(resp.headers.get('content-length'), 10) || 0;
+        received = isResume ? resumeSize : 0;
+        totalFull = received + total;
+        const ws = fs.createWriteStream(destPath, isResume ? { flags: 'a' } : {});
+        const reader = resp.body.getReader();
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            armTimeout();
+            received += value.length;
+            if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
+            if (sendProgress && totalFull) {
+                var pc = Math.min(99, Math.round((received / totalFull) * 100));
+                if (pc !== lastPct) { lastPct = pc; sendProgress(pc); }
+            }
+        }
+        ws.end();
+        await new Promise((resolve, reject) => { ws.on('finish', resolve); ws.on('error', reject); });
+        return { ok: true, bytes: received, name: progName };
+    } catch (e) {
+        return { ok: false, error: (e && e.message) ? e.message : '下载失败' };
+    } finally {
+        if (timer) clearTimeout(timer);
+        if (signal) try { signal.removeEventListener('abort', onAbort); } catch (x) {}
+    }
+}
+function mcJavaInstallLog(line) {
+    try {
+        const rt = mcRuntimesRoot();
+        fs.mkdirSync(rt, { recursive: true });
+        fs.appendFileSync(path.join(rt, 'install.log'), '[' + new Date().toISOString() + '] ' + String(line) + '\r\n');
+    } catch (e) {}
+}
+// 拉取清华 TUNA 的 Adoptium 镜像目录，取最新 jdk zip（国内直连可用，避免 api.adoptium.net 被墙/解析超时）
+async function mcFetchMirrorJavaUrls(major, signal) {
+    const base = 'https://mirrors.tuna.tsinghua.edu.cn/Adoptium/' + major + '/jdk/x64/windows/';
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 12000);
+    const onAbort = function () { try { ctrl.abort(); } catch (e) {} };
+    if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+    try {
+        const r = await fetch(base, { headers: { 'User-Agent': 'nulauncher/1.0' }, signal: ctrl.signal });
+        if (!r.ok) { mcJavaInstallLog('mirror listing HTTP ' + r.status + ' ' + base); return []; }
+        const txt = await r.text();
+        const re = /href="([^"]*.zip)"/g;
+        const names = [];
+        let m;
+        while ((m = re.exec(txt))) {
+            let nm = m[1];
+            try { nm = decodeURIComponent(nm); } catch (e) {}
+            if (!/jdk_x64_windows_hotspot_.*.zip$/i.test(nm)) continue;
+            if (/debug|test|sources|symbols/i.test(nm)) continue;
+            names.push(nm);
+        }
+        names.sort();
+        const pick = names.length ? names[names.length - 1] : '';
+        mcJavaInstallLog('mirror pick Java ' + major + ': ' + (pick || '(未找到 zip)'));
+        return pick ? [base + encodeURIComponent(pick)] : [];
+    } catch (e) { mcJavaInstallLog('mirror listing 异常: ' + base + ' -> ' + ((e && e.message) || e)); return []; }
+    finally { clearTimeout(timer); if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (e) {} } }
+}
+async function mcInstallJavaVersion(major, onProgress, signal) {
+    const rt = mcRuntimesRoot();
+    const dest = path.join(rt, 'jdk-' + major);
+    if (fs.existsSync(path.join(dest, 'bin', 'java.exe'))) { mcJavaInstallLog('Java ' + major + ' 已存在，跳过: ' + dest); return { ok: true, skipped: true, home: dest }; }
+    const zipPath = path.join(rt, 'jdk-' + major + '.zip');
+    try { fs.mkdirSync(rt, { recursive: true }); } catch (e) {}
+    const urls = [];
+    try {
+        const mus = await mcFetchMirrorJavaUrls(major, signal);
+        mus.forEach(function (u) { urls.push(u); });
+    } catch (e) { mcJavaInstallLog('mirror 解析异常: ' + ((e && e.message) || e)); }
+    urls.push('https://corretto.aws/downloads/latest/amazon-corretto-' + major + '-x64-windows-jdk.zip');
+    urls.push('https://api.adoptium.net/v3/binary/latest/' + major + '/windows/x64/jdk/hotspot/normal/eclipse');
+    const errs = [];
+    for (let ui = 0; ui < urls.length; ui++) {
+        if (signal && signal.aborted) { mcJavaInstallLog('Java ' + major + ' 已取消'); return { ok: false, error: '已取消' }; }
+        try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch (e) {}
+        let dl = null;
+        const srcHost = String(urls[ui]).split('/').slice(2, 3).join('/');
+        console.log('[java-install] Java ' + major + ' 尝试源:', urls[ui]);
+        mcJavaInstallLog('Java ' + major + ' 尝试源: ' + urls[ui]);
+        try {
+            dl = await mcDownloadStream(urls[ui], zipPath, function (p) { if (onProgress) onProgress(major, p); }, 'jdk-' + major + '.zip', signal, 60000);
+        } catch (e) { dl = { ok: false, error: (e && e.message) || String(e) }; }
+        if (!dl || !dl.ok) {
+            const er = (dl && dl.error) || '未知错误';
+            errs.push(srcHost + ': ' + er);
+            console.warn('[java-install] Java ' + major + ' 源失败:', urls[ui], er);
+            mcJavaInstallLog('Java ' + major + ' 源失败: ' + srcHost + ' -> ' + er);
+            continue;
+        }
+        mcJavaInstallLog('Java ' + major + ' 下载成功: ' + srcHost + ' bytes=' + (dl.bytes || 0));
+        if (onProgress) onProgress(major, 100);
+        const tmp = path.join(rt, '_extract_' + major + '_' + Date.now());
+        try {
+            fs.mkdirSync(tmp, { recursive: true });
+            try { await mcTarExtractZip(zipPath, tmp); }
+            catch (eTar) { mcJavaInstallLog('tar 解压失败，回退 Expand-Archive: ' + ((eTar && eTar.message) || eTar)); await mcPSExpandZip(zipPath, tmp); }
+            const root = mcFindJavaRootInDir(tmp, 3);
+            if (!root) throw new Error('压缩包内未找到 bin/java.exe');
+            try { if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true }); } catch (e) {}
+            fs.renameSync(root, dest);
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+            try { fs.unlinkSync(zipPath); } catch (e) {}
+            if (!fs.existsSync(path.join(dest, 'bin', 'java.exe'))) throw new Error('解压后缺少 bin/java.exe');
+            mcJavaInstallLog('Java ' + major + ' 安装完成: ' + dest);
+            return { ok: true, home: dest };
+        } catch (e2) {
+            const er2 = (e2 && e2.message) || String(e2);
+            errs.push('解压: ' + er2);
+            mcJavaInstallLog('Java ' + major + ' 解压/安装失败: ' + er2);
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+        }
+    }
+    try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch (e) {}
+    return { ok: false, error: errs.length ? errs.join('；') : '未知错误' };
+}
+async function mcInstallAllJavas(onProgress, signal) {
+    const vers = MC_JAVA_INSTALL_VERSIONS.slice();
+    const pm = {};
+    vers.forEach(function (v) { pm[v] = 0; });
+    let lastEmit = 0;
+    const emit = function (force, msgOverride) {
+        const now = Date.now();
+        if (!force && now - lastEmit < 150) return;
+        lastEmit = now;
+        let sum = 0;
+        vers.forEach(function (v) { sum += pm[v] || 0; });
+        const avg = Math.round(sum / vers.length);
+        const doneN = vers.filter(function (v) { return (pm[v] || 0) >= 100; }).length;
+        if (onProgress) onProgress(avg, msgOverride || ('Java ' + doneN + '/' + vers.length + ' · ' + vers.map(function (v) { return 'J' + v; }).join(' ')));
+    };
+    emit(true, '准备下载 Java ' + vers.join(' / '));
+    const results = await Promise.all(vers.map(async function (v) {
+        const r = await mcInstallJavaVersion(v, function (m, p) {
+            pm[m] = Math.max(pm[m] || 0, Math.max(0, Math.min(100, Number(p) || 0)));
+            emit(false);
+        }, signal);
+        if (r && r.ok) { pm[v] = 100; emit(true); }
+        return { v: v, ok: !!(r && r.ok), error: r && r.error };
+    }));
+    const failed = results.filter(function (r) { return !r.ok; });
+    if (failed.length) return { ok: false, msg: 'Java 安装失败：' + failed.map(function (f) { return 'Java ' + f.v + '（' + (f.error || '未知错误') + '）'; }).join('；') };
+    return { ok: true };
+}
 function mcPickJava(list, needMajor) {
     if (!list.length) return null;
     const supported = list.filter(j => MC_JAVA_VERSIONS.includes(j.major));
@@ -319,10 +601,13 @@ function mcPickJava(list, needMajor) {
     if (needMajor <= 8) {
         const m8 = supported.filter(j => j.major === 8);
         if (m8.length) return m8[0];
-        return supported.slice().sort((a, b) => a.major - b.major)[0];
+        return null; // 旧版（≤1.16.5 / launchwrapper）必须 Java 8，不能用高版本代替
     }
-    const ge = supported.filter(j => j.major >= needMajor).sort((a, b) => a.major - b.major);
-    if (ge.length) return ge[0];
+    if (needMajor < 99) {
+        const ge = supported.filter(j => j.major >= needMajor).sort((a, b) => a.major - b.major);
+        if (ge.length) return ge[0];
+        return null; // 没有满足要求的版本时不降级硬跑，交给启动流程提示安装
+    }
     return supported.slice().sort((a, b) => b.major - a.major)[0];
 }
 ipcMain.handle('mc-get-launcher-settings', async () => {
@@ -335,6 +620,80 @@ ipcMain.handle('mc-set-launcher-settings', (event, payload) => {
     if (typeof p.javaHome === 'string') mcLauncherConfig.javaHome = p.javaHome.trim();
     mcSaveLauncherConfig();
     return { ok: true };
+});
+
+// ======== 实例级 Java 配置 / 手动选择目录 ========
+ipcMain.handle('mc-install-java', async (event, payload) => {
+    try {
+        let vers = payload && Array.isArray(payload.versions)
+            ? payload.versions.map(v => parseInt(v, 10)).filter(v => MC_JAVA_INSTALL_VERSIONS.includes(v))
+            : [];
+        if (!vers.length) vers = MC_JAVA_INSTALL_VERSIONS.slice();
+        const send = (pct, msg) => {
+            try { if (event.sender && !event.sender.isDestroyed()) event.sender.send('mc-java-install-progress', { versions: vers, percent: Math.max(0, Math.min(100, Math.round(pct))), message: msg || '' }); } catch (e) {}
+        };
+        const rt = mcRuntimesRoot();
+        try { fs.mkdirSync(rt, { recursive: true }); } catch (e) {}
+        const pm = {};
+        vers.forEach(v => { pm[v] = 0; });
+        let last = 0;
+        const emit = (force, msg) => {
+            const now = Date.now();
+            if (!force && now - last < 150) return;
+            last = now;
+            let sum = 0;
+            vers.forEach(v => { sum += pm[v] || 0; });
+            send(sum / vers.length, msg || ('正在安装 Java ' + vers.map(v => 'J' + v).join(' / ')));
+        };
+        emit(true, '准备下载 Java ' + vers.join(' / '));
+        const results = await Promise.all(vers.map(async (v) => {
+            const r = await mcInstallJavaVersion(v, (m, p) => {
+                pm[m] = Math.max(pm[m] || 0, Math.max(0, Math.min(100, Number(p) || 0)));
+                emit(false);
+            });
+            if (r && r.ok) { pm[v] = 100; emit(true); }
+            return { v: v, ok: !!(r && r.ok), error: r && r.error };
+        }));
+        const failed = results.filter(r => !r.ok);
+        if (failed.length) return { ok: false, msg: 'Java 安装失败：' + failed.map(f => 'Java ' + f.v + '（' + (f.error || '未知错误') + '）').join('；') };
+        return { ok: true, versions: vers };
+    } catch (e) { return { ok: false, msg: '安装 Java 异常：' + ((e && e.message) || e) }; }
+});
+ipcMain.handle('mc-check-java', async () => {
+    const list = process.env.MC_FORCE_NO_JAVA === '1' ? [] : await mcScanJavaFromRegistry();
+    return { ok: true, hasJava: list.length > 0, count: list.length };
+});
+ipcMain.handle('mc-pick-java-dir', async (event) => {
+    try {
+        const win = (BrowserWindow.fromWebContents(event.sender) || mainWindow) || null;
+        const dopts = { title: '选择 Java 目录', properties: ['openDirectory'] };
+        const r = win ? await dialog.showOpenDialog(win, dopts) : await dialog.showOpenDialog(dopts);
+        if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+        const info = mcFindJavaInfo(r.filePaths[0]);
+        if (!info) return { ok: false, msg: '所选目录不是有效的 Java 目录（未找到 bin\\java.exe）' };
+        return { ok: true, home: info.home, ver: info.ver, major: info.major };
+    } catch (e) { return { ok: false, msg: '选择目录失败：' + ((e && e.message) || e) }; }
+});
+ipcMain.handle('mc-get-instance-java', async (event, payload) => {
+    const folderPath = payload && payload.folderPath ? String(payload.folderPath) : '';
+    const versionId = payload && payload.versionId ? String(payload.versionId) : '';
+    const javaList = await mcScanJavaFromRegistry();
+    const javaHome = mcGetInstanceJava(folderPath, versionId);
+    return { ok: true, javaHome: javaHome, javaList: javaList };
+});
+ipcMain.handle('mc-set-instance-java', async (event, payload) => {
+    const folderPath = payload && payload.folderPath ? String(payload.folderPath) : '';
+    const versionId = payload && payload.versionId ? String(payload.versionId) : '';
+    if (!folderPath || !versionId) return { ok: false, msg: '参数不完整' };
+    const javaHome = payload && payload.javaHome ? String(payload.javaHome) : '';
+    if (javaHome) {
+        const info = mcFindJavaInfo(javaHome);
+        if (!info) return { ok: false, msg: '无效的 Java 目录' };
+        mcSetInstanceJava(folderPath, versionId, info.home);
+        return { ok: true, home: info.home };
+    }
+    mcSetInstanceJava(folderPath, versionId, '');
+    return { ok: true, home: '' };
 });
 
 function loadFontMetadata() {
@@ -2780,51 +3139,6 @@ function mcExtractZip(zipFile, destDir) {
         } catch (e) { reject(e); }
     });
 }
-// 流式下载文件到目标路径，返回 { ok, error, bytes }
-async function mcDownloadStream(url, destPath, sendProgress, progName, signal, timeoutMs) {
-    const ctrl = new AbortController();
-    let timer = null;
-    const onAbort = () => ctrl.abort();
-    if (signal) {
-        if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true });
-    }
-    const armTimeout = () => { if (timer) clearTimeout(timer); if (timeoutMs) timer = setTimeout(() => ctrl.abort(), timeoutMs); };
-    armTimeout();
-    const headers = { 'User-Agent': 'nulauncher/1.0 (mod-install)' };
-    var resumeSize = 0;
-    try { if (fs.existsSync(destPath)) resumeSize = fs.statSync(destPath).size || 0; } catch (e) {}
-    if (resumeSize > 0) headers['Range'] = 'bytes=' + resumeSize + '-';
-    var received = 0, totalFull = 0, lastPct = -1;
-    try {
-        const resp = await fetch(url, { headers, signal: ctrl.signal });
-        if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
-        const isResume = (resumeSize > 0 && resp.status === 206);
-        var total = parseInt(resp.headers.get('content-length'), 10) || 0;
-        received = isResume ? resumeSize : 0;
-        totalFull = received + total;
-        const ws = fs.createWriteStream(destPath, isResume ? { flags: 'a' } : {});
-        const reader = resp.body.getReader();
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            armTimeout();
-            received += value.length;
-            if (!ws.write(value)) await new Promise((r) => ws.once('drain', r));
-            if (sendProgress && totalFull) {
-                var pc = Math.min(99, Math.round((received / totalFull) * 100));
-                if (pc !== lastPct) { lastPct = pc; sendProgress(pc); }
-            }
-        }
-        ws.end();
-        await new Promise((resolve, reject) => { ws.on('finish', resolve); ws.on('error', reject); });
-        return { ok: true, bytes: received, name: progName };
-    } catch (e) {
-        return { ok: false, error: (e && e.message) ? e.message : '下载失败' };
-    } finally {
-        if (timer) clearTimeout(timer);
-        if (signal) try { signal.removeEventListener('abort', onAbort); } catch (x) {}
-    }
-}
 async function mcRaceDownloadStream(urls, destPath, sendProgress, progName, signal) {
     var lastErr = '';
     var list = (urls || []).filter(Boolean);
@@ -3012,8 +3326,20 @@ ipcMain.on('mc-modpack-cancel', () => {
 ipcMain.handle('mc-install-modpack', async (event, payload) => {
     try {
         const filePath = payload && payload.filePath ? String(payload.filePath) : '';
-        const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+        let versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
         if (!filePath || !versionDir) return { ok: false, msg: '参数不完整' };
+        // 兜底：若传入的不是 mc/versions/实例名（例如旧渲染层把实例名直接拼在根目录），自动纠正到 versions/同名
+        try {
+            const _pv = path.resolve(versionDir);
+            const _parent = path.dirname(_pv);
+            if (path.basename(_parent).toLowerCase() !== 'versions') {
+                const _alt = path.join(_parent, 'versions', path.basename(_pv));
+                if (fs.existsSync(_alt)) {
+                    console.warn('[mc-modpack] 修正 versionDir:', _pv, '->', _alt);
+                    versionDir = _alt;
+                }
+            }
+        } catch (e) {}
         const push = (p) => {
             try { if (event.sender && !event.sender.isDestroyed()) event.sender.send('mc-modpack-progress', p); } catch (e) {}
         };
@@ -3065,11 +3391,25 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
         const loaderVersion = payload && payload.loaderVersion ? String(payload.loaderVersion) : '';
         abortSignal = (mcCreateAbort = new AbortController()).signal;
         if (!folderPath || !name || !gameVersion) return { ok: false, msg: '参数不完整' };
-        if (!/^[\w.-]+$/.test(name)) return { ok: false, msg: '实例名只能包含字母数字_-.' };
+        if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) return { ok: false, msg: '实例名只能包含中英文、数字、_、.、-' };
         versionsRoot = path.join(folderPath, 'versions', name);
         librariesRoot = path.join(folderPath, 'libraries');
         let failLibs = [];
         if (fs.existsSync(versionsRoot)) return { ok: false, msg: '实例名 ' + name + ' 已存在，请换一个名字' };
+        // Java 前置流程由渲染进程用全局自定义对话框完成，这里读取其结果
+        const installJava = !!(payload && payload.installJava);
+        let manualJavaHome = '';
+        if (payload && payload.manualJavaHome) {
+            const _jinfo = mcFindJavaInfo(String(payload.manualJavaHome));
+            if (_jinfo) manualJavaHome = _jinfo.home;
+        }
+        if (!installJava && !manualJavaHome) {
+            const _jl = process.env.MC_FORCE_NO_JAVA === '1' ? [] : await mcScanJavaFromRegistry();
+            if (!_jl.length) {
+                mcCreateAbort = null;
+                return { ok: false, needJava: true, msg: '未检测到可用的 Java，请先安装 Java' };
+            }
+        }
         try { fs.mkdirSync(versionsRoot, { recursive: true }); fs.mkdirSync(librariesRoot, { recursive: true }); }
         catch (e) { return { ok: false, msg: '创建实例目录失败' }; }
         // —— 三级进度事件：总进度 / 当前模块 / 当前文件（独立于模组安装的 mc-mod-install-progress）——
@@ -3128,6 +3468,19 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 }
             };
         })();
+        if (installJava) {
+            prog.stage('下载并安装 Java', 8, 'Java ' + MC_JAVA_INSTALL_VERSIONS.join(' / '));
+            const jr = await mcInstallAllJavas(function (pct, msg) {
+                prog.module(pct, msg);
+                prog.file(msg, pct);
+            }, abortSignal);
+            if (!jr || !jr.ok) {
+                mcCreateAbort = null;
+                try { fs.rmSync(versionsRoot, { recursive: true, force: true }); } catch (e) {}
+                return { ok: false, msg: (jr && jr.msg) || 'Java 安装失败' };
+            }
+            prog.module(100, 'Java 安装完成');
+        }
         let dlCum = 0;
         const nativeJarList = [];
         const libState = { total: 0, done: 0, started: false };
@@ -3334,6 +3687,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 if (prof && typeof prof === 'object') {
                     prof.id = name;
                     if (!prof.assets && cfg.assets) prof.assets = cfg.assets;
+                    if (!prof.javaVersion && cfg.javaVersion) prof.javaVersion = cfg.javaVersion;
                     prof.libraries = libs;
                     fs.writeFileSync(jsonPath, JSON.stringify(prof));
                 }
@@ -3404,6 +3758,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 if (!prof.assetIndex && cfg.assetIndex) prof.assetIndex = cfg.assetIndex;
                 if (!prof.mainClass && cfg.mainClass) prof.mainClass = cfg.mainClass;
                 if (!prof.arguments && cfg.arguments) prof.arguments = cfg.arguments;
+                if (!prof.javaVersion && cfg.javaVersion) prof.javaVersion = cfg.javaVersion;
                 prof.libraries = libs;
                 fs.writeFileSync(jsonPath, JSON.stringify(prof));
                 if (!libs.length) { cleanNeo(); return { ok: false, msg: '版本配置未包含任何库文件（网络协议可能变动）' }; }
@@ -3642,6 +3997,7 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
             mcCreateAbort = null;
             return { ok: false, msg: '实例创建失败：' + failLibs.length + '个文件下载失败，已自动删除残缺实例' };
         }
+        if (manualJavaHome) mcSetInstanceJava(folderPath, name, manualJavaHome);
         prog.finish(true, '实例 ' + name + ' 安装完成');
         mcCreateAbort = null;
         return { ok: true, msg: '实例 ' + name + ' 创建完成' };
@@ -3975,15 +4331,26 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
         // 从注册表扫描 Java，按实例需求挑版本（launchwrapper 老版本需要 Java 8）
         // fabric/quilt profile 常缺 javaVersion 字段，缺失时按 99 处理→优先选最高版本 Java（新版本需要高版本 JDK）
-        const needMajor = cfg.javaVersion && cfg.javaVersion.majorVersion ? cfg.javaVersion.majorVersion : 99;
-        const javaList = await mcScanJavaFromRegistry();
-        if (!javaList.length) return { ok: false, msg: '未在注册表找到已安装的 Java，请先安装 Java' };
+        // 优先使用该实例手动指定的 Java；未指定/失效时按实例版本自动匹配（缺失 javaVersion 的 profile 按 inheritsFrom/游戏版本推断）
+        const needMajor = mcInferNeedMajor(cfg);
+        const javaList = process.env.MC_FORCE_NO_JAVA === '1' ? [] : await mcScanJavaFromRegistry();
         let picked = null;
-        const cfgJava = String(mcLauncherConfig.javaHome || '').trim();
-        if (cfgJava) picked = javaList.find(j => String(j.home).toLowerCase() === cfgJava.toLowerCase()) || null;
+        const instJava = String(mcGetInstanceJava(folderPath, versionId) || '').trim();
+        if (instJava) {
+            const info = mcFindJavaInfo(instJava);
+            if (info) picked = info;
+            else console.warn('[mc-launch] 实例手动指定的 Java 已失效:', instJava);
+        }
         if (!picked) picked = mcPickJava(javaList, needMajor);
-        if (!picked) return { ok: false, msg: '未找到合适的 Java 版本' };
-        const javaBin = path.join(picked.home, 'bin', 'java.exe');
+        if (!picked) {
+            const _nm = (needMajor === 99) ? 0 : needMajor;
+            let _msg = '未检测到可用的 Java，请先安装或在设置中为该实例选择 Java 目录';
+            if (_nm > 0) _msg = '该实例需要 Java ' + _nm + '，未找到可用的 Java ' + _nm;
+            return { ok: false, needJava: true, needMajor: _nm, msg: _msg };
+        }
+        // 优先 javaw.exe：GUI 子系统不弹控制台，且避免 windowsHide 把 LWJGL2 游戏窗口隐藏（Forge 1.12.2 等）
+        const _binDir = path.join(picked.home, 'bin');
+        const javaBin = fs.existsSync(path.join(_binDir, 'javaw.exe')) ? path.join(_binDir, 'javaw.exe') : path.join(_binDir, 'java.exe');
         if (!fs.existsSync(javaBin)) return { ok: false, msg: 'Java 可执行文件不存在: ' + javaBin };
         console.log('[mc-launch] java:', picked.ver, picked.home);
         cp = _cpParts.join(path.delimiter);
@@ -4089,7 +4456,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
         if (unresolved.length) console.warn('[mc-launch] 未解析的占位符:', unresolved.join(' | '));
         console.log('[mc-launch] spawn:', javaBin, 'cwd=', gameDir, 'log=', logFile);
         const logFd = fs.openSync(logFile, 'a');
-        const proc = spawn(javaBin, spawnArgs, { cwd: gameDir, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd] });
+        const proc = spawn(javaBin, spawnArgs, { cwd: gameDir, detached: true, windowsHide: false, stdio: ['ignore', logFd, logFd] });
         try { fs.closeSync(logFd); } catch (e) {}
         if (!proc || !proc.pid) return { ok: false, msg: '启动 Minecraft 进程失败' };
         const rec = { key: runKey, pid: proc.pid, folder: folderPath, versionId: versionId, startedAt: Date.now(), logFile: logFile, username: username, proc: proc };
@@ -4107,6 +4474,30 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
             const cur = mcRunning.get(runKey);
             if (cur && cur.pid === proc.pid) { mcRunning.delete(runKey); mcSaveRunning(); mcBroadcastRunning(); }
         });
+        // 轮询任务列表，检测游戏窗口是否已创建（非 N/A 窗口标题），通知渲染层把「正在启动...」按钮恢复
+        (function watchJavaWindow(sender, pid, vid, folder) {
+            let tries = 150;
+            const done = (ready) => {
+                try { if (sender && !sender.isDestroyed()) sender.send('mc-launch-window-ready', { versionId: vid, folder: folder, pid: pid, ready: !!ready }); } catch (e) {}
+            };
+            const poll = () => {
+                tries--;
+                if (tries <= 0) { done(false); return; }
+                execFile('tasklist', ['/FI', 'PID eq ' + pid, '/V', '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 6000 }, function (err, stdout) {
+                    try {
+                        if (err) { setTimeout(poll, 800); return; }
+                        const out = String(stdout || '').trim();
+                        if (!out || out.indexOf(',') < 0) { done(false); return; }
+                        const line = (out.split(/\r?\n/) || [''])[0] || '';
+                        const m = line.match(/\"([^\"]*)\"\s*$/);
+                        const title = m ? m[1] : '';
+                        if (title && title !== 'N/A') { done(true); return; }
+                        setTimeout(poll, 800);
+                    } catch (e) { setTimeout(poll, 800); }
+                });
+            };
+            setTimeout(poll, 800);
+        })(event.sender, proc.pid, versionId, folderPath);
         proc.unref();
         return { ok: true, msg: '已启动', pid: proc.pid, logFile: logFile };
     } catch (e) {
