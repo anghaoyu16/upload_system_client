@@ -1226,6 +1226,16 @@
               </div>
               <button class="btn btn-outline btn-sm" id="register-video-player-btn">设为默认视频播放器</button>
             </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-upload"></i> 启用系统右键菜单上传作业</div>
+                <div class="settings-desc">在资源管理器右键文件显示「提交作业」，弹出作业文件夹选择框并上传（默认关闭）</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="submit-context-menu-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
             </div>
             <div class="settings-panel" id="panel-window">
             <div class="settings-item">
@@ -2718,6 +2728,7 @@
   <script src="js/chaoxing.js"></script>
   <script src="js/custom_home.js"></script>
   <script src="js/widgets.js"></script>
+  <script src="js/format_convert.js"></script>
   <script src="js/survey.js"></script>
   <script type="module" src="js/mmd.js"></script>
 

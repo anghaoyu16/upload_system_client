@@ -1,0 +1,4 @@
+LIBRARY UploadContextMenu
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

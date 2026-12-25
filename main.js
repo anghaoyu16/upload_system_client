@@ -13,6 +13,8 @@ const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
 const { installForge } = require('./forge_install');
 const { parseModrinthPack, installModrinthPack } = require('./modpack_install');
+const formatOffice = require('./format_office');
+const archiveTool = require('./archive_tool');
 const os = require('os');
 
 let mainWindow = null;
@@ -1803,6 +1805,286 @@ ipcMain.handle('games-pick-icon', async () => {
 // ======== 文件查看器：图片扩展名匹配辅助 ========
 const VIDEO_FILE_RE = /\.(mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
 const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
+
+let pendingSubmitInited = false;
+let pendingSubmitFile = null;
+function findSubmitFileArgument(args) {
+    if (!args || !args.length) return null;
+    const cleanPath = function (s) {
+        let v = String(s || '').trim();
+        if (v.length >= 2 && v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') v = v.slice(1, -1);
+        return v.trim();
+    };
+    const isFile = function (p) {
+        try { return !!p && fs.existsSync(p) && fs.statSync(p).isFile(); } catch (e) { return false; }
+    };
+    // 1) --submit=<路径>（Chromium 会把带引号的 %1 规整为 --submit=完整路径，含空格也保持为一个参数）
+    for (let i = 0; i < args.length; i++) {
+        const a = String(args[i] || '').trim();
+        if (a.indexOf('--submit=') !== 0) continue;
+        const first = cleanPath(a.slice('--submit='.length));
+        if (isFile(first)) return first;
+        let acc = first;
+        for (let j = i + 1; j < args.length; j++) {
+            const seg = cleanPath(args[j]);
+            if (!seg || seg.charAt(0) === '-') break;
+            acc += ' ' + seg;
+            if (isFile(acc)) return acc;
+        }
+    }
+    // 2) 兼容旧的 --submit <路径>：second-instance 的 commandLine 会被 Chromium 重排
+    //    （例如 --submit --allow-file-access-from-files . <路径>），开关与路径不再相邻
+    for (let i = 0; i < args.length; i++) {
+        const a = String(args[i] || '').trim();
+        if (a !== '--submit') continue;
+        // 2a) 尽管重排，仍尝试把后续非开关片段按顺序拼回路径（处理空格拆段）
+        let acc = '';
+        for (let j = i + 1; j < args.length; j++) {
+            const raw = String(args[j] || '').trim();
+            if (!raw || raw.indexOf('--') === 0 || raw === '.' || raw === '..') { if (acc) break; continue; }
+            const seg = cleanPath(raw);
+            if (!seg || seg === '.' || seg === '..') continue;
+            acc = acc ? (acc + ' ' + seg) : seg;
+            if (isFile(acc)) return acc;
+        }
+        // 2b) 兜底：参数中存在 --submit 时，在其余参数里找实际存在的文件（跳过第 0 个可执行文件与所有开关项）
+        for (let j = 1; j < args.length; j++) {
+            if (j === i) continue;
+            const raw = String(args[j] || '').trim();
+            if (!raw || raw.charAt(0) === '-') continue;
+            const p = cleanPath(raw);
+            if (isFile(p)) return p;
+        }
+        return null;
+    }
+    return null;
+}
+function getPendingSubmitFile() {
+    if (!pendingSubmitInited) { pendingSubmitInited = true; pendingSubmitFile = findSubmitFileArgument(process.argv); }
+    return pendingSubmitFile;
+}
+// ======== 资源管理器右键菜单「提交作业」注册（HKCU，无需管理员） ========
+const SUBMIT_MENU_REG_KEY = 'HKCU\\Software\\Classes\\*\\shell\\UploadSystemSubmit';
+function submitMenuCfgPath() { return path.join(app.getPath('userData'), 'submit-context-menu.json'); }
+function readSubmitMenuCfg() {
+    try { const j = JSON.parse(fs.readFileSync(submitMenuCfgPath(), 'utf-8')); return { enabled: !!j.enabled }; }
+    catch (e) { return { enabled: false }; }
+}
+function saveSubmitMenuCfg(enabled) {
+    try { fs.mkdirSync(path.dirname(submitMenuCfgPath()), { recursive: true }); fs.writeFileSync(submitMenuCfgPath(), JSON.stringify({ enabled: !!enabled })); } catch (e) {}
+}
+function runRegCmd(cmd) {
+    return new Promise(function (resolve) {
+        exec(cmd, { windowsHide: true }, function (err, stdout, stderr) {
+            resolve({ ok: !err, err: err ? (err.message || String(err)) : '', stdout: String(stdout || ''), stderr: String(stderr || '') });
+        });
+    });
+}
+function buildSubmitMenuCommand() {
+    let cmd = '"' + process.execPath + '" ';
+    if (!app.isPackaged) cmd += '"' + app.getAppPath() + '" ';
+    cmd += '--submit="%1"';
+    return cmd;
+}
+// ======== Win11 应用扩展（App Extension）：MSIX 稀疏包 + IExplorerCommand ========
+const SUBMIT_EXT_PACKAGE_NAME = 'Anghaoyu16.UploadSystemContextMenu';
+function submitExtStatePath() { return path.join(app.getPath('userData'), 'submit-context-menu-ext.json'); }
+function readSubmitExtState() {
+    try { return JSON.parse(fs.readFileSync(submitExtStatePath(), 'utf-8')) || {}; } catch (e) { return {}; }
+}
+function saveSubmitExtState(st) {
+    try { fs.mkdirSync(path.dirname(submitExtStatePath()), { recursive: true }); fs.writeFileSync(submitExtStatePath(), JSON.stringify(st || {})); } catch (e) {}
+}
+// 右键「提交作业」显隐标志：DLL GetState 读取该文件（'1' 显示，'0'/缺失隐藏）；关闭开关只改此文件，不卸载应用扩展包
+function submitExtEnabledFlagPath() { return path.join(app.getPath('userData'), 'context-menu-enabled.txt'); }
+function writeSubmitExtEnabledFlag(enabled) {
+    try {
+        fs.mkdirSync(path.dirname(submitExtEnabledFlagPath()), { recursive: true });
+        fs.writeFileSync(submitExtEnabledFlagPath(), enabled ? '1' : '0', 'utf8');
+    } catch (e) {}
+}
+function submitExtAssetDir() {
+    if (!app.isPackaged) {
+        const devDir = path.join(__dirname, 'native', 'contextmenu', 'out');
+        if (fs.existsSync(devDir)) return devDir;
+    }
+    return path.join(process.resourcesPath, 'context-menu-ext');
+}
+function submitExtPaths() {
+    const dir = submitExtAssetDir();
+    const dev = !app.isPackaged;
+    return {
+        dev: dev,
+        msix: path.join(dir, dev ? 'UploadSystemContextMenu.dev.msix' : 'UploadSystemContextMenu.msix'),
+        cer: path.join(dir, 'UploadSystemContextMenu.cer'),
+        externalLocation: dev ? app.getAppPath() : path.dirname(process.execPath)
+    };
+}
+function submitExtSupported() {
+    try {
+        if (process.platform !== 'win32') return false;
+        const build = parseInt(String(os.release() || '').split('.')[2] || '0', 10) || 0;
+        return build >= 22000;
+    } catch (e) { return false; }
+}
+function psSingleQuote(s) { return "'" + String(s == null ? '' : s).replace(/'/g, "''") + "'"; }
+function runPsCmd(command, timeoutMs) {
+    return new Promise(function (resolve) {
+        const wrapped = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; ' + command;
+        const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', wrapped];
+        execFile('powershell.exe', args, { windowsHide: true, timeout: timeoutMs || 30000, maxBuffer: 1024 * 1024 }, function (err, stdout, stderr) {
+            resolve({ ok: !err, err: err ? (err.message || String(err)) : '', stdout: String(stdout || ''), stderr: String(stderr || '') });
+        });
+    });
+}
+async function getSubmitExtPackageInfo() {
+    const script = "$p = Get-AppxPackage -Name " + psSingleQuote(SUBMIT_EXT_PACKAGE_NAME) + " -ErrorAction SilentlyContinue; if ($p) { Write-Output ('PKG:' + $p.PackageFullName + '|' + $p.Status) } else { Write-Output 'NOPKG' }";
+    const r = await runPsCmd(script, 15000);
+    const out = String(r.stdout || '').trim();
+    return { ok: r.ok, installed: /(^|\n)PKG:/.test(out), raw: out };
+}
+function sendSubmitMenuProgress(sender, message, stage, percent) {
+    try {
+        if (sender && !sender.isDestroyed()) {
+            const p = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+            sender.send('submit-menu-progress', { message: String(message || ''), stage: String(stage || ''), percent: p });
+        }
+    } catch (e) {}
+}
+async function elevateImportSubmitExtCert(cerPath) {
+    if (!cerPath || !fs.existsSync(cerPath)) return { ok: false, msg: '缺少扩展证书文件：' + (cerPath || '') };
+    const elevCommand = "$ErrorActionPreference = 'Stop'; try { $p = Start-Process -FilePath 'certutil.exe' -ArgumentList @('-addstore','-f','TrustedPeople'," + psSingleQuote(cerPath) + ") -Verb RunAs -PassThru -Wait -ErrorAction Stop; exit $p.ExitCode } catch { Write-Output $_.Exception.Message; exit 1 }";
+    const r = await runPsCmd(elevCommand, 180000);
+    if (!r.ok) {
+        const detail = String((r.stdout || '') + ' ' + (r.stderr || '') + ' ' + (r.err || '')).replace(/\s+/g, ' ').trim();
+        return { ok: false, msg: '需要管理员授权导入扩展证书（已取消或失败）：' + detail.slice(0, 200) };
+    }
+    return { ok: true };
+}
+async function addSubmitExtPackage(p) {
+    const script = "$ErrorActionPreference = 'Stop'; try { $p = Get-AppxPackage -Name " + psSingleQuote(SUBMIT_EXT_PACKAGE_NAME) + " -ErrorAction SilentlyContinue; if ($p) { $p | Remove-AppxPackage -ErrorAction SilentlyContinue }; Add-AppxPackage -Path " + psSingleQuote(p.msix) + " -ExternalLocation " + psSingleQuote(p.externalLocation) + " -ErrorAction Stop; Write-Output 'EXT_OK' } catch { Write-Output ('EXT_ERR:' + $_.Exception.Message); exit 1 }";
+    const r = await runPsCmd(script, 90000);
+    const out = String(r.stdout || '').trim();
+    if (r.ok && /EXT_OK/.test(out)) return { ok: true };
+    const detail = (out || r.stderr || r.err || '注册应用扩展失败').replace(/\s+/g, ' ').slice(0, 400);
+    return { ok: false, msg: detail };
+}
+async function removeSubmitExtPackage(opts) {
+    if (!submitExtSupported()) return { ok: true };
+    const notify = (opts && typeof opts.notify === 'function') ? opts.notify : function () {};
+    try {
+        notify('正在移除 Win11 应用扩展…', 'ext-remove', 45);
+        const script = "Get-AppxPackage -Name " + psSingleQuote(SUBMIT_EXT_PACKAGE_NAME) + " -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue; Write-Output 'EXT_REMOVED'";
+        await runPsCmd(script, 30000);
+        notify('Win11 应用扩展已移除', 'ext-removed', 92);
+        const st = readSubmitExtState();
+        delete st.registered;
+        saveSubmitExtState(st);
+        return { ok: true };
+    } catch (e) { return { ok: true }; }
+}
+async function ensureSubmitAppExtension(opts) {
+    try {
+        opts = opts || {};
+        if (!submitExtSupported()) return { ok: true, skipped: true };
+        const notify = typeof opts.notify === 'function' ? opts.notify : function () {};
+        const p = submitExtPaths();
+        const dllPath = path.join(p.externalLocation, 'UploadContextMenu.dll');
+        if (!fs.existsSync(p.msix)) return { ok: false, msg: '未找到应用扩展包：' + p.msix };
+        if (!fs.existsSync(p.cer)) return { ok: false, msg: '未找到应用扩展证书：' + p.cer };
+        if (!fs.existsSync(dllPath)) return { ok: false, msg: '未找到应用扩展 DLL：' + dllPath };
+        let mtime = 0;
+        try { mtime = Math.round(fs.statSync(p.msix).mtimeMs); } catch (e) {}
+        const st = readSubmitExtState();
+        // 已经注册过（路径/位置相同且 MSIX 未变）：不跑 PowerShell、不重装应用包，日常开关即时生效
+        if (!opts.force && st.registered && st.registered.msix === p.msix && st.registered.location === p.externalLocation && (!st.registered.mtime || st.registered.mtime === mtime)) {
+            if (!st.registered.mtime && mtime) { st.registered.mtime = mtime; saveSubmitExtState(st); }
+            notify('Win11 应用扩展已注册，正在启用…', 'ext-skip', 60);
+            return { ok: true, skipped: true };
+        }
+        notify('正在注册 Win11 应用扩展…', 'ext-add', 40);
+        let add = await addSubmitExtPackage(p);
+        if (!add.ok && /0x800B0109|根证书|受信任|信任的根|签名.*证书|certificate.*trust|trusted root/i.test(add.msg || '')) {
+            if (opts.noElevate) return { ok: false, msg: '扩展证书尚未受信任，请在设置中重新打开开关并同意管理员授权' };
+            notify('需要管理员权限导入扩展证书，请在弹出的「用户账户控制」窗口中点击「是」…', 'ext-cert-elevate', 55);
+            const elev = await elevateImportSubmitExtCert(p.cer);
+            if (!elev.ok) return elev;
+            notify('证书已导入，正在注册 Win11 应用扩展…', 'ext-add-retry', 72);
+            add = await addSubmitExtPackage(p);
+        }
+        if (!add.ok) return { ok: false, msg: add.msg };
+        const s3 = readSubmitExtState();
+        s3.registered = { msix: p.msix, location: p.externalLocation, mtime: mtime, at: Date.now() };
+        s3.certTrusted = true;
+        saveSubmitExtState(s3);
+        console.log('[Main] Win11 应用扩展已注册:', p.msix, '->', p.externalLocation);
+        notify('Win11 应用扩展注册完成', 'ext-done', 95);
+        return { ok: true };
+    } catch (e) { return { ok: false, msg: (e && e.message) || String(e) }; }
+}
+async function writeSubmitMenuRegistry() {
+    const exe = process.execPath;
+    const cmd = buildSubmitMenuCommand();
+    const q = function (s) { return String(s).replace(/"/g, '\\"'); };
+    const cmds = [
+        'reg add "' + SUBMIT_MENU_REG_KEY + '" /ve /d "提交作业" /f',
+        'reg add "' + SUBMIT_MENU_REG_KEY + '" /v "Icon" /d "' + q(exe) + '" /f',
+        'reg add "' + SUBMIT_MENU_REG_KEY + '\\command" /ve /d "' + q(cmd) + '" /f'
+    ];
+    for (let i = 0; i < cmds.length; i++) {
+        const r = await runRegCmd(cmds[i]);
+        if (!r.ok) { console.warn('[Main] 右键菜单注册失败:', cmds[i], r.err); return { ok: false, msg: '写入注册表失败：' + String(r.err || '').slice(0, 200) }; }
+    }
+    console.log('[Main] 右键菜单「提交作业」已注册:', cmd);
+    return { ok: true };
+}
+async function registerSubmitContextMenu(opts) {
+    opts = opts || {};
+    const send = function (msg, stage, percent) { if (opts.sender) sendSubmitMenuProgress(opts.sender, msg, stage, percent); };
+    send('正在写入资源管理器右键菜单注册表…', 'registry', 8);
+    const reg = await writeSubmitMenuRegistry();
+    if (!reg.ok) { send('写入注册表失败', 'fail', 100); return reg; }
+    send('资源管理器右键菜单注册表已写入', 'registry-done', 25);
+    writeSubmitExtEnabledFlag(true);
+    let ext = { ok: true, skipped: true };
+    if (submitExtSupported()) {
+        ext = await ensureSubmitAppExtension({ force: !!opts.force, noElevate: !!opts.startup, notify: function (msg, stage, percent) { send(msg, stage, percent); } });
+        if (!ext.ok) {
+            console.warn('[Main] Win11 应用扩展注册失败:', ext.msg);
+            if (!opts.startup) {
+                try { await runRegCmd('reg delete "' + SUBMIT_MENU_REG_KEY + '" /f'); } catch (e) {}
+                writeSubmitExtEnabledFlag(false);
+                saveSubmitMenuCfg(false);
+                send('注册失败，已回滚右键菜单', 'fail', 100);
+                return { ok: false, msg: '注册 Win11 应用扩展失败：' + (ext.msg || '未知错误') };
+            }
+        }
+    }
+    saveSubmitMenuCfg(true);
+    send('右键菜单启用完成', 'done', 100);
+    return { ok: true, extOk: !!ext.ok, extMsg: ext.ok ? '' : (ext.msg || '') };
+}
+async function unregisterSubmitContextMenu(opts) {
+    opts = opts || {};
+    const send = function (msg, stage, percent) { if (opts.sender) sendSubmitMenuProgress(opts.sender, msg, stage, percent); };
+    send('正在关闭资源管理器右键菜单…', 'registry-remove', 8);
+    const r = await runRegCmd('reg delete "' + SUBMIT_MENU_REG_KEY + '" /f');
+    console.log('[Main] 右键菜单「提交作业」已关闭:', r.ok ? 'ok' : r.err);
+    writeSubmitExtEnabledFlag(false);
+    send('已隐藏「提交作业」右键菜单', 'hidden', 75);
+    saveSubmitMenuCfg(false);
+    send('右键菜单关闭完成', 'done', 100);
+    return { ok: true };
+}
+ipcMain.handle('get-submit-context-menu', () => ({ ok: true, enabled: !!readSubmitMenuCfg().enabled }));
+ipcMain.handle('set-submit-context-menu', async (event, enable) => {
+    try {
+        if (enable) return await registerSubmitContextMenu({ sender: event.sender });
+        await unregisterSubmitContextMenu({ sender: event.sender });
+        return { ok: true, enabled: false };
+    } catch (e) { return { ok: false, msg: (e && e.message) || String(e) }; }
+});
+
 function findImageFileArgument(args) {
     if (!args) return null;
     const parts = [];
@@ -1870,6 +2152,18 @@ if (!gotTheLock) {
     // 第二个实例启动时激活主窗口
     app.on('second-instance', (event, commandLine, workingDirectory) => {
         console.log('[Main] second-instance args:', JSON.stringify(commandLine));
+        // 来自资源管理器右键「提交作业」：--submit <文件路径>
+        const submitFileArg = findSubmitFileArgument(commandLine);
+        if (submitFileArg) {
+            console.log('[Main] second-instance submit file:', submitFileArg);
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                if (mainWindow.isMinimized()) mainWindow.restore();
+                if (!mainWindow.isVisible()) mainWindow.show();
+                mainWindow.focus();
+                mainWindow.webContents.send('submit-file', submitFileArg);
+            }
+            return;
+        }
         // 检查是否通过私有协议 anghaoyu16:// 启动
         const protoUrl = commandLine.find(arg => arg.startsWith('anghaoyu16://'));
         if (protoUrl) {
@@ -4756,8 +5050,11 @@ ipcMain.handle('get-pending-external-url', () => {
 });
 
 ipcMain.handle('get-pending-image-file', () => {
+    if (findSubmitFileArgument(process.argv)) return null;
     return findImageFileArgument(process.argv);
 });
+ipcMain.handle('get-pending-submit-file', () => getPendingSubmitFile());
+ipcMain.handle('clear-pending-submit-file', () => { pendingSubmitInited = true; pendingSubmitFile = null; return true; });
 
 // ======== 文件查看器：注册图片格式关联（HKCU, 无需管理员） ========
 ipcMain.handle('register-image-file-viewer', async () => {
@@ -5205,6 +5502,14 @@ if (process.argv.includes('--hidden')) {
         createTray();
         Menu.setApplicationMenu(null);
 
+        // 若之前启用过“右键菜单上传作业”，启动后稍延再写注册表与开关标志；已注册应用扩展时不会启动 PowerShell
+        setTimeout(function () {
+            try {
+                if (readSubmitMenuCfg().enabled) registerSubmitContextMenu({ startup: true });
+                else writeSubmitExtEnabledFlag(false);
+            } catch (e) {}
+        }, 1500);
+
         // 注册私有协议 anghaoyu16:// (HKCU, 无需管理员)
         if (!isDeveloper || process.argv.includes('--register-protocol')) {
             app.setAsDefaultProtocolClient('anghaoyu16');
@@ -5225,7 +5530,7 @@ if (process.argv.includes('--hidden')) {
                     mainWindow.webContents.send('open-new-tab', externalUrl);
                 });
             }
-            const imageFile = findImageFileArgument(process.argv);
+            const imageFile = findSubmitFileArgument(process.argv) ? null : findImageFileArgument(process.argv);
             if (imageFile && mainWindow) {
                 mainWindow.webContents.once('did-finish-load', () => {
                     if (VIDEO_FILE_RE.test(imageFile)) {
@@ -6285,6 +6590,182 @@ if (process.argv.includes('--hidden')) {
             }
         });
 
+        ipcMain.handle('read-upload-file', async (event, srcPath) => {
+            try {
+                if (!srcPath || !fs.existsSync(srcPath)) return { success: false, error: '文件不存在' };
+                const st = fs.statSync(srcPath);
+                if (!st.isFile()) return { success: false, error: '不是文件' };
+                if (st.size > 268435456) return { success: false, error: '文件过大（超过 256MB）' };
+                const name = path.basename(srcPath);
+                const ext = path.extname(name).toLowerCase();
+                const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo', '.pdf': 'application/pdf', '.txt': 'text/plain;charset=utf-8', '.zip': 'application/zip' };
+                const mime = mimeMap[ext] || 'application/octet-stream';
+                const data = fs.readFileSync(srcPath);
+                return { success: true, name: name, size: st.size, dataUrl: 'data:' + mime + ';base64,' + data.toString('base64') };
+            } catch (e) { return { success: false, error: '读取失败: ' + ((e && e.message) || e) }; }
+        });
+        // ===== 格式转化工具（小工具）=====
+        ipcMain.handle('convert-pick-output-dir', async () => {
+            try {
+                const result = await dialog.showOpenDialog(mainWindow, { title: '选择输出文件夹', properties: ['openDirectory', 'createDirectory'] });
+                if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+                return { ok: true, path: result.filePaths[0] };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-save-file', async (event, payload) => {
+            try {
+                payload = payload || {};
+                const fileNameRaw = String(payload.fileName || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+                if (!fileNameRaw) return { ok: false, error: '文件名无效' };
+                const rawData = payload.data;
+                if (!rawData) return { ok: false, error: '缺少文件内容' };
+                let buf;
+                if (Buffer.isBuffer(rawData)) buf = rawData;
+                else if (ArrayBuffer.isView(rawData)) buf = Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength);
+                else if (rawData instanceof ArrayBuffer) buf = Buffer.from(new Uint8Array(rawData));
+                else if (Array.isArray(rawData)) buf = Buffer.from(rawData);
+                else return { ok: false, error: '不支持的数据类型' };
+                if (buf.length > 1073741824) return { ok: false, error: '文件过大（超过 1GB）' };
+                const mode = String(payload.mode || 'source');
+                let outDir = '';
+                if (mode === 'custom' && payload.dir) outDir = String(payload.dir);
+                else if (mode === 'downloads') outDir = app.getPath('downloads');
+                else {
+                    let src = String(payload.inputPath || '');
+                    if (!src && Array.isArray(payload.packFiles) && payload.packFiles[0]) src = String(payload.packFiles[0].path || '');
+                    if (src && fs.existsSync(src)) outDir = path.dirname(src);
+                }
+                if (!outDir) outDir = app.getPath('downloads');
+                if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+                if (payload.saveAs) {
+                    const sd = await dialog.showSaveDialog(mainWindow, { title: '另存为', defaultPath: path.join(outDir, fileNameRaw) });
+                    if (sd.canceled || !sd.filePath) return { ok: false, canceled: true };
+                    const chosenDir = path.dirname(sd.filePath);
+                    if (!fs.existsSync(chosenDir)) fs.mkdirSync(chosenDir, { recursive: true });
+                    fs.writeFileSync(sd.filePath, buf);
+                    return { ok: true, path: sd.filePath, dir: chosenDir, name: path.basename(sd.filePath), size: buf.length };
+                }
+                const ext = path.extname(fileNameRaw);
+                const stem = ext ? fileNameRaw.slice(0, -ext.length) : fileNameRaw;
+                let finalName = fileNameRaw;
+                let finalPath = path.join(outDir, finalName);
+                let n = 1;
+                while (fs.existsSync(finalPath)) {
+                    finalName = stem + ' (' + n + ')' + ext;
+                    finalPath = path.join(outDir, finalName);
+                    n++;
+                    if (n > 9999) break;
+                }
+                fs.writeFileSync(finalPath, buf);
+                return { ok: true, path: finalPath, dir: outDir, name: finalName, size: buf.length };
+            } catch (e) { return { ok: false, error: '保存失败：' + ((e && e.message) || String(e)) }; }
+        });
+        ipcMain.handle('convert-open-folder', async (event, targetPath) => {
+            try {
+                const p = String(targetPath || '');
+                if (!p) return { ok: false, error: '路径为空' };
+                if (fs.existsSync(p) && fs.statSync(p).isDirectory()) { await shell.openPath(p); return { ok: true }; }
+                if (fs.existsSync(p)) { shell.showItemInFolder(p); return { ok: true }; }
+                const dir = path.dirname(p);
+                if (dir && fs.existsSync(dir)) { await shell.openPath(dir); return { ok: true }; }
+                return { ok: false, error: '目录不存在' };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-encode-text', async (event, payload) => {
+            try {
+                payload = payload || {};
+                const text = String(payload.text == null ? '' : payload.text);
+                const enc = String(payload.encoding || 'utf-8').toLowerCase();
+                let buf;
+                if (enc === 'utf-8' || enc === 'utf8') buf = Buffer.from(text, 'utf8');
+                else if (enc === 'gbk' || enc === 'gb18030') buf = iconv.encode(text, 'gbk');
+                else if (enc === 'utf-16le' || enc === 'utf16le') buf = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(text, 'utf16le')]);
+                else if (enc === 'utf-16be' || enc === 'utf16be') {
+                    const le = Buffer.from(text, 'utf16le');
+                    const be = Buffer.alloc(le.length);
+                    for (let i = 0; i + 1 < le.length; i += 2) { be[i] = le[i + 1]; be[i + 1] = le[i]; }
+                    buf = Buffer.concat([Buffer.from([0xFE, 0xFF]), be]);
+                } else return { ok: false, error: '不支持的编码：' + enc };
+                return { ok: true, base64: buf.toString('base64'), size: buf.length };
+            } catch (e) { return { ok: false, error: '编码失败：' + ((e && e.message) || String(e)) }; }
+        });
+        ipcMain.handle('convert-check-office', async () => {
+            try { return formatOffice.checkOffice(); } catch (e) { return { ok: false, word: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-preview', async (event, payload) => {
+            try { return await formatOffice.previewFile(payload || {}); } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-document', async (event, payload) => {
+            try {
+                payload = payload || {};
+                let res;
+                if (Array.isArray(payload.packFiles) && payload.packFiles.length) {
+                    res = await archiveTool.packFiles(payload.packFiles, String(payload.target || ''), String(payload.name || ''), { password: payload.outPassword || '' });
+                } else {
+                    res = await formatOffice.convertFile(payload);
+                }
+                if (!res || !res.ok) return { ok: false, error: (res && res.error) || '转换失败' };
+                const outputs = Array.isArray(res.outputs) ? res.outputs : [];
+                if (!outputs.length) return { ok: false, error: '未生成输出文件' };
+                const mode = String(payload.mode || 'source');
+                let outDir = '';
+                if (mode === 'custom' && payload.dir) outDir = String(payload.dir);
+                else if (mode === 'downloads') outDir = app.getPath('downloads');
+                else {
+                    const src = String(payload.inputPath || '');
+                    if (src && fs.existsSync(src)) outDir = path.dirname(src);
+                }
+                if (!outDir) outDir = app.getPath('downloads');
+                if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+                if (payload.saveAs) {
+                    const rawFirst = String(outputs[0].fileName || 'output').replace(/[\\/:*?"<>|]/g, '_').trim() || 'output';
+                    const sd = await dialog.showSaveDialog(mainWindow, { title: '另存为', defaultPath: path.join(outDir, rawFirst) });
+                    if (sd.canceled || !sd.filePath) return { ok: false, canceled: true };
+                    const chosenDir = path.dirname(sd.filePath);
+                    if (!fs.existsSync(chosenDir)) fs.mkdirSync(chosenDir, { recursive: true });
+                    const saved = [];
+                    for (let i = 0; i < outputs.length; i++) {
+                        const o = outputs[i];
+                        let targetPath = '', finalName = '';
+                        if (i === 0) {
+                            targetPath = sd.filePath;
+                            finalName = path.basename(targetPath);
+                        } else {
+                            const rn = String(o.fileName || 'output').replace(/[\\/:*?"<>|]/g, '_').trim() || 'output';
+                            const ex = path.extname(rn);
+                            const st = ex ? rn.slice(0, -ex.length) : rn;
+                            let fn = rn;
+                            let fp = path.join(chosenDir, fn);
+                            let n = 1;
+                            while (fs.existsSync(fp)) { fn = st + ' (' + n + ')' + ex; fp = path.join(chosenDir, fn); n++; if (n > 9999) break; }
+                            targetPath = fp;
+                            finalName = fn;
+                        }
+                        fs.writeFileSync(targetPath, o.buffer);
+                        saved.push({ path: targetPath, dir: path.dirname(targetPath), name: finalName, size: o.buffer.length });
+                    }
+                    return { ok: true, files: saved, path: saved[0].path, dir: saved[0].dir, name: saved[0].name, size: saved[0].size, note: res.note || '' };
+                }
+                const files = [];
+                for (const o of outputs) {
+                    const rawName = String(o.fileName || 'output').replace(/[\\/:*?"<>|]/g, '_').trim() || 'output';
+                    const ext = path.extname(rawName);
+                    const stem = ext ? rawName.slice(0, -ext.length) : rawName;
+                    let finalName = rawName;
+                    let finalPath = path.join(outDir, finalName);
+                    let n = 1;
+                    while (fs.existsSync(finalPath)) {
+                        finalName = stem + ' (' + n + ')' + ext;
+                        finalPath = path.join(outDir, finalName);
+                        n++;
+                        if (n > 9999) break;
+                    }
+                    fs.writeFileSync(finalPath, o.buffer);
+                    files.push({ path: finalPath, dir: outDir, name: finalName, size: o.buffer.length });
+                }
+                return { ok: true, files: files, path: files[0].path, dir: files[0].dir, name: files[0].name, size: files[0].size, note: res.note || '' };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
         ipcMain.handle('read-image-file', async (event, srcPath) => {
             if (!srcPath || !fs.existsSync(srcPath)) return { error: '图片文件不存在' };
             try {

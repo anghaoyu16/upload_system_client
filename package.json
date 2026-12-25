@@ -28,12 +28,43 @@
       "!markdown_img",
       "!markdown_img/**/*",
       "!app_github_old",
-      "!app_github_old/**/*"
+      "!app_github_old/**/*",
+      "!native/**",
+      "!UploadContextMenu.dll",
+      "!UploadContextMenu.ini",
+      "!7za.exe"
+    ],
+    "extraFiles": [
+      {
+        "from": "native/contextmenu/out/UploadContextMenu.dll",
+        "to": "UploadContextMenu.dll"
+      },
+      {
+        "from": "7za.exe",
+        "to": "7za.exe"
+      }
     ],
     "extraResources": [
-      { "from": "rdp-child.ps1", "to": "rdp-child.ps1" },
-      { "from": "rdp-child.cmd", "to": "rdp-child.cmd" },
-      { "from": "icon_rdp.ico", "to": "icon_rdp.ico" }
+      {
+        "from": "rdp-child.ps1",
+        "to": "rdp-child.ps1"
+      },
+      {
+        "from": "rdp-child.cmd",
+        "to": "rdp-child.cmd"
+      },
+      {
+        "from": "icon_rdp.ico",
+        "to": "icon_rdp.ico"
+      },
+      {
+        "from": "native/contextmenu/out/UploadSystemContextMenu.msix",
+        "to": "context-menu-ext/UploadSystemContextMenu.msix"
+      },
+      {
+        "from": "native/contextmenu/out/UploadSystemContextMenu.cer",
+        "to": "context-menu-ext/UploadSystemContextMenu.cer"
+      }
     ],
     "win": {
       "target": "nsis",
@@ -55,7 +86,8 @@
     "auto-launch": "^5.0.6",
     "easemob-websdk": "^4.15.1",
     "iconv-lite": "^0.7.2",
-    "three": "^0.160.0"
+    "three": "^0.160.0",
+    "zstd-codec": "^0.1.5"
   },
   "allowScripts": {
     "@homebridge/node-pty-prebuilt-multiarch@0.15.0": true

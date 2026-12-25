@@ -2968,6 +2968,34 @@
   window.showConfirm = showConfirm;
   window.showPrompt = showPrompt;
 
+  async function handleSubmitFromExplorer(filePath) {
+    if (!filePath) return;
+    if (!token) { showToast('提示', '请先登录', 'warning'); return; }
+    try {
+      var targetPath = await showFolderPicker('work', null, { title: '提交到作业 - 请选择目标文件夹', confirmText: '提交' });
+      if (!targetPath) return;
+      setGlobalProgress(true);
+      var res = await window.electronAPI.readUploadFile(filePath);
+      if (!res || !res.success) throw new Error((res && res.error) || '读取文件失败');
+      if (!isLanIP(getBackend()) && res.size > 16777216) {
+        throw new Error('文件超过16MB，请到教学楼局域网内上传');
+      }
+      var blob = dataUrlToBlob(res.dataUrl);
+      if (!blob) throw new Error('文件数据解析失败');
+      beginUpload(res.name);
+      try {
+        await uploadSingleFile(blob, res.name, targetPath, 'work');
+      } finally {
+        endUpload(res.name);
+      }
+      showToast('提交成功', res.name + ' 已提交到 ' + targetPath, 'success', 5000);
+      if (typeof loadWorkTree === 'function') loadWorkTree();
+    } catch (e) {
+      showToast('提交失败', (e && e.message) || '未知错误', 'error', 5000, true);
+    } finally {
+      setGlobalProgress(false);
+    }
+  }
   function showFolderPicker(type, excludePath, options) {
     options = options || {};
     return new Promise(function(resolve) {
@@ -4628,6 +4656,13 @@
     }
     if (API && API.onOpenNewTab) {
     }
+    if (API && API.onSubmitFile) {
+      API.onSubmitFile(function(filePath) {
+        if (!filePath) return;
+        console.log('[App] Submit file received:', filePath);
+        handleSubmitFromExplorer(filePath);
+      });
+    }
     if (API && API.onOpenImageFile) {
       API.onOpenImageFile(function(filePath) {
         if (!filePath) return;
@@ -4723,10 +4758,23 @@
         openFileViewer(_pendingImageFile);
       }
     }
+    // 右键菜单「提交作业」启动：读取待提交文件并弹出目标文件夹选择框
+    var _pendingSubmitFile = null;
+    if (window.electronAPI && window.electronAPI.getPendingSubmitFile) {
+      try { _pendingSubmitFile = await window.electronAPI.getPendingSubmitFile(); } catch (e) {}
+      if (_pendingSubmitFile && window.electronAPI.clearPendingSubmitFile) { try { window.electronAPI.clearPendingSubmitFile(); } catch (e) {} }
+    }
+    if (_pendingSubmitFile) {
+      var splashElSub = document.getElementById('splash-screen');
+      if (splashElSub) { splashElSub.style.display = 'none'; splashElSub.classList.add('fade-out'); }
+      document.body.classList.remove('splash-active');
+      if (API && API.setEscHideEnabled) API.setEscHideEnabled(true);
+      setTimeout(function () { handleSubmitFromExplorer(_pendingSubmitFile); }, 300);
+    }
     _networkDeferred = !!_pendingExternalUrl;
     // 每次启动默认选项卡（外部协议/文件启动时不切）
     var startupTabAtLaunch = localStorage.getItem('startupTab') || 'home';
-    if (startupTabAtLaunch !== 'home' && !_pendingExternalUrl && !_pendingImageFile) {
+    if (startupTabAtLaunch !== 'home' && !_pendingExternalUrl && !_pendingImageFile && !_pendingSubmitFile) {
       switchPage(startupTabAtLaunch);
     }
     // 启动动画
@@ -5384,6 +5432,7 @@
     }
 
     $('auto-start-toggle').checked = autoStart;
+    if (API && API.getSubmitContextMenu) { API.getSubmitContextMenu().then(function(r) { var el = $('submit-context-menu-toggle'); if (el) el.checked = !!(r && r.enabled); }).catch(function() {}); }
     if (API && API.getFullscreenStart) {
       API.getFullscreenStart().then(function(v) {
         fullscreenStart = !!v;
@@ -7047,6 +7096,66 @@
     document.querySelectorAll('#card-style-adv-view input[type=checkbox][id$="-en"]').forEach(function(t3) { updateCardStyleRows(t3); });
 
     $('auto-start-toggle').addEventListener('change', toggleAutoStart);
+    var submitMenuToggle = $('submit-context-menu-toggle');
+    if (submitMenuToggle) submitMenuToggle.addEventListener('change', function () {
+      var want = !!submitMenuToggle.checked;
+      if (!API || !API.setSubmitContextMenu) { submitMenuToggle.checked = !want; showToast('提示', '当前环境不支持', 'warning'); return; }
+      submitMenuToggle.disabled = true;
+      // 注册/移除过程可能耗时数秒（含管理员授权），显示带百分比进度条的常驻通知并随主进程事件更新
+      var progBaseTitle = want ? '正在启用右键菜单' : '正在关闭右键菜单';
+      var progEl = null;
+      try {
+        if (typeof window.showToast === 'function') {
+          progEl = window.showToast(progBaseTitle + ' · 0%', want ? '正在准备注册右键菜单…' : '正在准备移除右键菜单…', 'download', 0, false);
+          if (progEl) {
+            progEl.setAttribute('data-key', 'submit-menu-ext');
+            var tr0 = progEl.querySelector ? progEl.querySelector('.toast-download-track') : null;
+            if (tr0) tr0.style.display = '';
+          }
+        }
+      } catch (e) {}
+      var setProgMsg = function (msg, percent) {
+        try {
+          if (!progEl) return;
+          var p = Number(percent);
+          if (!isFinite(p)) p = 0;
+          p = Math.max(0, Math.min(100, Math.round(p)));
+          var te = progEl.querySelector ? progEl.querySelector('.toast-title') : null;
+          var el = progEl.querySelector ? progEl.querySelector('.toast-msg') : null;
+          var fl = progEl.querySelector ? progEl.querySelector('.toast-download-fill') : null;
+          if (te) te.textContent = progBaseTitle + ' · ' + p + '%';
+          if (el) el.textContent = String(msg || '');
+          if (fl) { fl.style.width = p + '%'; if (p <= 0) fl.classList.add('flow'); else fl.classList.remove('flow'); }
+        } catch (e) {}
+      };
+      var closeProg = function () {
+        try { if (progEl) { if (progEl.parentNode) progEl.parentNode.removeChild(progEl); else if (progEl.remove) progEl.remove(); } } catch (e) {}
+        progEl = null;
+      };
+      var offProg = null;
+      if (typeof API.onSubmitMenuProgress === 'function') {
+        try { offProg = API.onSubmitMenuProgress(function (d) { if (d) setProgMsg(d.message || '', d.percent); }); } catch (e) {}
+      }
+      var finishProg = function () {
+        try { if (typeof offProg === 'function') offProg(); } catch (e) {}
+        closeProg();
+      };
+      API.setSubmitContextMenu(want).then(function (r) {
+        submitMenuToggle.disabled = false;
+        finishProg();
+        if (r && r.ok) {
+          showToast('已' + (want ? '启用' : '关闭'), want ? '经典菜单已启用「提交作业」；Win11 主菜单请到 设置→个性化→上下文菜单→应用扩展 开启「作业上传系统右键菜单」' : '已关闭「提交作业」右键菜单', 'success', want ? 6000 : 3000);
+        } else {
+          submitMenuToggle.checked = !want;
+          showToast('失败', (r && r.msg) || '设置右键菜单失败', 'error', 7000, true);
+        }
+      }).catch(function (e) {
+        submitMenuToggle.disabled = false;
+        submitMenuToggle.checked = !want;
+        finishProg();
+        showToast('失败', (e && e.message) || '设置右键菜单失败', 'error', 7000, true);
+      });
+    });
     $('fullscreen-start-toggle').addEventListener('change', toggleFullscreenStart);
 
     initLocalXxtCredsEditor();

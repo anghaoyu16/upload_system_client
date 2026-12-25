@@ -11,12 +11,18 @@
     if (!page) return;
     page.innerHTML =
       '<div class="widgets-grid">' +
+        '<div class="widget-entry" id="w-entry-convert" data-w="convert">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-right-left"></i></div>' +
+          '<div class="widget-entry-name">格式转化</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
         '</div>' +
       '</div>';
-    page.querySelector('.widget-entry').addEventListener('click', openSoundLab);
+    var wcv = page.querySelector('#w-entry-convert');
+    if (wcv) wcv.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
+    page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
   }
 
   /* ============ Sound Lab · 音效合成器 ============ */
@@ -362,6 +368,10 @@
     if (!page) return;
     page.innerHTML =
       '<div class="widgets-grid">' +
+        '<div class="widget-entry" id="w-entry-convert" data-w="convert">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-right-left"></i></div>' +
+          '<div class="widget-entry-name">格式转化</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
@@ -380,6 +390,8 @@
         '</div>' +
       '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
+    var wcv2 = page.querySelector('#w-entry-convert');
+    if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     page.querySelector('#w-entry-blocks').addEventListener('click', openBlocksLab);
     var wsv = page.querySelector('#w-entry-survey');
     if (wsv) wsv.addEventListener('click', function () { if (window.openSurveyAdmin) window.openSurveyAdmin(); });
