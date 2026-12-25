@@ -2436,5 +2436,10 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
   window.mlaHeadAvatar = headAvatar;
+  window.mlaImportModpackFile = function (fp) {
+    if (!fp) { toast('提示', '未获取到文件路径', 'warning', 3000, true); return; }
+    try { if (typeof window.switchPage === 'function') window.switchPage('minecraft'); } catch (e) {}
+    mlaHandleDroppedFile(fp);
+  };
   window.mlaMsSkin = msSkin;
 })();

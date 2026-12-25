@@ -2541,8 +2541,9 @@
       var uploadedPaths = [];
       var fileArr = Array.from(files);
       if (fileArr.length > 1) {
-        showToast('提示', '每次只能上传一个文件，多余的文件将被忽略', 'warning', 4000);
-        fileArr = fileArr.slice(0, 1);
+        var confirmMsg = '是否上传 ' + fileArr[0].name + ' 等 ' + fileArr.length + ' 个文件?';
+        var okUpload = typeof showConfirm === 'function' ? await showConfirm('上传多个文件', confirmMsg, '上传') : window.confirm(confirmMsg);
+        if (!okUpload) { dragTargetDir = ''; return; }
       }
       for (var fi = 0; fi < fileArr.length; fi++) {
         var file = fileArr[fi];
@@ -2996,6 +2997,7 @@
       setGlobalProgress(false);
     }
   }
+  window.handleSubmitFromExplorer = handleSubmitFromExplorer;
   function showFolderPicker(type, excludePath, options) {
     options = options || {};
     return new Promise(function(resolve) {

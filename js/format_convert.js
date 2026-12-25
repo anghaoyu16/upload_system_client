@@ -42,12 +42,15 @@
   }
 
   var IMAGE_SRC = { png: 1, jpg: 1, jpeg: 1, webp: 1, bmp: 1, gif: 1, ico: 1, svg: 1, avif: 1 };
-  var AUDIO_SRC = { mp3: 1, wav: 1, ogg: 1, oga: 1, opus: 1, flac: 1, m4a: 1, aac: 1, weba: 1 };
+  var AUDIO_SRC = { mp3: 1, wav: 1, ogg: 1, oga: 1, opus: 1, flac: 1, m4a: 1, aac: 1, weba: 1, wma: 1, ac3: 1, aiff: 1, aif: 1, amr: 1, mka: 1 };
+  var VIDEO_SRC = { mp4: 1, m4v: 1, mov: 1, mkv: 1, webm: 1, avi: 1, flv: 1, wmv: 1, ts: 1, mts: 1, m2ts: 1, '3gp': 1, mpg: 1, mpeg: 1, vob: 1, ogv: 1, rmvb: 1, mxf: 1 };
+  var FONT_SRC = { ttf: 1, otf: 1, woff: 1, woff2: 1 };
   var TEXT_SRC = {
-    txt: 1, text: 1, csv: 1, tsv: 1, json: 1, xml: 1, md: 1, html: 1, htm: 1, log: 1,
+    txt: 1, text: 1, json: 1, xml: 1, md: 1, html: 1, htm: 1, log: 1,
     ini: 1, cfg: 1, conf: 1, yml: 1, yaml: 1, js: 1, css: 1, py: 1, c: 1, h: 1, cpp: 1,
     java: 1, bat: 1, cmd: 1, ps1: 1, sh: 1, srt: 1, ass: 1
   };
+  var DOC_TEXT_SRC = { txt: 1, text: 1, md: 1, log: 1 };
   var DOC_SRC = { doc: 1, docx: 1, rtf: 1 };
   var PDF_SRC = { pdf: 1 };
   var SHEET_SRC = { csv: 1, tsv: 1, xlsx: 1, xls: 1 };
@@ -58,12 +61,33 @@
     { key: 'bmp', ext: '.bmp', name: 'bmp', desc: '无压缩 · 位图', icon: 'fa-file-image' }
   ];
   var AUDIO_TARGETS = [
-    { key: 'wav', ext: '.wav', name: 'wav', desc: '16-bit PCM · 无损', icon: 'fa-volume-high' }
+    { key: 'mp3', ext: '.mp3', name: 'mp3', desc: '通用 · 高兼容有损', icon: 'fa-music' },
+    { key: 'wav', ext: '.wav', name: 'wav', desc: '16-bit PCM · 无损', icon: 'fa-music' },
+    { key: 'flac', ext: '.flac', name: 'flac', desc: '无损压缩', icon: 'fa-music' },
+    { key: 'ogg', ext: '.ogg', name: 'ogg', desc: 'Vorbis 有损', icon: 'fa-music' },
+    { key: 'opus', ext: '.opus', name: 'opus', desc: '小体积 · 高质量', icon: 'fa-music' },
+    { key: 'm4a', ext: '.m4a', name: 'm4a', desc: 'AAC 封装 · 通用', icon: 'fa-music' },
+    { key: 'aac', ext: '.aac', name: 'aac', desc: '原始 AAC 流', icon: 'fa-music' }
+  ];
+  var VIDEO_TARGETS = [
+    { key: 'mp4', name: 'mp4', desc: 'H.264 + AAC · 兼容性最好', icon: 'fa-film' },
+    { key: 'mkv', name: 'mkv', desc: 'H.264 + AAC · 高兼容封装', icon: 'fa-film' },
+    { key: 'mov', name: 'mov', desc: 'H.264 + AAC · QuickTime', icon: 'fa-film' },
+    { key: 'webm', name: 'webm', desc: 'VP9 + Opus · 网页播放', icon: 'fa-film' },
+    { key: 'avi', name: 'avi', desc: 'MPEG-4 + MP3 · 旧设备', icon: 'fa-film' },
+    { key: 'flv', name: 'flv', desc: 'H.264 + AAC · 流媒体', icon: 'fa-film' },
+    { key: 'ts', name: 'ts', desc: 'H.264 + AAC · 传输流', icon: 'fa-film' }
   ];
   var TEXT_TARGETS = [
     { key: 'utf-8', name: 'utf-8', desc: '通用编码 · 推荐', icon: 'fa-font' },
     { key: 'gbk', name: 'gbk', desc: '中文 Windows 常用', icon: 'fa-language' },
     { key: 'utf-16le', name: 'utf-16le', desc: 'Unicode · 带 BOM', icon: 'fa-code' }
+  ];
+  var FONT_TARGETS = [
+    { key: 'ttf', ext: '.ttf', name: 'ttf', desc: 'TrueType 裸字体', icon: 'fa-font' },
+    { key: 'otf', ext: '.otf', name: 'otf', desc: 'OpenType（CFF）裸字体', icon: 'fa-font' },
+    { key: 'woff', ext: '.woff', name: 'woff', desc: 'WOFF 1.0 · zlib 压缩', icon: 'fa-font' },
+    { key: 'woff2', ext: '.woff2', name: 'woff2', desc: 'WOFF 2.0 · Brotli 压缩', icon: 'fa-font' }
   ];
   var TXT_DOC_TARGETS = [
     { key: 'docx', name: 'docx', desc: 'Word 文档 · 纯 JS', icon: 'fa-file-word' },
@@ -113,8 +137,8 @@
   ];
   var STREAM_KEYS = { gz: 1, bz2: 1, xz: 1, zst: 1 };
   var TEXT_SUFFIX = { 'utf-8': 'utf8', 'gbk': 'gbk', 'utf-16le': 'utf16' };
-  var CAT_LABEL = { image: '图片', audio: '音频', text: '文本', doc: '文档', pdf: 'PDF', sheet: '表格', archive: '压缩包', multi: '打包列表', other: '不支持' };
-  var CAT_ICON = { image: 'fa-image', audio: 'fa-music', text: 'fa-file-lines', doc: 'fa-file-word', pdf: 'fa-file-pdf', sheet: 'fa-file-excel', archive: 'fa-file-zipper', multi: 'fa-file-zipper', other: 'fa-file' };
+  var CAT_LABEL = { image: '图片', audio: '音频', video: '视频', font: '字体', text: '文本', doc: '文档', pdf: 'PDF', sheet: '表格', archive: '压缩包', multi: '打包列表', other: '不支持' };
+  var CAT_ICON = { image: 'fa-image', audio: 'fa-music', video: 'fa-video', font: 'fa-font', text: 'fa-file-lines', doc: 'fa-file-word', pdf: 'fa-file-pdf', sheet: 'fa-file-excel', archive: 'fa-file-zipper', multi: 'fa-file-zipper', other: 'fa-file' };
 
   function archiveKindFromName(name) {
     var low = String(name || '').toLowerCase();
@@ -163,12 +187,16 @@
     if (SHEET_SRC[ext]) return 'fa-file-excel';
     if (IMAGE_SRC[ext]) return 'fa-image';
     if (AUDIO_SRC[ext]) return 'fa-music';
+    if (VIDEO_SRC[ext]) return 'fa-video';
+    if (FONT_SRC[ext]) return 'fa-font';
     if (TEXT_SRC[ext]) return 'fa-file-lines';
     return 'fa-file';
   }
 
   var directMode = true;
   try { directMode = localStorage.getItem('formatConvert.direct') !== '0'; } catch (e) {}
+  var saveAsOther = false;
+  try { saveAsOther = localStorage.getItem('formatConvert.saveAsOther') === '1'; } catch (e) {}
 
   var state = {
     mode: 'single', files: [],
@@ -176,14 +204,17 @@
     previewUrl: '', meta: {}, encoding: '', bom: false, textContent: '',
     selectedTarget: '', busy: false, error: '', loading: false,
     outDirMode: 'source', customDir: '', lastResult: null,
-    imageQuality: 85, imageBg: '#ffffff', audioRate: 44100,
+    imageQuality: 85, imageBg: '#ffffff', audioRate: 44100, audioBitrate: 192,
     officeWord: true, previewLoading: false, preview: null,
-    displayExt: '', extractPassword: '', packPassword: ''
+    displayExt: '', extractPassword: '', packPassword: '',
+    saveAsOther: saveAsOther, directDone: false
   };
 
   function resetState() {
     var aud = el('fc-audio-preview');
     if (aud) { try { aud.pause(); } catch (e) {} }
+    var vid = el('fc-vp-video');
+    if (vid) { try { vid.pause(); } catch (e) {} }
     if (state.previewUrl) { try { URL.revokeObjectURL(state.previewUrl); } catch (e) {} }
     state.mode = 'single'; state.files = [];
     state.file = null; state.path = ''; state.name = ''; state.size = 0; state.ext = ''; state.category = '';
@@ -191,6 +222,7 @@
     state.selectedTarget = ''; state.busy = false; state.error = ''; state.loading = false; state.lastResult = null;
     state.previewLoading = false; state.preview = null;
     state.displayExt = ''; state.extractPassword = ''; state.packPassword = '';
+    state.saveAsOther = saveAsOther; state.directDone = false;
   }
 
   function getSourcePath(file) {
@@ -207,6 +239,8 @@
     if (state.mode === 'multi') return '';
     if (state.category === 'image') return state.ext === 'jpeg' ? 'jpg' : state.ext;
     if (state.category === 'audio') return state.ext;
+    if (state.category === 'video') return state.ext;
+    if (state.category === 'font') return state.ext;
     if (state.category === 'text') return state.encoding || '';
     if (state.category === 'doc') return state.ext === 'rtf' ? 'rtf' : (state.ext === 'docx' ? 'docx' : 'doc');
     if (state.category === 'pdf') return 'pdf';
@@ -214,11 +248,17 @@
     if (state.category === 'archive') return state.ext;
     return '';
   }
+  function isDocText() { return !!DOC_TEXT_SRC[state.ext]; }
   function targetList() {
     if (state.mode === 'multi' || state.category === 'archive') return [];
     if (state.category === 'image') return IMAGE_TARGETS;
     if (state.category === 'audio') return AUDIO_TARGETS;
-    if (state.category === 'text') return TEXT_TARGETS.concat(TXT_DOC_TARGETS);
+    if (state.category === 'video') return VIDEO_TARGETS.concat(AUDIO_TARGETS);
+    if (state.category === 'font') {
+      var cff = state.meta.fontSfntKind === 'otf' || (state.meta.fontSfntKind !== 'ttf' && state.ext === 'otf');
+      return FONT_TARGETS.filter(function (t) { return cff ? t.key !== 'ttf' : t.key !== 'otf'; });
+    }
+    if (state.category === 'text') return TEXT_TARGETS.concat(isDocText() ? TXT_DOC_TARGETS : TXT_DOC_TARGETS.filter(function (t) { return t.key === 'docx'; }));
     if (state.category === 'doc') return DOC_TARGETS[state.ext] || DOC_TARGETS.doc;
     if (state.category === 'pdf') return PDF_TARGETS;
     if (state.category === 'sheet') return SHEET_TARGETS;
@@ -238,6 +278,7 @@
     return PACK_TARGETS;
   }
   function buildPasswordPanelHTML() {
+    if (directMode) return '';
     var html = '<div class="fc-panel fc-pass-panel">' +
       '<div class="fc-panel-title">压缩包密码</div>';
     if (state.mode !== 'multi' && state.category === 'archive') {
@@ -502,17 +543,25 @@
         '<div class="fc-workspace" id="fc-workspace" style="display:none;">' +
           '<div class="fc-ws-head">' +
             '<div class="fc-ws-title">作业上传系统 文件格式转化工具</div>' +
-            '<div class="fc-switch-row fc-switch-small" id="fc-switch-ws-row">' +
-              '<span>启用直接转化</span>' +
-              '<label class="switch"><input type="checkbox" id="fc-direct-ws"><span class="slider"></span></label>' +
+            '<div class="fc-ws-switches">' +
+              '<div class="fc-switch-row fc-switch-small" id="fc-switch-ws-row">' +
+                '<span>启用直接转化</span>' +
+                '<label class="switch"><input type="checkbox" id="fc-direct-ws"><span class="slider"></span></label>' +
+              '</div>' +
+              '<div class="fc-switch-row fc-switch-small" id="fc-saveas-row-ws" style="display:none;">' +
+                '<span>另存其他目录</span>' +
+                '<label class="switch"><input type="checkbox" id="fc-saveas-toggle"><span class="slider"></span></label>' +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="fc-ws-grid">' +
+          '<div class="fc-direct-area" id="fc-direct-area" style="display:none;"></div>' +
+          '<div class="fc-ws-grid" id="fc-ws-grid">' +
             '<div class="fc-left-col" id="fc-left"></div>' +
             '<aside class="fc-right-col" id="fc-right"></aside>' +
           '</div>' +
         '</div>' +
-        '<input type="file" id="fc-file-input" style="display:none" multiple accept=".png,.jpg,.jpeg,.webp,.bmp,.gif,.ico,.svg,.avif,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba,.txt,.text,.csv,.tsv,.json,.xml,.md,.html,.htm,.log,.ini,.cfg,.conf,.yml,.yaml,.js,.css,.py,.c,.h,.cpp,.java,.bat,.cmd,.ps1,.sh,.srt,.ass,.doc,.docx,.rtf,.pdf,.xlsx,.xls,.zip,.7z,.rar,.tar,.tar.gz,.tgz,.tar.xz,.txz,.tar.bz2,.tbz2,.tbz,.tar.zst,.tzst,.gz,.bz2,.xz,.zst,.lzma,.lzma86,.cab,.zipx,.001,.jar,.war,.apk,.xpi,.ipa,.odt,.ods,.epub,.appx">' +
+        '<div class="fc-boom-layer" id="fc-boom-layer"></div>' +
+        '<input type="file" id="fc-file-input" style="display:none" multiple accept=".png,.jpg,.jpeg,.webp,.bmp,.gif,.ico,.svg,.avif,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.weba,.txt,.text,.csv,.tsv,.json,.xml,.md,.html,.htm,.log,.ini,.cfg,.conf,.yml,.yaml,.js,.css,.py,.c,.h,.cpp,.java,.bat,.cmd,.ps1,.sh,.srt,.ass,.doc,.docx,.rtf,.pdf,.xlsx,.xls,.zip,.7z,.rar,.tar,.tar.gz,.tgz,.tar.xz,.txz,.tar.bz2,.tbz2,.tbz,.tar.zst,.tzst,.gz,.bz2,.xz,.zst,.lzma,.lzma86,.cab,.zipx,.001,.jar,.war,.apk,.xpi,.ipa,.odt,.ods,.epub,.appx,.ttf,.otf,.woff,.woff2">' +
         '<div class="fc-drop-overlay" id="fc-drop-overlay"><div class="fc-drop-overlay-inner"><i class="fa-solid fa-download"></i><div>松开以载入文件</div></div></div>' +
       '</div>';
     bindShell();
@@ -530,6 +579,13 @@
     var a = el('fc-direct-empty'), b = el('fc-direct-ws');
     if (a) a.checked = directMode;
     if (b) b.checked = directMode;
+    syncSaveAsUI();
+  }
+  function syncSaveAsUI() {
+    var row = el('fc-saveas-row-ws');
+    if (row) row.style.display = directMode ? 'none' : '';
+    var cb = el('fc-saveas-toggle');
+    if (cb) cb.checked = !!state.saveAsOther;
   }
 
   function bindShell() {
@@ -552,16 +608,18 @@
     function onSwitchChange(e) {
       directMode = !!e.target.checked;
       try { localStorage.setItem('formatConvert.direct', directMode ? '1' : '0'); } catch (e2) {}
+      state.directDone = false;
       syncDirectUI();
-      if (state.mode === 'multi' || state.file) {
-        if (!directMode && !state.selectedTarget) state.selectedTarget = pickFirstSelectable();
-        renderRight();
-        updateStatusForMode();
-      }
+      if (state.mode === 'multi' || state.file) renderWs();
     }
     var a = el('fc-direct-empty'), b = el('fc-direct-ws');
     if (a) a.addEventListener('change', onSwitchChange);
     if (b) b.addEventListener('change', onSwitchChange);
+    var savT = el('fc-saveas-toggle');
+    if (savT) savT.addEventListener('change', function () {
+      state.saveAsOther = !!savT.checked;
+      try { localStorage.setItem('formatConvert.saveAsOther', state.saveAsOther ? '1' : '0'); } catch (e3) {}
+    });
 
     if (root && !root._fcDragBound) {
       root._fcDragBound = true;
@@ -667,22 +725,50 @@
           '<div class="fc-cfg-row"><label>转为 JPG / BMP 时的透明填充色</label><input type="color" id="fc-bgcolor" value="' + esc(state.imageBg || '#ffffff') + '"></div>' +
           '<div class="fc-cfg-hint">PNG / WebP 保留透明通道；JPG / BMP 无透明通道，透明区域将填充上述颜色。GIF 仅取首帧，SVG / ICO 会先栅格化为像素图。</div>' +
         '</div>';
-    } else if (cat === 'audio') {
+    } else if (cat === 'audio' || cat === 'video') {
+      var isVid = cat === 'video';
       html +=
         '<div class="fc-panel">' +
-          '<div class="fc-panel-title">音频预览</div>' +
-          '<audio id="fc-audio-preview" class="fc-audio" controls src="' + state.previewUrl + '"></audio>' +
-          '<div class="fc-img-info" id="fc-audio-info">' + esc(state.meta.durationText || '') + '</div>' +
+          '<div class="fc-panel-title">' + (isVid ? '视频预览' : '音频预览') + '</div>' +
+          (isVid
+            ? buildInlineVideoPlayerHTML()
+            : '<audio id="fc-audio-preview" class="fc-audio" controls preload="metadata" src="' + state.previewUrl + '"></audio>') +
+          '<div class="fc-img-info" id="fc-media-info">' + esc(state.meta.durationText || '') + '</div>' +
         '</div>' +
         '<div class="fc-panel">' +
           '<div class="fc-panel-title">配置</div>' +
-          '<div class="fc-cfg-row"><label>输出采样率（WAV）</label>' +
-            '<select id="fc-audio-rate" class="fc-select">' +
-              '<option value="44100"' + (state.audioRate === 44100 ? ' selected' : '') + '>44100 Hz（CD 标准）</option>' +
-              '<option value="48000"' + (state.audioRate === 48000 ? ' selected' : '') + '>48000 Hz（视频常用）</option>' +
-            '</select>' +
+          '<div class="fc-cfg-row"><label>输出采样率（音频）</label>' +
+            buildFcDdHTML('audio-rate', [
+              { val: '44100', label: '44100 Hz（CD 标准）' },
+              { val: '48000', label: '48000 Hz（视频常用）' },
+              { val: '0', label: '保持原始采样率' }
+            ], state.audioRate || 0) +
           '</div>' +
-          '<div class="fc-cfg-hint">输出为 16-bit PCM 无损 WAV，最多保留双声道；是否能解码取决于 Chromium 对源格式的支持（MP3 / WAV / OGG / Opus / FLAC / M4A / AAC）。</div>' +
+          '<div class="fc-cfg-row"><label>音频码率（MP3 / M4A / AAC）</label>' +
+            buildFcDdHTML('audio-bitrate', [
+              { val: '128', label: '128 kbps' },
+              { val: '192', label: '192 kbps' },
+              { val: '320', label: '320 kbps' }
+            ], state.audioBitrate || 192) +
+          '</div>' +
+          '<div class="fc-cfg-hint">' + (isVid
+            ? '视频默认导出 H.264 + AAC（CRF 23）；webm 为 VP9 + Opus；选择音频格式则只保留声音。转换由 ffmpeg 完成，首次使用若缺少组件会自动下载（约 29MB，国内镜像）。'
+            : '音频支持 MP3 / WAV / FLAC / OGG / Opus / M4A / AAC 互转；WAV 为 16-bit PCM，FLAC 无损。转换由 ffmpeg 完成，首次使用若缺少组件会自动下载（约 29MB，国内镜像）。') +
+          '</div>' +
+        '</div>';
+    } else if (cat === 'font') {
+      html +=
+        '<div class="fc-panel">' +
+          '<div class="fc-panel-title">字体预览</div>' +
+          (state.meta.fontError
+            ? '<div class="fc-hint-box">' + esc(state.meta.fontError) + '</div>'
+            : '<div class="fc-font-preview" id="fc-font-preview">' +
+                '<div class="fc-font-big">作业上传系统 AaBbCc 123</div>' +
+                '<div class="fc-font-mid">中文字体预览 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ</div>' +
+                '<div class="fc-font-small">abcdefghijklmnopqrstuvwxyz ，。！？（）【】《》</div>' +
+              '</div>') +
+          '<div class="fc-img-info">' + esc((state.ext || '').toLowerCase()) + ' · ' + fmtSize(state.size) + (state.meta.fontFamily ? ' · 浏览器预览' : (state.meta.fontError ? ' · 无法预览' : '')) + '</div>' +
+          '<div class="fc-cfg-hint">字体格式仅改变封装与压缩方式，字形内容不变；TTF（glyf 轮廓）可输出 ttf / woff / woff2，OTF（CFF 轮廓）可输出 otf / woff / woff2，两种轮廓之间不能直接互换。</div>' +
         '</div>';
     } else if (cat === 'text') {
       var encLabel = (state.encoding || '').toLowerCase();
@@ -702,7 +788,7 @@
       html +=
         '<div class="fc-panel fc-error-panel">' +
           '<div class="fc-error-title"><i class="fa-solid fa-triangle-exclamation"></i> 暂不支持该文件格式的直接转换：' + esc((state.ext || '未知').toLowerCase()) + '</div>' +
-          '<div class="fc-supported">当前支持：<br>图片：png / jpg / jpeg / webp / bmp / gif / ico / svg / avif（输出 png / jpg / webp / bmp）<br>音频：mp3 / wav / ogg / opus / flac / m4a / aac（输出 wav）<br>文本：txt / csv / json / xml / md / html / 日志 / 配置 / 代码文件（输出 utf-8 / gbk / utf-16le，以及 docx / doc / pdf）<br>文档/PDF：doc / docx / rtf / pdf 互转<br>表格：csv / tsv / xlsx / xls 互转<br>压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.bz2 / tar.zst / gz / bz2 / xz / zst / lzma / cab / zipx / jar / apk / odt / epub 等（rar / cab / lzma / zipx / 分卷等仅输入解压）<br>该文件仍可在右侧「转成压缩包」。</div>' +
+          '<div class="fc-supported">当前支持：<br>图片：png / jpg / jpeg / webp / bmp / gif / ico / svg / avif（输出 png / jpg / webp / bmp）<br>字体：ttf / otf / woff / woff2（TTF 输出 ttf/woff/woff2，OTF 输出 otf/woff/woff2，轮廓间不互换）<br>音频：mp3 / wav / ogg / opus / flac / m4a / aac / wma / ac3 / aiff / amr（输出 mp3 / wav / flac / ogg / opus / m4a / aac）<br>视频：mp4 / mov / mkv / webm / avi / flv / wmv / ts / mpg / 3gp 等（输出 mp4 / mkv / mov / webm / avi / flv / ts，也可提取音频）<br>文本：txt / csv / json / xml / md / html / 日志 / 配置 / 代码文件（输出 utf-8 / gbk / utf-16le，以及 docx / doc / pdf）<br>文档/PDF：doc / docx / rtf / pdf 互转<br>表格：csv / tsv / xlsx / xls 互转<br>压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.bz2 / tar.zst / gz / bz2 / xz / zst / lzma / cab / zipx / jar / apk / odt / epub 等（rar / cab / lzma / zipx / 分卷等仅输入解压）<br>该文件仍可在右侧「转成压缩包」。</div>' +
         '</div>';
     }
     html += buildPasswordPanelHTML();
@@ -760,26 +846,7 @@
     if (directMode) {
       body += '<div class="fc-direct-hint"><i class="fa-solid fa-bolt"></i>' + (isList || isArc ? '已开启直接转化：点击上方压缩格式，立即在原文件目录生成压缩包。' : '已开启直接转化：点击上方格式，立即在原文件目录生成转换结果（不覆盖原文件，重名自动追加序号）。') + '</div>';
     } else {
-      var outDirText = state.outDirMode === 'custom' ? (state.customDir || '尚未选择文件夹') : (state.outDirMode === 'downloads' ? '系统下载文件夹' : '原文件所在文件夹');
-      var selName = '';
-      if (state.selectedTarget) {
-        var st = findAnyTarget(state.selectedTarget);
-        if (st) selName = '为 ' + st.name;
-      }
-      var st2 = state.selectedTarget ? findAnyTarget(state.selectedTarget) : null;
-      var canStart = !!state.selectedTarget && !state.busy && !(st2 && st2.needWord && !state.officeWord);
-      body +=
-        '<div class="fc-out-row">' +
-          '<div class="fc-cfg-row"><label>输出位置</label>' +
-            '<select id="fc-out-mode" class="fc-select">' +
-              '<option value="source"' + (state.outDirMode === 'source' ? ' selected' : '') + '>原文件所在文件夹</option>' +
-              '<option value="downloads"' + (state.outDirMode === 'downloads' ? ' selected' : '') + '>系统下载文件夹</option>' +
-              '<option value="custom"' + (state.outDirMode === 'custom' ? ' selected' : '') + '>选择文件夹…</option>' +
-            '</select>' +
-          '</div>' +
-          '<div class="fc-out-dir" id="fc-out-dir">' + esc(outDirText) + '</div>' +
-        '</div>' +
-        '<div class="fc-start-wrap"><button type="button" class="fc-start-btn" id="fc-start-btn"' + (canStart ? '' : ' disabled') + '>开始转化' + esc(selName) + '</button></div>';
+      body += '<div class="fc-direct-hint"><i class="fa-solid fa-hand-pointer"></i>点击上方格式卡片立即开始转化；保存位置由顶部「另存其他目录」开关决定。</div>';
     }
     body += '<div class="fc-status" id="fc-status"></div><div id="fc-result"></div></div>';
     return body;
@@ -829,30 +896,48 @@
     });
     var bg = el('fc-bgcolor');
     if (bg) bg.addEventListener('input', function () { state.imageBg = bg.value || '#ffffff'; });
-    var rate = el('fc-audio-rate');
-    if (rate) rate.addEventListener('change', function () { state.audioRate = parseInt(rate.value, 10) || 44100; });
+    var dds = document.querySelectorAll('.fc-dd');
+    for (var di = 0; di < dds.length; di++) {
+      (function (dd) {
+        var key = dd.getAttribute('data-dd');
+        var btn = dd.querySelector('.fc-dd-btn');
+        var menu = dd.querySelector('.fc-dd-menu');
+        if (btn) btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var wasOpen = dd.classList.contains('open');
+          closeAllFcDd();
+          if (!wasOpen) dd.classList.add('open');
+        });
+        if (menu) menu.addEventListener('click', function (e) {
+          var opt = e.target && e.target.closest ? e.target.closest('.fc-dd-opt') : null;
+          if (!opt) return;
+          e.stopPropagation();
+          applyFcDdValue(dd, key, opt.getAttribute('data-val'), opt.textContent);
+          dd.classList.remove('open');
+        });
+      })(dds[di]);
+    }
     var ta = el('fc-text-edit');
     if (ta) ta.addEventListener('input', function () {
       state.textContent = ta.value;
       var stat = el('fc-text-stat');
       if (stat) stat.textContent = ta.value.length + ' 字符';
     });
-    var aud = el('fc-audio-preview');
-    if (aud) {
-      var shown = false;
-      var fillMeta = function () {
-        if (shown) return;
-        if (!(isFinite(aud.duration) && aud.duration > 0)) return;
-        shown = true;
-        var info = el('fc-audio-info');
-        if (!info) return;
-        var parts = ['时长 ' + fmtDuration(aud.duration)];
-        if (state.meta.sampleRate) parts.push(state.meta.sampleRate + ' Hz');
-        if (state.meta.channels) parts.push(state.meta.channels + ' 声道');
+    if (state.category === 'video') bindVideoPlayer();
+    var fpv = el('fc-font-preview');
+    if (fpv && state.meta.fontFamily) fpv.style.fontFamily = '"' + state.meta.fontFamily + '"';
+    var mel = el('fc-audio-preview');
+    if (mel) {
+      var fillMediaMeta = function () {
+        var info = el('fc-media-info');
+        if (!info || state.meta.durationText) return;
+        if (!(isFinite(mel.duration) && mel.duration > 0)) return;
+        var parts = ['时长 ' + fmtDuration(mel.duration)];
+        if (state.category === 'video' && mel.videoWidth) parts.push(mel.videoWidth + ' × ' + mel.videoHeight);
         parts.push('源格式 ' + (state.ext || '').toLowerCase());
         info.textContent = parts.join(' · ');
       };
-      aud.addEventListener('loadedmetadata', fillMeta);
+      mel.addEventListener('loadedmetadata', fillMediaMeta);
     }
   }
 
@@ -860,32 +945,20 @@
     if (state.busy) return;
     var isList = state.mode === 'multi';
     if (!isList && !state.file) return;
-    var isArc = !isList && state.category === 'archive';
     if (isList) {
       if (!state.files.length) { setStatus('请添加要打包的文件', ''); return; }
-      if (directMode) setStatus('直接转化已开启：点击压缩格式立即在第一个文件所在目录生成压缩包', '');
-      else if (!state.selectedTarget) setStatus('等待选择右侧的压缩格式', '');
-      else { var tp = findAnyTarget(state.selectedTarget); setStatus('已选择：' + (tp ? tp.name : state.selectedTarget) + '，点击「开始转化」保存', ''); }
+      setStatus(directMode ? '直接转化已开启：点击压缩格式立即在第一个文件所在目录生成压缩包' : '点击右侧压缩格式立即开始转换', '');
       return;
     }
-    if (isArc) {
-      if (directMode) setStatus('直接转化已开启：点击压缩格式立即在原文件目录生成压缩包', '');
-      else if (!state.selectedTarget) setStatus('等待选择右侧的压缩格式', '');
-      else { var ta = findAnyTarget(state.selectedTarget); setStatus('已选择：' + (ta ? ta.name : state.selectedTarget) + '，点击「开始转化」保存', ''); }
+    if (state.category === 'archive') {
+      setStatus(directMode ? '直接转化已开启：点击压缩格式立即在原文件目录生成压缩包' : '点击右侧压缩格式立即开始转换', '');
       return;
     }
     if (!targetList().length) {
       setStatus(state.category === 'other' ? '该文件类型暂不支持直接转换，可转成压缩包' : '', '');
       return;
     }
-    if (directMode) {
-      setStatus('直接转化已开启：点击右侧格式立即在原文件目录生成文件', '');
-    } else if (!state.selectedTarget) {
-      setStatus('等待选择右侧的输出格式', '');
-    } else {
-      var t = findAnyTarget(state.selectedTarget);
-      setStatus('已选择：' + (t ? t.name : state.selectedTarget) + '，点击「开始转化」保存', '');
-    }
+    setStatus(directMode ? '直接转化已开启：点击上方格式立即在原文件目录生成文件' : '点击右侧格式立即开始转换', '');
   }
 
   function renderLeft() {
@@ -901,90 +974,178 @@
     renderResult();
     updateStatusForMode();
   }
+  function buildDirectAreaHTML() {
+    var cat = state.category;
+    var icon = CAT_ICON[cat] || 'fa-file';
+    var html = '<div class="fc-direct-card">';
+    html += '<div class="fc-direct-file">' +
+      '<span class="fc-direct-ico"><i class="fa-solid ' + icon + '"></i></span>' +
+      '<div class="fc-direct-meta"><div class="fc-direct-name">' + esc(state.name) + '</div>' +
+      '<div class="fc-direct-sub">' + fmtSize(state.size) + ' · ' + esc(((state.displayExt || state.ext) || '未知').toLowerCase()) + ' · ' + (CAT_LABEL[cat] || '') + '</div></div>' +
+      '</div>';
+    if (cat !== 'archive') {
+      var targets = targetList();
+      if (cat === 'other') {
+        html += '<div class="fc-hint-box">该文件类型暂不支持直接转换，但可以将其打包为压缩包（见下方）。</div>';
+      } else if (targets.length) {
+        html += '<div class="fc-direct-sec-title">转换为</div>';
+        html += '<div class="fc-fmt-grid fc-big-grid">' + cardsHTML(targets, {}) + '</div>';
+      }
+      html += '<div class="fc-pack-title"><i class="fa-solid fa-file-zipper"></i>转成压缩包</div>';
+      html += '<div class="fc-fmt-grid fc-big-grid fc-pack-grid">' + cardsHTML(packTargetsForState(), { pack: true }) + '</div>';
+    } else {
+      html += '<div class="fc-pack-title fc-direct-first-title"><i class="fa-solid fa-file-zipper"></i>转成压缩包</div>';
+      html += '<div class="fc-fmt-grid fc-big-grid fc-pack-grid">' + cardsHTML(packTargetsForState(), { pack: true }) + '</div>';
+      if (state.ext === 'rar') html += '<div class="fc-cfg-hint">rar 仅支持作为输入解压后转换为其他格式（无法生成 rar 压缩包）。</div>';
+    }
+    html += '<div class="fc-direct-hint"><i class="fa-solid fa-bolt"></i>已开启直接转化：点击上方格式立即在原文件目录生成结果（不覆盖原文件，重名自动追加序号）。</div>';
+    html += '<div class="fc-status" id="fc-status"></div><div id="fc-result"></div></div>';
+    return html;
+  }
+
+  function updateTitle() {
+    var tw = document.querySelector('.fc-ws-title');
+    var hd = document.querySelector('.fc-ws-head');
+    if (!tw) return;
+    if (directMode && state.directDone) {
+      tw.textContent = '转化完成';
+      tw.classList.add('fc-title-done');
+      if (hd) hd.classList.add('fc-head-done');
+    } else {
+      tw.textContent = '作业上传系统 文件格式转化工具';
+      tw.classList.remove('fc-title-done');
+      if (hd) hd.classList.remove('fc-head-done');
+    }
+  }
+
+  function launchFireworks() {
+    var layer = el('fc-boom-layer');
+    if (!layer) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'fc-boom';
+    var colors = ['#ff5f5f', '#ffb347', '#ffe066', '#7ee081', '#5fb8ff', '#c07fff', '#ff9ff3'];
+    var W = window.innerWidth || 1366;
+    var H = window.innerHeight || 768;
+    var sx = Math.max(4, Math.min(12, W / 160));
+    var sy = Math.max(4, Math.min(12, H / 85));
+    var pSiz = Math.max(8, Math.min(15, Math.min(sx, sy) * 1.8));
+    for (var i = 0; i < 36; i++) {
+      var p = document.createElement('span');
+      p.style.position = 'absolute';
+      p.style.left = '50%';
+      p.style.bottom = '0px';
+      p.style.width = pSiz + 'px';
+      p.style.height = pSiz + 'px';
+      p.style.marginLeft = (-pSiz / 2) + 'px';
+      p.style.borderRadius = '50%';
+      p.style.background = colors[i % colors.length];
+      p.style.opacity = '1';
+      wrap.appendChild(p);
+      var side = Math.random() < 0.5 ? -1 : 1;
+      var T = 1600 + Math.random() * 700;
+      var up = (24 + Math.random() * 34) * sy;
+      var fall = (14 + Math.random() * 20) * sy;
+      var vx = side * (26 + Math.random() * 44) / T * sx;
+      var vy = 2 * up / T * (1 + Math.sqrt(1 + fall / up));
+      var g = vy * vy / (2 * up);
+      var kfs = [];
+      for (var j = 0; j <= 24; j++) {
+        var tj = j / 24;
+        var X = vx * tj * T;
+        var Y = vy * tj * T - 0.5 * g * tj * tj * T * T;
+        kfs.push({ transform: 'translate(' + X.toFixed(1) + 'px,' + (-Y).toFixed(1) + 'px)', opacity: tj < 0.8 ? 1 : Math.max(0, 1 - (tj - 0.8) / 0.2), offset: tj });
+      }
+      try { if (p.animate) p.animate(kfs, { duration: T, delay: Math.random() * 240, easing: 'linear', fill: 'forwards' }); }
+      catch (eFw) {}
+    }
+    layer.appendChild(wrap);
+    setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 2600);
+  }
+
+  function onDirectSuccess() {
+    if (!directMode) return;
+    state.directDone = true;
+    updateTitle();
+    launchFireworks();
+  }
+
   function renderWs() {
-    var rw = el('fc-right');
+    var em = el('fc-empty'), ws = el('fc-workspace');
+    if (em) em.style.display = 'none';
+    if (ws) ws.style.display = '';
+    var isDirectSingle = directMode && state.mode !== 'multi' && !!state.file;
+    var grid = el('fc-ws-grid'), da = el('fc-direct-area');
+    if (isDirectSingle) {
+      if (grid) grid.style.display = 'none';
+      if (da) {
+        da.style.display = '';
+        da.innerHTML = buildDirectAreaHTML();
+        bindDirectArea();
+      }
+      renderResult();
+      updateTitle();
+      updateStatusForMode();
+      return;
+    }
+    if (da) { da.style.display = 'none'; da.innerHTML = ''; }
+    if (grid) grid.style.display = '';
     renderLeft();
+    var rw = el('fc-right');
     if (rw) {
       rw.innerHTML = buildRightHTML();
       bindRight();
       renderResult();
     }
-    var em = el('fc-empty'), ws = el('fc-workspace');
-    if (em) em.style.display = 'none';
-    if (ws) ws.style.display = '';
+    updateTitle();
     updateStatusForMode();
+  }
+
+  function handleCardAreaClick(e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+    var card = target.closest('.fc-fmt-card');
+    if (card && !card.disabled) {
+      var key = card.getAttribute('data-key');
+      if (!key) return;
+      ensureIdleThen(function () {
+        var isPack = card.getAttribute('data-pack') === '1' || isPackKey(key);
+        state.selectedTarget = key;
+        if (isPack) runPack(key); else runConversion(key);
+      });
+      return;
+    }
+    var startBtn = target.closest('#fc-start-btn');
+    if (startBtn && !startBtn.disabled) {
+      if (!state.selectedTarget) return;
+      var selKey = state.selectedTarget;
+      ensureIdleThen(function () {
+        if (isPackKey(selKey)) runPack(selKey);
+        else runConversion(selKey);
+      });
+      return;
+    }
+    var openBtn = target.closest('#fc-open-folder');
+    if (openBtn && state.lastResult) {
+      var files = state.lastResult.files || [];
+      var pth = (files[0] && files[0].path) || state.lastResult.path;
+      if (pth && window.electronAPI && window.electronAPI.convertOpenFolder) {
+        window.electronAPI.convertOpenFolder(pth);
+      }
+    }
   }
 
   function bindRight() {
     var rw = el('fc-right');
     if (!rw || rw._fcBound) return;
     rw._fcBound = true;
-    rw.addEventListener('click', function (e) {
-      var target = e.target;
-      if (!target || !target.closest) return;
-      var card = target.closest('.fc-fmt-card');
-      if (card && !card.disabled) {
-        var key = card.getAttribute('data-key');
-        if (!key || state.busy) return;
-        var isPack = card.getAttribute('data-pack') === '1' || isPackKey(key);
-        if (directMode) {
-          if (isPack) runPack(key); else runConversion(key);
-        } else {
-          state.selectedTarget = key;
-          renderRight();
-        }
-        return;
-      }
-      var startBtn = target.closest('#fc-start-btn');
-      if (startBtn && !startBtn.disabled && !state.busy) {
-        if (state.outDirMode === 'custom' && !state.customDir) {
-          setStatus('请先选择输出文件夹', 'err');
-          return;
-        }
-        if (!state.selectedTarget) return;
-        if (isPackKey(state.selectedTarget)) runPack(state.selectedTarget);
-        else runConversion(state.selectedTarget);
-        return;
-      }
-      var openBtn = target.closest('#fc-open-folder');
-      if (openBtn && state.lastResult) {
-        var files = state.lastResult.files || [];
-        var pth = (files[0] && files[0].path) || state.lastResult.path;
-        if (pth && window.electronAPI && window.electronAPI.convertOpenFolder) {
-          window.electronAPI.convertOpenFolder(pth);
-        }
-      }
-    });
-    rw.addEventListener('change', function (e) {
-      var t = e.target;
-      if (t && t.id === 'fc-out-mode') {
-        var v = t.value || 'source';
-        if (v === 'custom') {
-          state.outDirMode = 'custom';
-          pickOutputDir(true);
-        } else {
-          state.outDirMode = v;
-          renderRight();
-        }
-      }
-    });
+    rw.addEventListener('click', handleCardAreaClick);
   }
 
-  async function pickOutputDir(autoStart) {
-    if (!window.electronAPI || !window.electronAPI.convertPickOutputDir) return;
-    var r = null;
-    try { r = await window.electronAPI.convertPickOutputDir(); } catch (e) {}
-    if (r && r.ok && r.path) {
-      state.customDir = r.path;
-      state.outDirMode = 'custom';
-    } else {
-      if (!state.customDir) state.outDirMode = 'source';
-    }
-    renderRight();
-    if (autoStart && state.selectedTarget && state.outDirMode === 'custom' && state.customDir) {
-      if (isPackKey(state.selectedTarget)) runPack(state.selectedTarget);
-      else runConversion(state.selectedTarget);
-    }
+  function bindDirectArea() {
+    var da = el('fc-direct-area');
+    if (!da || da._fcBound) return;
+    da._fcBound = true;
+    da.addEventListener('click', handleCardAreaClick);
   }
 
   /* ============ 文件载入 ============ */
@@ -999,7 +1160,7 @@
   async function loadFiles(list) {
     var arr = Array.prototype.slice.call(list || []).filter(Boolean);
     if (!arr.length) return;
-    if (state.busy) { notify('正在转化', '当前任务正在处理，请稍候再试', 'warning'); return; }
+    if (state.busy) { ensureIdleThen(function () { loadFiles(arr); }); return; }
     if (state.mode === 'multi') {
       var before = state.files.length;
       arr.forEach(addMultiFile);
@@ -1047,9 +1208,227 @@
     if (state.file && state.name === nameAt) renderLeft();
   }
 
+  function buildFcDdHTML(key, options, curVal) {
+    var curStr = String(curVal);
+    var curLabel = '';
+    var optsHtml = options.map(function (o) {
+      var selected = String(o.val) === curStr;
+      if (selected) curLabel = o.label;
+      return '<button type="button" class="fc-dd-opt' + (selected ? ' active' : '') + '" data-val="' + esc(o.val) + '">' + esc(o.label) + '</button>';
+    }).join('');
+    if (!curLabel) curLabel = options[0] ? options[0].label : '';
+    return '<div class="fc-dd" data-dd="' + key + '">' +
+      '<button type="button" class="fc-dd-btn"><span class="fc-dd-val">' + esc(curLabel) + '</span><i class="fa-solid fa-chevron-down"></i></button>' +
+      '<div class="fc-dd-menu">' + optsHtml + '</div>' +
+    '</div>';
+  }
+
+  function closeAllFcDd() {
+    var open = document.querySelectorAll('.fc-dd.open');
+    for (var i = 0; i < open.length; i++) open[i].classList.remove('open');
+  }
+
+  function applyFcDdValue(dd, key, val, text) {
+    var valEl = dd.querySelector('.fc-dd-val');
+    if (valEl) valEl.textContent = text || '';
+    var opts = dd.querySelectorAll('.fc-dd-opt');
+    for (var i = 0; i < opts.length; i++) opts[i].classList.toggle('active', opts[i].getAttribute('data-val') === String(val));
+    if (key === 'audio-rate') {
+      var rv = parseInt(val, 10);
+      state.audioRate = (rv === 44100 || rv === 48000) ? rv : 0;
+    } else if (key === 'audio-bitrate') {
+      var bv = parseInt(val, 10);
+      state.audioBitrate = (bv === 128 || bv === 192 || bv === 320) ? bv : 192;
+    }
+  }
+
+  function fmtVpTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var t = Math.floor(sec);
+    var h = Math.floor(t / 3600);
+    var m = Math.floor((t % 3600) / 60);
+    var s = t % 60;
+    return (h > 0 ? (h + ':' + String(m).padStart(2, '0')) : String(m)) + ':' + String(s).padStart(2, '0');
+  }
+
+  function buildInlineVideoPlayerHTML() {
+    var rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    var rateOpts = rates.map(function (r) {
+      return '<button type="button" class="vp-rate-option" data-rate="' + r + '">' + r + 'x</button>';
+    }).join('');
+    return '<div class="fc-vp" id="fc-vp">' +
+      '<div class="video-player-screen"><video id="fc-vp-video" playsinline preload="metadata" src="' + state.previewUrl + '"></video></div>' +
+      '<div class="video-player-controls">' +
+        '<input type="range" class="fc-vp-progress" id="fc-vp-progress" min="0" max="100" value="0" step="any" title="播放进度">' +
+        '<div class="video-player-controls-row">' +
+          '<div class="video-player-controls-left">' +
+            '<button type="button" class="video-player-btn" id="fc-vp-play" title="播放/暂停"><i class="fa-solid fa-play"></i></button>' +
+            '<span class="video-player-time"><span id="fc-vp-cur">0:00</span> / <span id="fc-vp-total">0:00</span></span>' +
+          '</div>' +
+          '<div class="video-player-controls-right">' +
+            '<div class="video-player-popup-wrap">' +
+              '<button type="button" class="video-player-btn" id="fc-vp-rate" title="播放速度"><i class="fa-solid fa-gauge-high"></i><span id="fc-vp-rate-text">1x</span></button>' +
+              '<div class="video-player-popup" id="fc-vp-rate-popup">' + rateOpts + '</div>' +
+            '</div>' +
+            '<div class="video-player-popup-wrap">' +
+              '<button type="button" class="video-player-btn" id="fc-vp-volume" title="音量"><i class="fa-solid fa-volume-high"></i></button>' +
+              '<div class="video-player-popup fc-vp-vol-popup" id="fc-vp-vol-popup">' +
+                '<i class="fa-solid fa-volume-low"></i>' +
+                '<input type="range" class="fc-vp-vol" id="fc-vp-vol" min="0" max="1" step="0.05" value="1" title="音量">' +
+              '</div>' +
+            '</div>' +
+            '<button type="button" class="video-player-btn" id="fc-vp-fullscreen" title="全屏"><i class="fa-solid fa-expand"></i></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function bindVideoPlayer() {
+    var root = el('fc-vp');
+    var v = el('fc-vp-video');
+    if (!root || !v) return;
+    var prog = el('fc-vp-progress');
+    var cur = el('fc-vp-cur'), total = el('fc-vp-total');
+    var playBtn = el('fc-vp-play');
+    var rateBtn = el('fc-vp-rate'), rateText = el('fc-vp-rate-text'), ratePopup = el('fc-vp-rate-popup');
+    var volBtn = el('fc-vp-volume'), volPopup = el('fc-vp-vol-popup'), volSlider = el('fc-vp-vol');
+    var fsBtn = el('fc-vp-fullscreen');
+    var setPlayIcon = function () {
+      var ic = playBtn && playBtn.querySelector('i');
+      if (ic) ic.className = 'fa-solid ' + (v.paused ? 'fa-play' : 'fa-pause');
+    };
+    var updateProg = function () {
+      var d = v.duration || 0;
+      if (cur) cur.textContent = fmtVpTime(v.currentTime);
+      if (total) total.textContent = fmtVpTime(isFinite(d) ? d : 0);
+      if (!prog) return;
+      if (d > 0) {
+        var playedPct = Math.min(100, (v.currentTime / d) * 100);
+        prog.value = String(playedPct);
+        prog.style.setProperty('--vp-played', playedPct.toFixed(2) + '%');
+        var bufEnd = 0;
+        try {
+          for (var i = 0; i < v.buffered.length; i++) {
+            if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) > bufEnd) bufEnd = v.buffered.end(i);
+          }
+          if (!bufEnd && v.buffered.length) bufEnd = v.buffered.end(v.buffered.length - 1);
+        } catch (eBuf) {}
+        prog.style.setProperty('--vp-buffered', Math.min(100, (bufEnd / d) * 100).toFixed(2) + '%');
+      }
+    };
+    var fillInfo = function () {
+      var info = el('fc-media-info');
+      if (!info || state.meta.durationText) return;
+      if (!(isFinite(v.duration) && v.duration > 0)) return;
+      var parts = ['时长 ' + fmtDuration(v.duration)];
+      if (v.videoWidth) parts.push(v.videoWidth + ' × ' + v.videoHeight);
+      parts.push('源格式 ' + (state.ext || '').toLowerCase());
+      info.textContent = parts.join(' · ');
+    };
+    var closePopups = function (except) {
+      var open = root.querySelectorAll('.video-player-popup.show');
+      for (var i = 0; i < open.length; i++) if (open[i] !== except) open[i].classList.remove('show');
+    };
+    v.addEventListener('loadedmetadata', function () { updateProg(); fillInfo(); });
+    v.addEventListener('durationchange', updateProg);
+    v.addEventListener('timeupdate', updateProg);
+    v.addEventListener('progress', updateProg);
+    v.addEventListener('play', setPlayIcon);
+    v.addEventListener('pause', setPlayIcon);
+    v.addEventListener('ended', setPlayIcon);
+    v.addEventListener('volumechange', function () {
+      var ic = volBtn && volBtn.querySelector('i');
+      if (ic) ic.className = 'fa-solid ' + (v.muted || v.volume === 0 ? 'fa-volume-xmark' : (v.volume < 0.5 ? 'fa-volume-low' : 'fa-volume-high'));
+      if (volSlider) volSlider.value = String(v.muted ? 0 : v.volume);
+    });
+    v.addEventListener('click', function () {
+      if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
+      else v.pause();
+    });
+    if (playBtn) playBtn.addEventListener('click', function () {
+      if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
+      else v.pause();
+    });
+    if (prog) prog.addEventListener('input', function () {
+      var d = v.duration || 0;
+      if (d <= 0) return;
+      var pct = parseFloat(prog.value) || 0;
+      v.currentTime = pct / 100 * d;
+      prog.style.setProperty('--vp-played', pct + '%');
+    });
+    if (ratePopup) ratePopup.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('.vp-rate-option') : null;
+      if (!b) return;
+      var r = parseFloat(b.getAttribute('data-rate')) || 1;
+      v.playbackRate = r;
+      if (rateText) rateText.textContent = r + 'x';
+      ratePopup.classList.remove('show');
+    });
+    if (rateBtn) rateBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      closePopups(ratePopup);
+      if (ratePopup) ratePopup.classList.toggle('show');
+    });
+    if (volBtn) volBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      closePopups(volPopup);
+      if (volPopup) volPopup.classList.toggle('show');
+    });
+    if (volPopup) volPopup.addEventListener('click', function (e) { e.stopPropagation(); });
+    if (volSlider) volSlider.addEventListener('input', function () {
+      var val = parseFloat(volSlider.value) || 0;
+      v.volume = val;
+      v.muted = val === 0;
+    });
+    if (fsBtn) fsBtn.addEventListener('click', function () {
+      try {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (root.requestFullscreen) root.requestFullscreen();
+      } catch (eFs) {}
+    });
+    var updateFsIcon = function () {
+      var ic = fsBtn && fsBtn.querySelector('i');
+      if (ic) ic.className = 'fa-solid ' + (document.fullscreenElement ? 'fa-compress' : 'fa-expand');
+    };
+    root.addEventListener('fullscreenchange', updateFsIcon);
+    root.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.video-player-popup-wrap')) return;
+      closePopups(null);
+    });
+  }
+
+  function fmtMediaProbeText(p, ext) {
+    var parts = [];
+    if (p.duration) parts.push('时长 ' + fmtDuration(p.duration));
+    if (p.hasVideo && p.width && p.height) parts.push(p.width + ' × ' + p.height);
+    if (p.videoCodec) parts.push('视频 ' + String(p.videoCodec).toLowerCase());
+    if (p.audioCodec) parts.push('音频 ' + String(p.audioCodec).toLowerCase());
+    if (p.sampleRate) parts.push(p.sampleRate + ' Hz');
+    if (p.channels) parts.push((p.channels === 1 ? '单声道' : (p.channels === 2 ? '双声道' : p.channels + ' 声道')));
+    parts.push('源格式 ' + String(ext || '').toLowerCase());
+    return parts.join(' · ');
+  }
+
+  async function fetchMediaProbe() {
+    if (!state.file || (state.category !== 'audio' && state.category !== 'video')) return;
+    var nameAt = state.name, pathAt = state.path, extAt = state.ext, catAt = state.category;
+    if (!pathAt || !window.electronAPI || !window.electronAPI.convertProbeMedia) return;
+    try {
+      var r = await window.electronAPI.convertProbeMedia({ inputPath: pathAt, ext: extAt });
+      if (!state.file || state.name !== nameAt || state.category !== catAt) return;
+      if (r && r.ok) {
+        state.meta.probe = r;
+        state.meta.durationText = fmtMediaProbeText(r, extAt);
+        var info = el('fc-media-info');
+        if (info) info.textContent = state.meta.durationText;
+      }
+    } catch (e) {}
+  }
+
   async function loadFile(file) {
     if (!file) return;
-    if (state.busy) { notify('正在转化', '当前文件正在转化，请稍候再试', 'warning'); return; }
+    if (state.busy) { ensureIdleThen(function () { loadFile(file); }); return; }
     resetState();
     state.file = file;
     state.name = file.name || 'file';
@@ -1076,19 +1455,29 @@
         state.meta._imgEl = img;
         state.meta.width = img.naturalWidth || 0;
         state.meta.height = img.naturalHeight || 0;
-      } else if (AUDIO_SRC[ext]) {
-        state.category = 'audio';
-        if (state.size > 1024 * 1024 * 1024) throw new Error('音频文件过大');
+      } else if (AUDIO_SRC[ext] || VIDEO_SRC[ext]) {
+        state.category = VIDEO_SRC[ext] ? 'video' : 'audio';
+        if (state.size > 4 * 1024 * 1024 * 1024) throw new Error('音视频文件过大（超过 4GB）');
+        state.previewUrl = URL.createObjectURL(file);
+      } else if (FONT_SRC[ext]) {
+        state.category = 'font';
+        if (state.size > 100 * 1024 * 1024) throw new Error('字体文件过大（超过 100MB）');
         state.previewUrl = URL.createObjectURL(file);
         try {
-          var ab = await file.arrayBuffer();
-          var ctx = new OfflineAudioContext(1, 1, 44100);
-          var decoded = await ctx.decodeAudioData(ab.slice(0));
-          state.meta.sampleRate = decoded.sampleRate;
-          state.meta.channels = decoded.numberOfChannels;
-          state.meta.durationText = '时长 ' + fmtDuration(decoded.duration) + ' · ' + decoded.sampleRate + ' Hz · ' + decoded.numberOfChannels + ' 声道（源格式 ' + ext.toLowerCase() + '）';
-        } catch (eDec) {
-          state.meta.durationText = '源格式 ' + ext.toLowerCase() + ' · 音频信息需在试听或转换时确认';
+          var headBuf = await file.slice(0, 8).arrayBuffer();
+          var hv = new Uint8Array(headBuf);
+          var magic4 = String.fromCharCode(hv[0], hv[1], hv[2], hv[3]);
+          var flavor = ((hv[4] << 24) | (hv[5] << 16) | (hv[6] << 8) | hv[7]) >>> 0;
+          if (magic4 === 'wOFF' || magic4 === 'wOF2') state.meta.fontSfntKind = flavor === 0x4F54544F ? 'otf' : 'ttf';
+          else state.meta.fontSfntKind = magic4 === 'OTTO' ? 'otf' : 'ttf';
+        } catch (eHead) { state.meta.fontSfntKind = ext === 'otf' ? 'otf' : 'ttf'; }
+        try {
+          var ffPreview = new FontFace('FcFont_' + Date.now() + '_' + Math.floor(Math.random() * 1e4), 'url("' + state.previewUrl + '")');
+          await ffPreview.load();
+          document.fonts.add(ffPreview);
+          state.meta.fontFamily = ffPreview.family;
+        } catch (eFont) {
+          state.meta.fontError = '浏览器无法加载该字体预览（不影响转换）';
         }
       } else if (TEXT_SRC[ext]) {
         state.category = 'text';
@@ -1108,6 +1497,7 @@
         state.category = 'other';
       }
       renderWs();
+      if (state.category === 'audio' || state.category === 'video') fetchMediaProbe();
       if (state.category === 'doc' || state.category === 'pdf' || state.category === 'sheet') fetchPreview();
     } catch (err) {
       state.error = (err && err.message) || String(err);
@@ -1116,8 +1506,68 @@
     }
   }
 
+  /* ============ 任务中断 / 开始提示 ============ */
+  var opSeq = 0;
+  var activeAbort = null;
+  var pendingBusyAction = null;
+
+  function plannedOutputName(inName, targetKey) {
+    var nm = String(inName || state.name || '');
+    var key = String(targetKey || '');
+    if (state.category === 'text' && TEXT_SUFFIX[key]) {
+      var ext = state.ext ? ('.' + state.ext) : '.txt';
+      return baseName(nm) + '_' + TEXT_SUFFIX[key] + ext;
+    }
+    return baseName(nm) + '.' + key;
+  }
+
+  function notifyConvertStart(inName, outName) {
+    try {
+      if (typeof window.showToast === 'function') window.showToast('开始转化', inName + ' -> ' + outName, 'info', 3000, false);
+      else notify('开始转化', inName + ' -> ' + outName, 'info');
+    } catch (e) {}
+  }
+
+  function abortCurrentOperation() {
+    opSeq++;
+    var fn = activeAbort;
+    activeAbort = null;
+    state.busy = false;
+    state.mediaJobId = '';
+    state.mediaTargetName = '';
+    var root = el('fc-root');
+    if (root) root.classList.remove('fc-busy');
+    var startBtn = el('fc-start-btn');
+    if (startBtn) startBtn.disabled = false;
+    if (fn) { try { fn(); } catch (e) {} }
+    setStatus('已结束上一个操作', '');
+  }
+
+  function ensureIdleThen(action) {
+    if (!state.busy) { action(); return; }
+    pendingBusyAction = action;
+    var triggerAbort = function () {
+      var act = pendingBusyAction;
+      pendingBusyAction = null;
+      abortCurrentOperation();
+      if (act) setTimeout(function () { try { act(); } catch (e) {} }, 30);
+    };
+    try {
+      if (typeof window.showToast === 'function') {
+        window.showToast('上一个任务仍在转化，请稍后...', '可点击下方按钮结束当前任务并开始新的转化', 'warning', 5000, false, { text: '结束上一个操作', callback: triggerAbort });
+      } else if (window.confirm('上一个任务仍在转化，请稍后...')) {
+        triggerAbort();
+      }
+    } catch (e) {}
+  }
+
   /* ============ 主进程转换 ============ */
   async function executeMainConversion(payload, t) {
+    var myOp = ++opSeq;
+    activeAbort = null;
+    var baseIn = payload.name || state.name || (state.files[0] && state.files[0].name) || '文件';
+    var inDisplay = (state.mode === 'multi' && state.files.length > 1) ? (baseIn + ' 等 ' + state.files.length + ' 个文件') : baseIn;
+    notifyConvertStart(inDisplay, plannedOutputName(baseIn, payload.target || ''));
     state.busy = true;
     state.error = '';
     var root = el('fc-root');
@@ -1130,6 +1580,8 @@
     try {
       if (!window.electronAPI || !window.electronAPI.convertDocument) throw new Error('当前环境不支持该转换');
       var res = await window.electronAPI.convertDocument(payload);
+      if (myOp !== opSeq) return;
+      if (res && res.canceled) { setStatus('已取消', ''); return; }
       if (!res || !res.ok) throw new Error((res && res.error) || '转换失败');
       var files = res.files || (res.path ? [{ path: res.path, dir: res.dir, name: res.name, size: res.size }] : []);
       if (!files.length) throw new Error('未生成输出文件');
@@ -1137,13 +1589,17 @@
       var msg = files.length > 1 ? ('共生成 ' + files.length + ' 个文件') : ('（' + fmtSize(files[0].size) + '）');
       setStatus('转换完成：' + t.name + ' ' + msg, 'ok');
       notify('转换完成', files.length > 1 ? (t.name + ' 已生成 ' + files.length + ' 个文件') : ((files[0].name || '') + ' 已保存到 ' + (files[0].dir || '原文件目录')), 'success');
+      onDirectSuccess();
     } catch (e) {
+      if (myOp !== opSeq) return;
       var emsg = (e && e.message) || String(e);
       state.error = emsg;
       setStatus('转换失败：' + emsg, 'err');
       notify('转换失败', emsg, 'error');
     } finally {
+      if (myOp !== opSeq) return;
       state.busy = false;
+      activeAbort = null;
       if (root) root.classList.remove('fc-busy');
       renderResult();
       var newStart = el('fc-start-btn');
@@ -1170,8 +1626,9 @@
       name: state.name,
       target: targetKey,
       text: editedText,
-      mode: directMode ? 'source' : (state.outDirMode || 'source'),
-      dir: state.customDir || ''
+      mode: 'source',
+      saveAs: (!directMode && state.saveAsOther) ? true : false,
+      dir: ''
     }, t);
   }
 
@@ -1184,8 +1641,9 @@
       notify('无法加密', '密码加密仅支持 zip / 7z 格式', 'warning');
       return;
     }
-    var mode = directMode ? 'source' : (state.outDirMode || 'source');
-    var dir = state.customDir || '';
+    var mode = 'source';
+    var dir = '';
+    var saveAs = (!directMode && state.saveAsOther) ? true : false;
     var payload;
     if (state.mode === 'multi') {
       if (!state.files.length) { setStatus('请先添加要打包的文件', 'err'); return; }
@@ -1199,6 +1657,7 @@
         name: state.files[0].name,
         target: targetKey,
         mode: mode,
+        saveAs: saveAs,
         dir: dir,
         outPassword: state.packPassword || ''
       };
@@ -1206,7 +1665,7 @@
       if (!state.path) { setStatus('未获取到文件路径，无法转换', 'err'); return; }
       payload = {
         inputPath: state.path, ext: state.ext, name: state.name, target: targetKey,
-        mode: mode, dir: dir,
+        mode: mode, saveAs: saveAs, dir: dir,
         password: state.extractPassword || '',
         outPassword: state.packPassword || ''
       };
@@ -1219,6 +1678,7 @@
         name: state.name,
         target: targetKey,
         mode: mode,
+        saveAs: saveAs,
         dir: dir,
         outPassword: state.packPassword || ''
       };
@@ -1226,60 +1686,82 @@
     return executeMainConversion(payload, t);
   }
 
-  async function runConversion(targetKey) {
+  var mediaJobSeq = 0;
+  var mediaDownloadingPromise = null;
+
+  async function ensureMediaFfmpegDownload() {
+    if (mediaDownloadingPromise) return mediaDownloadingPromise;
+    mediaDownloadingPromise = (async function () {
+      if (!window.electronAPI || !window.electronAPI.convertMediaDownload) return { ok: false, error: '当前环境不支持下载 ffmpeg 组件' };
+      try {
+        var r = await window.electronAPI.convertMediaDownload();
+        return r || { ok: false, error: '下载 ffmpeg 失败' };
+      } catch (e) {
+        return { ok: false, error: (e && e.message) || '下载 ffmpeg 失败' };
+      }
+    })();
+    try { return await mediaDownloadingPromise; } finally { mediaDownloadingPromise = null; }
+  }
+
+  async function runMediaConversion(targetKey) {
     if (state.busy || !state.file) return;
-    if (state.category === 'other') return;
-    if (isPackKey(targetKey)) return runPack(targetKey);
-    if (state.category === 'doc' || state.category === 'pdf' || state.category === 'sheet' || (state.category === 'text' && (targetKey === 'docx' || targetKey === 'doc' || targetKey === 'pdf'))) {
-      return runDocumentConversion(targetKey);
-    }
     var t = findTarget(targetKey);
     if (!t) return;
+    if (!state.path) { setStatus('未获取到文件路径，无法转换', 'err'); return; }
+    var myOp = ++opSeq;
     state.busy = true;
     state.error = '';
+    mediaJobSeq++;
+    var jobId = 'mj_' + Date.now() + '_' + mediaJobSeq;
+    activeAbort = function () { try { if (window.electronAPI && window.electronAPI.convertMediaCancel) window.electronAPI.convertMediaCancel(jobId); } catch (e) {} };
+    state.mediaJobId = jobId;
+    state.mediaTargetName = t.name;
     var root = el('fc-root');
     if (root) root.classList.add('fc-busy');
     var startBtn = el('fc-start-btn');
     if (startBtn) startBtn.disabled = true;
+    notifyConvertStart(state.name, plannedOutputName(state.name, targetKey));
     setStatus('正在转换为 ' + t.name + '…', 'busy');
+    var payload = {
+      inputPath: state.path, ext: state.ext, name: state.name,
+      category: state.category, target: targetKey,
+      audioRate: state.audioRate, audioBitrate: state.audioBitrate,
+      duration: (state.meta && state.meta.probe && state.meta.probe.duration) || 0,
+      mode: 'source', saveAs: (!directMode && state.saveAsOther) ? true : false, dir: '',
+      jobId: jobId
+    };
     try {
-      var outData = null, outName = '';
-      if (state.category === 'image') {
-        var ri = await convertImage(targetKey);
-        outName = ri.fileName;
-        var ab = await ri.blob.arrayBuffer();
-        outData = new Uint8Array(ab);
-      } else if (state.category === 'audio') {
-        var ra = await convertAudio();
-        outName = ra.fileName;
-        var ab2 = await ra.blob.arrayBuffer();
-        outData = new Uint8Array(ab2);
-      } else if (state.category === 'text') {
-        var rt = await convertText(targetKey);
-        outName = rt.fileName;
-        outData = rt.bytes;
+      if (!window.electronAPI || !window.electronAPI.convertMedia) throw new Error('当前环境不支持该转换');
+      var res = await window.electronAPI.convertMedia(payload);
+      if (myOp !== opSeq) return;
+      if (res && res.needFfmpeg) {
+        setStatus('首次转换需要下载 ffmpeg 组件…', 'busy');
+        notify('正在下载 ffmpeg', '首次使用音频/视频转换，正在从国内镜像下载组件（约 29MB）', 'info');
+        var dl = await ensureMediaFfmpegDownload();
+        if (myOp !== opSeq) return;
+        if (!dl || !dl.ok) throw new Error((dl && dl.error) || '下载 ffmpeg 失败');
+        setStatus('正在转换为 ' + t.name + '…', 'busy');
+        res = await window.electronAPI.convertMedia(payload);
+        if (myOp !== opSeq) return;
       }
-      if (!outData) throw new Error('未生成输出数据');
-      if (!window.electronAPI || !window.electronAPI.convertSaveFile) throw new Error('当前环境不支持保存文件');
-      var mode = directMode ? 'source' : (state.outDirMode || 'source');
-      var res = await window.electronAPI.convertSaveFile({
-        fileName: outName,
-        data: outData,
-        mode: mode,
-        dir: state.customDir || '',
-        inputPath: state.path || ''
-      });
-      if (!res || !res.ok) throw new Error((res && res.error) || '保存失败');
+      if (res && res.canceled) { setStatus('已取消', ''); return; }
+      if (!res || !res.ok) throw new Error((res && res.error) || '转换失败');
       state.lastResult = { path: res.path, dir: res.dir, name: res.name, size: res.size, target: t.name };
-      setStatus('转换完成：' + t.name + '（' + fmtSize(res.size || outData.length) + '）', 'ok');
-      notify('转换完成', (res.name || outName) + ' 已保存到 ' + (res.dir || '原文件目录'), 'success');
+      setStatus('转换完成：' + t.name + '（' + fmtSize(res.size || 0) + '）', 'ok');
+      notify('转换完成', (res.name || '') + ' 已保存到 ' + (res.dir || '原文件目录'), 'success');
+      onDirectSuccess();
     } catch (e) {
-      var msg = (e && e.message) || String(e);
-      state.error = msg;
-      setStatus('转换失败：' + msg, 'err');
-      notify('转换失败', msg, 'error');
+      if (myOp !== opSeq) return;
+      var emsg = (e && e.message) || String(e);
+      state.error = emsg;
+      setStatus('转换失败：' + emsg, 'err');
+      notify('转换失败', emsg, 'error');
     } finally {
+      if (myOp !== opSeq) return;
       state.busy = false;
+      activeAbort = null;
+      state.mediaJobId = '';
+      state.mediaTargetName = '';
       if (root) root.classList.remove('fc-busy');
       renderResult();
       var newStart = el('fc-start-btn');
@@ -1290,7 +1772,122 @@
     }
   }
 
-  window.openFormatConvert = function () {
+  async function runConversion(targetKey) {
+    if (state.busy || !state.file) return;
+    if (state.category === 'other') return;
+    if (isPackKey(targetKey)) return runPack(targetKey);
+    if (state.category === 'audio' || state.category === 'video') return runMediaConversion(targetKey);
+    if (state.category === 'doc' || state.category === 'pdf' || state.category === 'sheet' || (state.category === 'text' && (targetKey === 'docx' || targetKey === 'doc' || targetKey === 'pdf'))) {
+      return runDocumentConversion(targetKey);
+    }
+    var t = findTarget(targetKey);
+    if (!t) return;
+    var myOp = ++opSeq;
+    activeAbort = null;
+    state.busy = true;
+    state.error = '';
+    var root = el('fc-root');
+    if (root) root.classList.add('fc-busy');
+    var startBtn = el('fc-start-btn');
+    if (startBtn) startBtn.disabled = true;
+    var slowHint = (state.category === 'font' && targetKey === 'woff2') ? '（woff2转化逻辑较复杂，请耐心等待）' : '';
+    notifyConvertStart(state.name, plannedOutputName(state.name, targetKey));
+    setStatus('正在转换为 ' + t.name + '…' + slowHint, 'busy');
+    try {
+      var outData = null, outName = '';
+      if (state.category === 'image') {
+        var ri = await convertImage(targetKey);
+        if (myOp !== opSeq) return;
+        outName = ri.fileName;
+        var ab = await ri.blob.arrayBuffer();
+        if (myOp !== opSeq) return;
+        outData = new Uint8Array(ab);
+      } else if (state.category === 'font') {
+        if (!window.electronAPI || !window.electronAPI.convertFont) throw new Error('当前环境不支持字体转换');
+        var fontJobId = 'fj_' + Date.now() + '_' + myOp;
+        activeAbort = function () { try { if (window.electronAPI && window.electronAPI.convertFontCancel) window.electronAPI.convertFontCancel(fontJobId); } catch (e) {} };
+        var rf = await window.electronAPI.convertFont({ inputPath: state.path || '', ext: state.ext, name: state.name, target: targetKey, jobId: fontJobId });
+        if (myOp !== opSeq) return;
+        if (!rf || !rf.ok) throw new Error((rf && rf.error) || '字体转换失败');
+        outData = base64ToBytes(rf.base64);
+        outName = baseName(state.name) + '.' + targetKey;
+      } else if (state.category === 'text') {
+        var rt = await convertText(targetKey);
+        if (myOp !== opSeq) return;
+        outName = rt.fileName;
+        outData = rt.bytes;
+      }
+      if (myOp !== opSeq) return;
+      if (!outData) throw new Error('未生成输出数据');
+      if (!window.electronAPI || !window.electronAPI.convertSaveFile) throw new Error('当前环境不支持保存文件');
+      var saveAsFlag = (!directMode && state.saveAsOther) ? true : false;
+      var res = await window.electronAPI.convertSaveFile({
+        fileName: outName,
+        data: outData,
+        mode: 'source',
+        saveAs: saveAsFlag,
+        dir: '',
+        inputPath: state.path || ''
+      });
+      if (myOp !== opSeq) return;
+      if (res && res.canceled) { setStatus('已取消', ''); return; }
+      if (!res || !res.ok) throw new Error((res && res.error) || '保存失败');
+      state.lastResult = { path: res.path, dir: res.dir, name: res.name, size: res.size, target: t.name };
+      setStatus('转换完成：' + t.name + '（' + fmtSize(res.size || outData.length) + '）', 'ok');
+      notify('转换完成', (res.name || outName) + ' 已保存到 ' + (res.dir || '原文件目录'), 'success');
+      onDirectSuccess();
+    } catch (e) {
+      if (myOp !== opSeq) return;
+      var msg = (e && e.message) || String(e);
+      state.error = msg;
+      setStatus('转换失败：' + msg, 'err');
+      notify('转换失败', msg, 'error');
+    } finally {
+      if (myOp !== opSeq) return;
+      state.busy = false;
+      activeAbort = null;
+      if (root) root.classList.remove('fc-busy');
+      renderResult();
+      var newStart = el('fc-start-btn');
+      if (newStart) {
+        var st2 = state.selectedTarget ? findAnyTarget(state.selectedTarget) : null;
+        newStart.disabled = !state.selectedTarget || !!(st2 && st2.needWord && !state.officeWord);
+      }
+    }
+  }
+
+  try {
+    if (window.electronAPI && window.electronAPI.onMediaProgress) {
+      window.electronAPI.onMediaProgress(function (d) {
+        if (!d || !state.busy || !state.mediaTargetName || state.mediaJobId !== d.jobId) return;
+        var pct = (typeof d.percent === 'number') ? (' ' + d.percent + '%') : '';
+        setStatus('正在转换为 ' + state.mediaTargetName + '…' + pct, 'busy');
+      });
+    }
+  } catch (eP1) {}
+  try {
+    if (window.electronAPI && window.electronAPI.onMediaDownloadProgress) {
+      window.electronAPI.onMediaDownloadProgress(function (d) {
+        if (!state.busy || !d) return;
+        if (d.phase === 'download') {
+          var pct = (typeof d.percent === 'number') ? (' ' + Math.round(d.percent) + '%') : '';
+          setStatus('正在下载 ffmpeg 组件…' + pct + '（国内镜像）', 'busy');
+        } else if (d.phase === 'extract') {
+          setStatus('下载完成，正在解压 ffmpeg 组件…', 'busy');
+        } else if (d.phase === 'done') {
+          setStatus('ffmpeg 组件准备完成', 'busy');
+        } else if (d.note) {
+          setStatus('正在下载 ffmpeg 组件… ' + d.note, 'busy');
+        }
+      });
+    }
+  } catch (eP2) {}
+
+  try {
+    document.addEventListener('click', function () { closeAllFcDd(); });
+  } catch (eDd0) {}
+
+  window.openFormatConvert = function (files) {
     resetState();
     try { if (window.playSoundFx) window.playSoundFx('dialogIn'); } catch (e) {}
     renderShell();
@@ -1300,10 +1897,19 @@
           var ok = !!(r && r.ok !== false && r.word);
           if (state.officeWord !== ok) {
             state.officeWord = ok;
-            if (state.file || state.mode === 'multi') renderRight();
+            if (state.file || state.mode === 'multi') renderWs();
           }
         }).catch(function () {});
       }
     } catch (e) {}
+    try {
+      if (files && files.length) {
+        var arr = Array.prototype.slice.call(files);
+        setTimeout(function () { loadFiles(arr); }, 0);
+      }
+    } catch (eF) {}
+  };
+  window.openFormatConvertWithFiles = function (files) {
+    window.openFormatConvert(files);
   };
 })();

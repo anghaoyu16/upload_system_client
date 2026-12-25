@@ -9,7 +9,7 @@ const archiveTool = require('./archive_tool');
 
 let _readZip = null;
 function readZipLazy() {
-    if (!_readZip) _readZip = require('./forge_install').readZip;
+    if (!_readZip) _readZip = require('../minecraft_install/forge_install').readZip;
     return _readZip;
 }
 

@@ -74,8 +74,11 @@ function rmDirQuiet(d) {
 function sevenZipPath() {
     const cands = [
         path.join(__dirname, '7za.exe'),
+        path.join(__dirname, '..', '..', '7za.exe'),
+        process.resourcesPath ? path.join(process.resourcesPath, '7za.exe') : '',
         process.execPath ? path.join(path.dirname(process.execPath), '7za.exe') : '',
-        path.join(__dirname, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe')
+        path.join(__dirname, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe'),
+        path.join(__dirname, '..', '..', 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe')
     ].filter(Boolean);
     for (const c of cands) {
         try { if (fs.existsSync(c)) return c; } catch (e) {}

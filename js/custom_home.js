@@ -4465,6 +4465,167 @@
     });
   }
 
+  /* ===== 自定义主页整页文件拖放 ===== */
+  var chDropModalEsc = null;
+
+  function chDropHasFiles(e) {
+    try {
+      var dt = e.dataTransfer;
+      if (!dt) return false;
+      if (dt.types) { for (var i = 0; i < dt.types.length; i++) if (dt.types[i] === 'Files') return true; }
+      return false;
+    } catch (err) { return false; }
+  }
+
+  function chDropInExcluded(e) {
+    var t = e.target;
+    if (t && t.nodeType === 3) t = t.parentNode;
+    if (!t || !t.closest) return false;
+    return !!t.closest('.ch-grid-card[data-type="work-tree"], .ch-grid-card[data-type="resource-tree"]');
+  }
+
+  function chDropOverlay() {
+    var ov = document.getElementById('ch-drop-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'ch-drop-overlay';
+      ov.className = 'ch-drop-overlay';
+      ov.innerHTML = '<div class="ch-drop-overlay-inner"><i class="fa-solid fa-file-arrow-down"></i><span>松开以选择打开方式</span></div>';
+      document.body.appendChild(ov);
+    }
+    return ov;
+  }
+
+  function chDropOverlayShow(show) {
+    var ov = chDropOverlay();
+    if (show) ov.classList.add('show'); else ov.classList.remove('show');
+  }
+
+  function chCloseDropModal() {
+    var m = document.getElementById('ch-drop-modal');
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+    if (chDropModalEsc) { try { document.removeEventListener('keydown', chDropModalEsc); } catch (e) {} chDropModalEsc = null; }
+  }
+
+  function chShowDropModal(files, paths, isModpack) {
+    chCloseDropModal();
+    try { if (window.playSoundFx) window.playSoundFx('dialogIn'); } catch (e) {}
+    var mask = document.createElement('div');
+    mask.id = 'ch-drop-modal';
+    mask.className = 'ch-drop-modal';
+    var nameText = files.length > 1 ? (files[0].name + ' 等 ' + files.length + ' 个文件') : (files[0].name || '');
+    var opts = '';
+    if (isModpack) {
+      opts += '<button type="button" class="ch-drop-opt" data-act="modpack">' +
+        '<span class="ch-drop-opt-left"><i class="fa-solid fa-cube"></i><span>导入Minecraft整合包</span></span>' +
+        '<i class="fa-solid fa-arrow-right ch-drop-opt-arrow"></i>' +
+      '</button>';
+    }
+    opts += '<button type="button" class="ch-drop-opt" data-act="convert">' +
+      '<span class="ch-drop-opt-left"><i class="fa-solid fa-arrows-rotate"></i><span>格式转化</span></span>' +
+      '<i class="fa-solid fa-arrow-right ch-drop-opt-arrow"></i>' +
+    '</button>';
+    opts += '<button type="button" class="ch-drop-opt" data-act="submit">' +
+      '<span class="ch-drop-opt-left"><i class="fa-solid fa-upload"></i><span>提交作业</span></span>' +
+      '<i class="fa-solid fa-arrow-right ch-drop-opt-arrow"></i>' +
+    '</button>';
+    mask.innerHTML = '<div class="ch-drop-dialog" role="dialog" aria-modal="true">' +
+      '<div class="ch-drop-title">要怎么打开该文件?</div>' +
+      '<div class="ch-drop-file">' + chEsc(nameText) + '</div>' +
+      '<div class="ch-drop-opts">' + opts + '</div>' +
+    '</div>';
+    mask.addEventListener('click', function (e) {
+      if (e.target === mask) { chCloseDropModal(); try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (err) {} }
+    });
+    mask.querySelectorAll('.ch-drop-opt').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var act = btn.getAttribute('data-act');
+        chCloseDropModal();
+        try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (err) {}
+        var firstPath = paths && paths[0] ? paths[0] : '';
+        if (act === 'modpack') {
+          if (!firstPath) { toast('提示', '未获取到文件路径', 'warning', 3000, false); return; }
+          if (typeof window.mlaImportModpackFile === 'function') window.mlaImportModpackFile(firstPath);
+          else toast('提示', '当前环境不支持导入整合包', 'warning', 3000, true);
+        } else if (act === 'convert') {
+          try { if (typeof window.switchPage === 'function') window.switchPage('widgets'); } catch (err2) {}
+          setTimeout(function () {
+            if (typeof window.openFormatConvertWithFiles === 'function') window.openFormatConvertWithFiles(files);
+            else if (typeof window.openFormatConvert === 'function') window.openFormatConvert();
+          }, 0);
+        } else if (act === 'submit') {
+          if (files.length > 1) toast('提示', '提交作业仅处理第一个文件', 'info', 3000, false);
+          if (!firstPath) { toast('提示', '未获取到文件路径', 'warning', 3000, false); return; }
+          if (typeof window.handleSubmitFromExplorer === 'function') window.handleSubmitFromExplorer(firstPath);
+          else toast('提示', '当前环境不支持提交作业', 'warning', 3000, true);
+        }
+      });
+    });
+    document.body.appendChild(mask);
+    chDropModalEsc = function (e) {
+      if (e.key === 'Escape') {
+        chCloseDropModal();
+        try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (err) {}
+      }
+    };
+    document.addEventListener('keydown', chDropModalEsc);
+  }
+
+  function chHandleHomeDropFiles(files, paths) {
+    var first = files[0];
+    var low = String(first.name || '').toLowerCase();
+    var extM = low.match(/\.[^.]+$/);
+    var ext = extM ? extM[0] : '';
+    if (ext === '.mrpack') { chShowDropModal(files, paths, true); return; }
+    if (ext === '.zip' && typeof API.mcParseModpack === 'function' && paths[0]) {
+      API.mcParseModpack(paths[0]).then(function (res) {
+        chShowDropModal(files, paths, !!(res && res.ok && res.info));
+      }).catch(function () {
+        chShowDropModal(files, paths, false);
+      });
+      return;
+    }
+    chShowDropModal(files, paths, false);
+  }
+
+  function chBindFileDrop(pageEl) {
+    if (!pageEl || pageEl.dataset.chFileDropBound) return;
+    pageEl.dataset.chFileDropBound = '1';
+    pageEl.addEventListener('dragenter', function (e) {
+      if (!chDropHasFiles(e)) return;
+      if (chDropInExcluded(e)) { chDropOverlayShow(false); return; }
+      e.preventDefault();
+      chDropOverlayShow(true);
+    });
+    pageEl.addEventListener('dragover', function (e) {
+      if (!chDropHasFiles(e)) return;
+      if (chDropInExcluded(e)) { chDropOverlayShow(false); return; }
+      e.preventDefault();
+      try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+      chDropOverlayShow(true);
+    });
+    pageEl.addEventListener('dragleave', function (e) {
+      if (!chDropHasFiles(e)) return;
+      var rt = e.relatedTarget;
+      if (rt && pageEl.contains(rt) && !chDropInExcluded(e)) return;
+      chDropOverlayShow(false);
+    });
+    pageEl.addEventListener('drop', function (e) {
+      if (!chDropHasFiles(e)) return;
+      if (chDropInExcluded(e)) { chDropOverlayShow(false); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      chDropOverlayShow(false);
+      var files = e.dataTransfer && e.dataTransfer.files ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+      if (!files.length) return;
+      var paths = files.map(function (f) {
+        try { return API.getFilePath ? (API.getFilePath(f) || f.path || '') : (f.path || ''); } catch (err) { return f.path || ''; }
+      });
+      chHandleHomeDropFiles(files, paths);
+    });
+  }
+
   function render() {
     var el = root();
     if (!el) return;
@@ -4477,6 +4638,7 @@
       new MutationObserver(function () { chUpdateEmpty(); }).observe(el, { childList: true });
     }
     var pageEl = document.getElementById('page-custom-home');
+    if (pageEl) chBindFileDrop(pageEl);
     if (pageEl && !pageEl.dataset.chFit) {
       pageEl.dataset.chFit = '1';
       var mo = new MutationObserver(function () {

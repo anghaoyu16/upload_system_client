@@ -11,10 +11,12 @@ const https = require('https');
 const { exec, spawn, execFile } = require('child_process');
 const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
-const { installForge } = require('./forge_install');
-const { parseModrinthPack, installModrinthPack } = require('./modpack_install');
-const formatOffice = require('./format_office');
-const archiveTool = require('./archive_tool');
+const { installForge } = require('./js/minecraft_install/forge_install');
+const { parseModrinthPack, installModrinthPack } = require('./js/minecraft_install/modpack_install');
+const formatOffice = require('./js/convert_tools/format_office');
+const archiveTool = require('./js/convert_tools/archive_tool');
+const mediaConvert = require('./js/convert_tools/media_convert');
+const fontConvert = require('./js/convert_tools/font_convert');
 const os = require('os');
 
 let mainWindow = null;
@@ -6764,6 +6766,44 @@ if (process.argv.includes('--hidden')) {
                     files.push({ path: finalPath, dir: outDir, name: finalName, size: o.buffer.length });
                 }
                 return { ok: true, files: files, path: files[0].path, dir: files[0].dir, name: files[0].name, size: files[0].size, note: res.note || '' };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-font', async (event, payload) => {
+            try {
+                payload = payload || {};
+                const inputPath = String(payload.inputPath || '');
+                if (!inputPath || !fs.existsSync(inputPath)) return { ok: false, error: '文件不存在' };
+                const r = await fontConvert.convertFontFile(inputPath, String(payload.target || ''), payload.ext, payload.jobId || '');
+                if (!r || !r.ok) return { ok: false, error: (r && r.error) || '字体转换失败' };
+                return { ok: true, base64: r.buffer.toString('base64'), size: r.buffer.length };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-font-cancel', async (event, jobId) => {
+            try { return { ok: fontConvert.cancelFontJob(String(jobId || '')) }; } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-media-cancel', async (event, jobId) => {
+            try { return { ok: mediaConvert.cancelMedia(String(jobId || '')) }; } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-probe-media', async (event, payload) => {
+            try { return await mediaConvert.probe(payload || {}); } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-media-download', async (event) => {
+            try {
+                const r = await mediaConvert.downloadFfmpeg((info) => { try { event.sender.send('convert-media-download-progress', info || {}); } catch (e) {} });
+                return r || { ok: false, error: '下载失败' };
+            } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+        });
+        ipcMain.handle('convert-media', async (event, payload) => {
+            try {
+                payload = payload || {};
+                return await mediaConvert.convertMedia(payload, {
+                    onProgress: (info) => { try { event.sender.send('convert-media-progress', info || {}); } catch (e) {} },
+                    showSaveDialog: async (defaultPath) => {
+                        const sd = await dialog.showSaveDialog(mainWindow, { title: '另存为', defaultPath: defaultPath });
+                        if (sd.canceled || !sd.filePath) return '';
+                        return sd.filePath;
+                    }
+                });
             } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
         });
         ipcMain.handle('read-image-file', async (event, srcPath) => {

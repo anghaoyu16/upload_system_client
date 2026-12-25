@@ -2376,3 +2376,22 @@ body.with-bg .ch-music-btns button:hover {
 body.with-bg .ch-music-bar {
   background: linear-gradient(90deg, color-mix(in srgb, var(--theme, #2a5298) 50%, #fff 10%), var(--theme, #2a5298));
 }
+/* ===== 自定义主页整页文件拖放 ===== */
+.ch-drop-overlay { position: fixed; inset: 0; z-index: 9990; display: none; align-items: center; justify-content: center; pointer-events: none; background: rgba(0, 0, 0, .18); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.ch-drop-overlay.show { display: flex; }
+.ch-drop-overlay-inner { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 46px; border: 2px dashed var(--theme, #409eff); border-radius: 18px; background: rgba(28, 32, 40, .92); color: #fff; font-size: 16px; font-weight: 800; box-shadow: 0 12px 40px rgba(0, 0, 0, .28); }
+.ch-drop-overlay-inner i { font-size: 34px; color: var(--theme, #409eff); }
+.ch-drop-modal { position: fixed; inset: 0; z-index: 9995; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: chDropFadeIn .16s ease-out; }
+@keyframes chDropFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.ch-drop-dialog { width: min(420px, calc(100vw - 48px)); padding: 24px 22px 20px; border-radius: 18px; background: rgba(28, 32, 40, .52); -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 18px 60px rgba(0, 0, 0, .45); animation: chDropPop .2s cubic-bezier(.2, 1.25, .4, 1); }
+@keyframes chDropPop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.ch-drop-title { color: #fff; font-size: 21px; font-weight: 800; letter-spacing: .5px; text-align: center; line-height: 1.4; }
+.ch-drop-file { color: rgba(255, 255, 255, .62); font-size: 12px; text-align: center; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-drop-opts { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.ch-drop-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .08); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #fff; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; transition: transform .15s, border-color .15s, background .15s, box-shadow .15s; text-align: left; }
+.ch-drop-opt:hover { border-color: var(--theme, #409eff); background: rgba(255, 255, 255, .12); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+.ch-drop-opt:active { transform: translateY(0); }
+.ch-drop-opt-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ch-drop-opt-left i:first-child { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--theme, #409eff); background: rgba(255, 255, 255, .1); flex: 0 0 26px; }
+.ch-drop-opt-arrow { font-size: 12px; color: rgba(255, 255, 255, .55); flex: 0 0 auto; transition: transform .15s, color .15s; }
+.ch-drop-opt:hover .ch-drop-opt-arrow { transform: translateX(3px); color: var(--theme, #409eff); }
