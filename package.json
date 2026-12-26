@@ -32,7 +32,8 @@
       "!native/**",
       "!UploadContextMenu.dll",
       "!UploadContextMenu.ini",
-      "!7za.exe"
+      "!7za.exe",
+      "!file_icon.ico"
     ],
     "extraFiles": [
       {
@@ -42,6 +43,10 @@
       {
         "from": "7za.exe",
         "to": "7za.exe"
+      },
+      {
+        "from": "file_icon.ico",
+        "to": "file_icon.ico"
       }
     ],
     "extraResources": [
@@ -86,6 +91,7 @@
     "auto-launch": "^5.0.6",
     "easemob-websdk": "^4.15.1",
     "iconv-lite": "^0.7.2",
+    "js-yaml": "^4.1.1",
     "three": "^0.160.0",
     "wawoff2": "^2.0.1",
     "zstd-codec": "^0.1.5"

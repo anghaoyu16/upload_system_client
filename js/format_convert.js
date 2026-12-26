@@ -58,7 +58,8 @@
     { key: 'png', ext: '.png', name: 'png', desc: '无损 · 支持透明', icon: 'fa-image' },
     { key: 'jpg', ext: '.jpg', name: 'jpg', desc: '通用 · 体积小', icon: 'fa-file-image' },
     { key: 'webp', ext: '.webp', name: 'webp', desc: '高压缩 · 支持透明', icon: 'fa-images' },
-    { key: 'bmp', ext: '.bmp', name: 'bmp', desc: '无压缩 · 位图', icon: 'fa-file-image' }
+    { key: 'bmp', ext: '.bmp', name: 'bmp', desc: '无压缩 · 位图', icon: 'fa-file-image' },
+    { key: 'ico', ext: '.ico', name: 'ico', desc: 'ICO 图标 · 多尺寸 16~256', icon: 'fa-image' }
   ];
   var AUDIO_TARGETS = [
     { key: 'mp3', ext: '.mp3', name: 'mp3', desc: '通用 · 高兼容有损', icon: 'fa-music' },
@@ -348,6 +349,103 @@
     return new Blob([buf], { type: 'image/bmp' });
   }
 
+  /* ============ ICO 图标编码（16~128 BMP 帧 + 256 PNG 帧） ============ */
+  function buildIcoDibFrame(imageData, size) {
+    var pixels = imageData.data;
+    var rowBytes = size * 4;
+    var maskRow = Math.ceil(size / 32) * 4;
+    var maskLen = maskRow * size;
+    var buf = new ArrayBuffer(40 + rowBytes * size + maskLen);
+    var dv = new DataView(buf);
+    dv.setUint32(0, 40, true);
+    dv.setInt32(4, size, true);
+    dv.setInt32(8, size * 2, true);
+    dv.setUint16(12, 1, true);
+    dv.setUint16(14, 32, true);
+    dv.setUint32(16, 0, true);
+    dv.setUint32(20, rowBytes * size + maskLen, true);
+    var out = new Uint8Array(buf);
+    var off = 40;
+    for (var y = size - 1; y >= 0; y--) {
+      var idx = y * size * 4;
+      for (var x = 0; x < size; x++) {
+        var i = idx + x * 4;
+        out[off++] = pixels[i + 2];
+        out[off++] = pixels[i + 1];
+        out[off++] = pixels[i];
+        out[off++] = pixels[i + 3];
+      }
+    }
+    var maskBase = 40 + rowBytes * size;
+    for (var row = 0; row < size; row++) {
+      var my = size - 1 - row;
+      var mOff = maskBase + row * maskRow;
+      for (var mx = 0; mx < size; mx++) {
+        var alpha = pixels[(my * size + mx) * 4 + 3];
+        if (alpha < 128) out[mOff + (mx >> 3)] |= (0x80 >> (mx & 7));
+      }
+    }
+    return out;
+  }
+
+  async function encodeIcoBlob(img) {
+    var w0 = img.naturalWidth || img.width || 0;
+    var h0 = img.naturalHeight || img.height || 0;
+    if (!w0 || !h0) throw new Error('无法读取图片尺寸');
+    var sizes = [16, 32, 48, 64, 128, 256];
+    var frames = [];
+    for (var si = 0; si < sizes.length; si++) {
+      var sz = sizes[si];
+      var canvas = document.createElement('canvas');
+      canvas.width = sz;
+      canvas.height = sz;
+      var ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, sz, sz);
+      var scale = Math.min(sz / w0, sz / h0);
+      var dw = Math.max(1, Math.round(w0 * scale));
+      var dh = Math.max(1, Math.round(h0 * scale));
+      ctx.imageSmoothingEnabled = true;
+      try { ctx.imageSmoothingQuality = 'high'; } catch (eSm) {}
+      ctx.drawImage(img, Math.floor((sz - dw) / 2), Math.floor((sz - dh) / 2), dw, dh);
+      if (sz === 256) {
+        var pngBlob = await new Promise(function (resolve, reject) {
+          canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error('ICO 图标编码失败')); }, 'image/png');
+        });
+        var pngBuf = new Uint8Array(await pngBlob.arrayBuffer());
+        frames.push({ size: sz, data: pngBuf });
+      } else {
+        frames.push({ size: sz, data: buildIcoDibFrame(ctx.getImageData(0, 0, sz, sz), sz) });
+      }
+    }
+    var count = frames.length;
+    var headerSize = 6 + 16 * count;
+    var total = headerSize;
+    for (var fi = 0; fi < count; fi++) total += frames[fi].data.length;
+    var outBuf = new Uint8Array(total);
+    var dv = new DataView(outBuf.buffer);
+    dv.setUint16(0, 0, true);
+    dv.setUint16(2, 1, true);
+    dv.setUint16(4, count, true);
+    var dirOff = 6;
+    var dataOff = headerSize;
+    for (var i = 0; i < count; i++) {
+      var fr = frames[i];
+      var dim = fr.size >= 256 ? 0 : fr.size;
+      outBuf[dirOff] = dim;
+      outBuf[dirOff + 1] = dim;
+      outBuf[dirOff + 2] = 0;
+      outBuf[dirOff + 3] = 0;
+      dv.setUint16(dirOff + 4, 1, true);
+      dv.setUint16(dirOff + 6, 32, true);
+      dv.setUint32(dirOff + 8, fr.data.length, true);
+      dv.setUint32(dirOff + 12, dataOff, true);
+      outBuf.set(fr.data, dataOff);
+      dataOff += fr.data.length;
+      dirOff += 16;
+    }
+    return new Blob([outBuf], { type: 'image/x-icon' });
+  }
+
   /* ============ 音频处理 ============ */
   function encodeWavBlob(buffer) {
     var chans = Math.min(2, Math.max(1, buffer.numberOfChannels));
@@ -383,6 +481,10 @@
     var h = img.naturalHeight || img.height || 0;
     if (!w || !h) throw new Error('无法读取图片尺寸');
     if (w * h > 100000000) throw new Error('图片尺寸过大，暂不支持');
+    if (targetKey === 'ico') {
+      var icoBlob = await encodeIcoBlob(img);
+      return { blob: icoBlob, fileName: baseName(state.name) + '.ico' };
+    }
     var canvas = document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     var ctx = canvas.getContext('2d');
@@ -723,7 +825,7 @@
           '<div class="fc-panel-title">配置</div>' +
           '<div class="fc-cfg-row"><label>JPG / WebP 质量</label><div class="fc-range-wrap"><input type="range" id="fc-quality" min="30" max="100" step="1" value="' + (state.imageQuality || 85) + '"><span id="fc-quality-val">' + (state.imageQuality || 85) + '</span></div></div>' +
           '<div class="fc-cfg-row"><label>转为 JPG / BMP 时的透明填充色</label><input type="color" id="fc-bgcolor" value="' + esc(state.imageBg || '#ffffff') + '"></div>' +
-          '<div class="fc-cfg-hint">PNG / WebP 保留透明通道；JPG / BMP 无透明通道，透明区域将填充上述颜色。GIF 仅取首帧，SVG / ICO 会先栅格化为像素图。</div>' +
+          '<div class="fc-cfg-hint">PNG / WebP / ICO 保留透明通道；JPG / BMP 无透明通道，透明区域将填充上述颜色。GIF 仅取首帧，SVG / ICO 会先栅格化为像素图。输出 ICO 会生成 16 / 32 / 48 / 64 / 128 / 256 多尺寸图标（按比例居中，透明底）。</div>' +
         '</div>';
     } else if (cat === 'audio' || cat === 'video') {
       var isVid = cat === 'video';
@@ -788,7 +890,7 @@
       html +=
         '<div class="fc-panel fc-error-panel">' +
           '<div class="fc-error-title"><i class="fa-solid fa-triangle-exclamation"></i> 暂不支持该文件格式的直接转换：' + esc((state.ext || '未知').toLowerCase()) + '</div>' +
-          '<div class="fc-supported">当前支持：<br>图片：png / jpg / jpeg / webp / bmp / gif / ico / svg / avif（输出 png / jpg / webp / bmp）<br>字体：ttf / otf / woff / woff2（TTF 输出 ttf/woff/woff2，OTF 输出 otf/woff/woff2，轮廓间不互换）<br>音频：mp3 / wav / ogg / opus / flac / m4a / aac / wma / ac3 / aiff / amr（输出 mp3 / wav / flac / ogg / opus / m4a / aac）<br>视频：mp4 / mov / mkv / webm / avi / flv / wmv / ts / mpg / 3gp 等（输出 mp4 / mkv / mov / webm / avi / flv / ts，也可提取音频）<br>文本：txt / csv / json / xml / md / html / 日志 / 配置 / 代码文件（输出 utf-8 / gbk / utf-16le，以及 docx / doc / pdf）<br>文档/PDF：doc / docx / rtf / pdf 互转<br>表格：csv / tsv / xlsx / xls 互转<br>压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.bz2 / tar.zst / gz / bz2 / xz / zst / lzma / cab / zipx / jar / apk / odt / epub 等（rar / cab / lzma / zipx / 分卷等仅输入解压）<br>该文件仍可在右侧「转成压缩包」。</div>' +
+          '<div class="fc-supported">当前支持：<br>图片：png / jpg / jpeg / webp / bmp / gif / ico / svg / avif（输出 png / jpg / webp / bmp / ico）<br>字体：ttf / otf / woff / woff2（TTF 输出 ttf/woff/woff2，OTF 输出 otf/woff/woff2，轮廓间不互换）<br>音频：mp3 / wav / ogg / opus / flac / m4a / aac / wma / ac3 / aiff / amr（输出 mp3 / wav / flac / ogg / opus / m4a / aac）<br>视频：mp4 / mov / mkv / webm / avi / flv / wmv / ts / mpg / 3gp 等（输出 mp4 / mkv / mov / webm / avi / flv / ts，也可提取音频）<br>文本：txt / csv / json / xml / md / html / 日志 / 配置 / 代码文件（输出 utf-8 / gbk / utf-16le，以及 docx / doc / pdf）<br>文档/PDF：doc / docx / rtf / pdf 互转<br>表格：csv / tsv / xlsx / xls 互转<br>压缩包：zip / 7z / rar / tar / tar.gz / tar.xz / tar.bz2 / tar.zst / gz / bz2 / xz / zst / lzma / cab / zipx / jar / apk / odt / epub 等（rar / cab / lzma / zipx / 分卷等仅输入解压）<br>该文件仍可在右侧「转成压缩包」。</div>' +
         '</div>';
     }
     html += buildPasswordPanelHTML();

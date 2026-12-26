@@ -2360,9 +2360,12 @@
     if (!card || !card.isConnected) return;
     var api = window.electronAPI || API;
     if (!api || !api.getSystemInfo) return;
+    if (card.__sysPending) return;
     if (!card.__sysLast) card.__sysLast = {};
     var last = card.__sysLast;
+    card.__sysPending = true;
     api.getSystemInfo().then(function (info) {
+      card.__sysPending = false;
       if (!card.isConnected) return;
       var cid = card.dataset.cardId;
       if (!info || info.error) return;
@@ -2392,7 +2395,7 @@
       chSysSet('sys-mem-' + cid, last.memPct != null ? last.memPct : 0, last.memTxt != null ? last.memTxt : '--');
       chSysSet('sys-disk-' + cid, last.diskPct != null ? last.diskPct : 0, last.diskTxt != null ? last.diskTxt : '--');
       chSysSet('sys-net-' + cid, last.netPct != null ? last.netPct : 0, last.netTxt != null ? last.netTxt : '--');
-    }).catch(function () {});
+    }).catch(function () { card.__sysPending = false; });
   }
   function chFmtBytes(n) {
     if (!n || n <= 0) return '0 B';

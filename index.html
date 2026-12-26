@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="css/minecraft_launcher.css">
   <link rel="stylesheet" href="css/custom_home.css">
   <link rel="stylesheet" href="css/widgets.css">
+  <link rel="stylesheet" href="css/vpn.css">
   <link rel="stylesheet" href="css/survey.css">
   <link rel="stylesheet" href="js/xterm/xterm.css">
   <link rel="stylesheet" href="static/css/fontawesome-all.min.css">
@@ -95,6 +96,7 @@
       <div class="sidebar-nav">
         <button class="sidebar-btn active" data-page="home" title="主页"><i class="fa-solid fa-house"></i></button>
         <button class="sidebar-btn" data-page="custom-home" title="自定义主页" style="display:none"><i class="fa-solid fa-object-group"></i></button>
+        <button class="sidebar-btn" data-page="vpn" title="VPN" style="display:none"><i class="fa-solid fa-sitemap"></i></button>
         <button class="sidebar-btn" data-page="search" title="搜索作业"><i class="fa-solid fa-magnifying-glass"></i></button>
         <button class="sidebar-btn" data-page="games" title="游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
         <button class="sidebar-btn spin-720" data-page="minecraft" title="Minecraft 启动器" style="display:none"><i class="fa-solid fa-compass"></i></button>
@@ -1215,7 +1217,7 @@
             <div class="settings-item">
               <div>
                 <div class="settings-label"><i class="fa-solid fa-image"></i> 设为默认文件查看器</div>
-                <div class="settings-desc">注册为 png/jpg/jpeg/gif/webp/bmp 等图片格式的默认打开程序</div>
+                <div class="settings-desc">注册为 png/jpg/jpeg/gif/webp/bmp/ico 等图片格式的默认打开程序</div>
               </div>
               <button class="btn btn-outline btn-sm" id="register-image-viewer-btn">设为默认文件查看器</button>
             </div>
@@ -1238,6 +1240,16 @@
             </div>
             </div>
             <div class="settings-panel" id="panel-window">
+            <div class="settings-item">
+              <div>
+                <div class="settings-label">显示帧率</div>
+                <div class="settings-desc">在标题栏前进按钮右侧实时显示当前帧率(FPS)</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-fps-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
             <div class="settings-item">
               <div>
                 <div class="settings-label">使用高性能模式</div>
@@ -1377,6 +1389,16 @@
               </div>
               <label class="switch">
                 <input type="checkbox" id="show-custom-home-tab-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-sitemap"></i> 显示 VPN 标签页</div>
+                <div class="settings-desc">在侧边栏显示 VPN 图标</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="show-vpn-tab-toggle">
                 <span class="slider"></span>
               </label>
             </div>
@@ -1583,16 +1605,6 @@
             </div>
             </div>
             <div class="settings-panel" id="panel-developer">
-            <div class="settings-item">
-              <div>
-                <div class="settings-label">显示帧率</div>
-                <div class="settings-desc">在标题栏前进按钮右侧实时显示当前帧率(FPS)</div>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="show-fps-toggle">
-                <span class="slider"></span>
-              </label>
-            </div>
             <div class="settings-item">
               <div>
                 <div class="settings-label">背景全透明</div>
@@ -2305,6 +2317,9 @@
         <div class="ch-grid" id="custom-home-root"></div>
         <button type="button" class="ch-add-btn" id="ch-add-btn" title="添加卡片"><i class="fa-solid fa-plus"></i></button>
       </div>
+      <div class="page" id="page-vpn">
+        <div class="vpn-shell" id="vpn-shell"></div>
+      </div>
       <div class="ch-add-wrap" id="ch-add-wrap">
         <div class="ch-add-header"><span>添加卡片</span><button type="button" class="ch-add-close" id="ch-add-close"><i class="fa-solid fa-xmark"></i></button></div>
         <div class="ch-add-list" id="ch-add-list"></div>
@@ -2377,6 +2392,7 @@
           </div>
           <div class="file-viewer-screen" id="file-viewer-body">
             <img id="file-viewer-img" alt="">
+            <div class="fv-info" id="fv-info" style="display:none;"></div>
             <div id="file-viewer-placeholder">等待打开图片文件...</div>
           </div>
         </div>
@@ -2729,6 +2745,7 @@
   <script src="js/custom_home.js"></script>
   <script src="js/widgets.js"></script>
   <script src="js/format_convert.js"></script>
+  <script src="js/vpn.js"></script>
   <script src="js/survey.js"></script>
   <script type="module" src="js/mmd.js"></script>
 

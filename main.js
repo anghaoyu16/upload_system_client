@@ -17,6 +17,7 @@ const formatOffice = require('./js/convert_tools/format_office');
 const archiveTool = require('./js/convert_tools/archive_tool');
 const mediaConvert = require('./js/convert_tools/media_convert');
 const fontConvert = require('./js/convert_tools/font_convert');
+const vpnController = require('./js/net_tools/vpn_controller');
 const os = require('os');
 
 let mainWindow = null;
@@ -992,49 +993,229 @@ ipcMain.handle('storage-clear-cache', () => clearAppCache());
 
 // ---- 自定义主页: 系统信息 / AI CLI 会话 ----
 const chShells = new Map();
-let chSysCache = { t: 0, data: null };
-function chGetSystemInfo() {
-    const nowC = Date.now();
-    if (chSysCache.data && nowC - chSysCache.t < 1000) {
-        return Promise.resolve(JSON.parse(JSON.stringify(chSysCache.data)));
+let chSysRaw = null;
+let chSysPoller = null;
+let chSysLastSpawn = 0;
+let chSysPollerWaiters = [];
+
+function chSysBuildBase() {
+    const memTotal = os.totalmem(), memFree = os.freemem(), memUsed = memTotal - memFree;
+    return {
+        memory: { total: memTotal, used: memUsed, free: memFree, usagePercent: memTotal > 0 ? parseFloat((memUsed / memTotal * 100).toFixed(1)) : 0 },
+        cpu: { usage: 0, cores: os.cpus().length },
+        disk: [], network: null
+    };
+}
+
+function chSysApplySample(base, j) {
+    if (!j || typeof j !== 'object') return base;
+    base.cpu.usage = j.cpu != null ? Number(j.cpu) || 0 : 0;
+    base.diskRead = j.dr != null ? Number(j.dr) || 0 : 0;
+    base.diskActive = j.dt != null ? Number(j.dt) || 0 : 0;
+    let disks = j.disks;
+    if (disks && !Array.isArray(disks)) disks = [disks];
+    if (Array.isArray(disks) && disks.length) {
+        base.disk = disks.map((d) => ({ fs: d.fs, mount: d.fs, size: d.size, used: d.used, use: d.use }));
+    } else {
+        base.disk = [];
     }
+    const netBytes = j.net != null ? Number(j.net) || 0 : 0;
+    base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计', speed: j.spd != null ? Number(j.spd) || 0 : 0 };
+    return base;
+}
+
+function chSysPollerCommand() {
+    return [
+        "$ErrorActionPreference='SilentlyContinue';",
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;",
+        "$spd=@(Get-CimInstance Win32_NetworkAdapter|Where-Object {$_.NetEnabled -eq $true -and $_.Speed -gt 0 -and $_.Speed -lt 4294967295}|Measure-Object -Property Speed -Sum).Sum;",
+        "if(-not $spd){$spd=0};",
+        "$lastDs=@();$loop=0;",
+        "while($true){",
+        "$sw=[System.Diagnostics.Stopwatch]::StartNew();",
+        "$cp=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor|Where-Object Name -eq '_Total'|Select-Object -First 1;",
+        "$rvc=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface|ForEach-Object {$_.BytesReceivedPersec+$_.BytesSentPersec}|Measure-Object -Sum);",
+        "$pdt=Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk|Where-Object Name -eq '_Total'|Select-Object -First 1;",
+        "if(($loop % 5) -eq 0){$lastDs=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'|ForEach-Object{if($_.Size -gt 0){[PSCustomObject]@{fs=$_.DeviceID;size=[math]::Round($_.Size,0);used=[math]::Round($_.Size-$_.FreeSpace,0);use=[math]::Round(($_.Size-$_.FreeSpace)/$_.Size*100,1)}}})};",
+        "$dr=0;$dt=0;if($pdt){$dr=[math]::Round($pdt.DiskReadBytesPersec,0);$dt=[math]::Round($pdt.PercentDiskTime,1)};",
+        "$obj=[PSCustomObject]@{cpu=if($cp){[math]::Round($cp.PercentProcessorTime,1)}else{0};net=if($rvc.Sum){[math]::Round($rvc.Sum,0)}else{0};dr=$dr;dt=$dt;spd=[math]::Round($spd,0);disks=@($lastDs)};",
+        "[Console]::Out.WriteLine(($obj|ConvertTo-Json -Compress -Depth 3));",
+        "[Console]::Out.Flush();",
+        "$loop++;",
+        "$wait=1000-$sw.ElapsedMilliseconds;if($wait -lt 100){$wait=100};",
+        "Start-Sleep -Milliseconds $wait;",
+        "}"
+    ].join(' ');
+}
+
+function chSysStopPoller() {
+    const p = chSysPoller;
+    chSysPoller = null;
+    if (p) { try { p.kill(); } catch (e) {} }
+}
+
+function chSysEnsurePoller() {
+    const now = Date.now();
+    if (chSysPoller && chSysPoller.exitCode == null && !chSysPoller.killed) {
+        if (chSysRaw && now - chSysRaw.t > 12000) {
+            try { chSysPoller.kill(); } catch (e) {}
+            chSysPoller = null;
+        } else {
+            return chSysPoller;
+        }
+    }
+    if (now - chSysLastSpawn < 2000) return chSysPoller;
+    chSysLastSpawn = now;
+    try {
+        const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', chSysPollerCommand()], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        chSysPoller = child;
+        let buf = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+            buf += chunk;
+            const lines = buf.split(/\r?\n/);
+            buf = lines.pop() || '';
+            for (const raw of lines) {
+                const line = raw.trim();
+                if (!line || line.charAt(0) !== '{') continue;
+                let j;
+                try { j = JSON.parse(line); } catch (e) { continue; }
+                chSysRaw = { t: Date.now(), j: j };
+                const ws = chSysPollerWaiters;
+                chSysPollerWaiters = [];
+                for (const w of ws) { try { w(j); } catch (e) {} }
+            }
+        });
+        child.stderr.on('data', () => {});
+        const onGone = () => { if (chSysPoller === child) chSysPoller = null; };
+        child.on('exit', onGone);
+        child.on('error', onGone);
+        return child;
+    } catch (e) {
+        chSysPoller = null;
+        return null;
+    }
+}
+
+function chGetSystemInfo() {
+    const now = Date.now();
+    const fresh = chSysRaw && now - chSysRaw.t < 6000;
+    chSysEnsurePoller();
+    if (fresh) return Promise.resolve(chSysApplySample(chSysBuildBase(), chSysRaw.j));
     return new Promise((resolve) => {
-        try {
-            const memTotal = os.totalmem(), memFree = os.freemem(), memUsed = memTotal - memFree;
-            const base = {
-                memory: { total: memTotal, used: memUsed, free: memFree, usagePercent: memTotal > 0 ? parseFloat((memUsed / memTotal * 100).toFixed(1)) : 0 },
-                cpu: { usage: 0, cores: os.cpus().length },
-                disk: [], network: null
-            };
-            const psCmd = '$cp=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;' +
-                '$rvc=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue|ForEach-Object { $_.BytesReceivedPersec + $_.BytesSentPersec }|Measure-Object -Sum);' +
-                '$spd=@(Get-CimInstance Win32_NetworkAdapter -ErrorAction SilentlyContinue|Where-Object {$_.NetEnabled -eq $true -and $_.Speed -gt 0 -and $_.Speed -lt 4294967295}|Measure-Object -Property Speed -Sum).Sum;' +
-                '$ds=Get-CimInstance Win32_LogicalDisk -Filter \'DriveType=3\' | ForEach-Object { if($_.Size -gt 0){ [PSCustomObject]@{fs=$_.DeviceID;size=[math]::Round($_.Size,0);used=[math]::Round($_.Size-$_.FreeSpace,0);use=[math]::Round(($_.Size-$_.FreeSpace)/$_.Size*100,1)} } };' +
-                '$pdt=Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction SilentlyContinue|Where-Object Name -eq \'_Total\'|Select-Object -First 1;$dr=0;$dt=0;if($pdt){$dr=[math]::Round($pdt.DiskReadBytesPersec,0);$dt=[math]::Round($pdt.PercentDiskTime,1)};' +
-                '[PSCustomObject]@{cpu=if($cp){[math]::Round($cp.PercentProcessorTime,1)}else{0};net=if($rvc.Sum){[math]::Round($rvc.Sum,0)}else{0};dr=$dr;dt=$dt;spd=if($spd){[math]::Round($spd,0)}else{0};disks=@($ds)}|ConvertTo-Json -Compress -Depth 3 -ErrorAction SilentlyContinue';
-            exec('powershell -NoProfile -Command "' + psCmd + '"', { windowsHide: true, timeout: 8000 }, (err, stdout) => {
-                if (err || !stdout) { resolve(base); return; }
-                let line = stdout.trim().split(/\r?\n/).pop();
-                while (line && line.indexOf('{') < 0) { stdout = stdout.replace(line, ''); line = stdout.trim().split(/\r?\n/).pop(); }
-                if (!line) { resolve(base); return; }
-                const j = JSON.parse(line);
-                base.cpu.usage = j.cpu || 0;
-                base.diskRead = j.dr || 0;
-                base.diskActive = j.dt != null ? j.dt : 0;
-                if (Array.isArray(j.disks) && j.disks.length) {
-                    base.disk = j.disks.map((d) => ({ fs: d.fs, mount: d.fs, size: d.size, used: d.used, use: d.use }));
-                } else {
-                    base.disk = [];
-                }
-                const netBytes = j.net || 0;
-                base.network = { rx_bytes: netBytes, tx_bytes: 0, iface: '总计', speed: j.spd || 0 };
-                chSysCache = { t: Date.now(), data: base };
-                resolve(base);
-            });
-        } catch (e) { resolve({ error: e.message }); }
+        let done = false;
+        const waiter = function (j) {
+            if (done) return;
+            done = true;
+            const base = chSysBuildBase();
+            chSysApplySample(base, j || (chSysRaw && chSysRaw.j));
+            resolve(base);
+        };
+        chSysPollerWaiters.push(waiter);
+        setTimeout(() => {
+            if (done) return;
+            const i = chSysPollerWaiters.indexOf(waiter);
+            if (i >= 0) chSysPollerWaiters.splice(i, 1);
+            waiter(chSysRaw && chSysRaw.j);
+        }, 4000);
     });
 }
 ipcMain.handle('get-system-info', () => chGetSystemInfo());
+app.on('before-quit', () => { chSysStopPoller(); });
+process.on('exit', () => { if (chSysPoller) { try { chSysPoller.kill(); } catch (e) {} } });
+
+// ---- 网络与VPN（mihomo 内核）----
+function vpnBroadcast(channel, data) {
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch (e) {}
+}
+function vpnApplyAppProxy(proxyRules) {
+    return new Promise((resolve) => {
+        try {
+            const ses = session.defaultSession;
+            if (!ses) return resolve({ ok: false, error: 'session 不可用' });
+            const rules = String(proxyRules || '').trim();
+            const cfg = rules ? { proxyRules: rules, proxyBypassRules: '<local>' } : { mode: 'system' };
+            ses.setProxy(cfg).then(() => {
+                try { ses.closeAllConnections(); } catch (e) {}
+                resolve({ ok: true });
+            }).catch((e) => resolve({ ok: false, error: (e && e.message) || String(e) }));
+        } catch (e) { resolve({ ok: false, error: (e && e.message) || String(e) }); }
+    });
+}
+vpnController.setEmitter(vpnBroadcast);
+app.on('before-quit', () => { try { vpnController.shutdown(); } catch (e) {} });
+process.on('exit', () => { try { vpnController.shutdown(); } catch (e) {} });
+function vpnWrap(fn) {
+    return async (...args) => {
+        try { return await fn(...args); } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+    };
+}
+ipcMain.handle('vpn-status', vpnWrap(async () => vpnController.getStatus()));
+ipcMain.handle('vpn-core-ensure', vpnWrap(async () => vpnController.ensureCore()));
+ipcMain.handle('vpn-core-pick', vpnWrap(async () => {
+    const r = await dialog.showOpenDialog(mainWindow, {
+        title: '选择 mihomo / Clash 内核可执行文件',
+        properties: ['openFile'],
+        filters: [{ name: '内核可执行文件', extensions: ['exe'] }, { name: '所有文件', extensions: ['*'] }]
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+    return vpnController.setCoreFile(r.filePaths[0]);
+}));
+ipcMain.handle('vpn-start', vpnWrap(async () => vpnController.startCore()));
+ipcMain.handle('vpn-stop', vpnWrap(async () => vpnController.stopCore()));
+ipcMain.handle('vpn-restart', vpnWrap(async () => vpnController.restartCore()));
+ipcMain.handle('vpn-profiles', vpnWrap(async () => vpnController.listProfiles()));
+ipcMain.handle('vpn-profile-import', vpnWrap(async () => {
+    const r = await dialog.showOpenDialog(mainWindow, {
+        title: '导入 Clash 配置',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Clash / YAML 配置', extensions: ['yaml', 'yml', 'txt'] }, { name: '所有文件', extensions: ['*'] }]
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+    const added = [], errors = [];
+    for (const fp of r.filePaths) {
+        try { added.push(vpnController.importProfileFile(fp)); } catch (e) { errors.push(path.basename(fp) + '：' + ((e && e.message) || e)); }
+    }
+    const st = vpnController.getStatus();
+    if (added.length && !st.settings.activeProfile) { try { await vpnController.selectProfile(added[0].id); } catch (e) {} }
+    return { ok: added.length > 0, added: added.map((p) => ({ id: p.id, name: p.name })), errors };
+}));
+ipcMain.handle('vpn-profile-add-url', vpnWrap(async (event, payload) => {
+    payload = payload || {};
+    const entry = await vpnController.addProfileUrl(payload.url, payload.name);
+    return { ok: true, profile: { id: entry.id, name: entry.name } };
+}));
+ipcMain.handle('vpn-profile-update', vpnWrap(async (event, id) => vpnController.updateProfileUrl(String(id || ''))));
+ipcMain.handle('vpn-profile-select', vpnWrap(async (event, id) => vpnController.selectProfile(String(id || ''))));
+ipcMain.handle('vpn-profile-delete', vpnWrap(async (event, id) => {
+    vpnController.deleteProfile(String(id || ''));
+    const st = vpnController.getStatus();
+    if (st.running) { const r = await vpnController.restartCore(); if (r && !r.ok) return { ok: false, error: r.error || '配置已删除，但重启内核失败' }; }
+    return { ok: true };
+}));
+ipcMain.handle('vpn-proxies', vpnWrap(async () => vpnController.getProxies()));
+ipcMain.handle('vpn-select-proxy', vpnWrap(async (event, payload) => {
+    payload = payload || {};
+    return vpnController.selectProxy(String(payload.group || ''), String(payload.name || ''));
+}));
+ipcMain.handle('vpn-proxy-delay', vpnWrap(async (event, payload) => {
+    payload = payload || {};
+    return vpnController.proxyDelay(String(payload.name || ''), { group: !!payload.group, url: payload.url, timeout: payload.timeout });
+}));
+ipcMain.handle('vpn-rules', vpnWrap(async () => vpnController.getRules()));
+ipcMain.handle('vpn-set-mode', vpnWrap(async (event, mode) => vpnController.setMode(String(mode || ''))));
+ipcMain.handle('vpn-connections-close', vpnWrap(async (event, id) => vpnController.closeConnection(String(id || ''))));
+ipcMain.handle('vpn-connections-close-all', vpnWrap(async () => vpnController.closeAllConnections()));
+ipcMain.handle('vpn-system-proxy', vpnWrap(async (event, enable) => vpnController.setSystemProxy(!!enable)));
+ipcMain.handle('vpn-app-proxy', vpnWrap(async (event, enable) => vpnController.setAppProxy(!!enable)));
+ipcMain.handle('vpn-settings-save', vpnWrap(async (event, patch) => vpnController.updateSettings(patch || {})));
+ipcMain.handle('vpn-logs-get', vpnWrap(async () => ({ ok: true, logs: vpnController.getLogs() })));
+ipcMain.handle('vpn-open-dir', vpnWrap(async () => {
+    const dir = path.join(app.getPath('userData'), 'vpn');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    await shell.openPath(dir);
+    return { ok: true, dir: dir };
+}));
 
 ipcMain.handle('shell-spawn', async (event, opt) => {
     try {
@@ -1806,7 +1987,7 @@ ipcMain.handle('games-pick-icon', async () => {
 });
 // ======== 文件查看器：图片扩展名匹配辅助 ========
 const VIDEO_FILE_RE = /\.(mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
-const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|ico|mp4|webm|mkv|mov|avi|wmv|flv|m4v|3gp|ogv)$/i;
 
 let pendingSubmitInited = false;
 let pendingSubmitFile = null;
@@ -5059,14 +5240,31 @@ ipcMain.handle('get-pending-submit-file', () => getPendingSubmitFile());
 ipcMain.handle('clear-pending-submit-file', () => { pendingSubmitInited = true; pendingSubmitFile = null; return true; });
 
 // ======== 文件查看器：注册图片格式关联（HKCU, 无需管理员） ========
+function resolveViewerIconPath() {
+    const ordered = [];
+    if (app && app.isPackaged) {
+        try { ordered.push(path.join(path.dirname(process.execPath), 'file_icon.ico')); } catch (e) {}
+        try { if (process.resourcesPath) ordered.push(path.join(process.resourcesPath, 'file_icon.ico')); } catch (e) {}
+        try { ordered.push(path.join(__dirname, 'file_icon.ico')); } catch (e) {}
+    } else {
+        try { ordered.push(path.join(__dirname, 'file_icon.ico')); } catch (e) {}
+        try { ordered.push(path.join(path.dirname(process.execPath), 'file_icon.ico')); } catch (e) {}
+    }
+    for (const c of ordered) {
+        try { if (c && fs.existsSync(c)) return c; } catch (e) {}
+    }
+    return '';
+}
+
 ipcMain.handle('register-image-file-viewer', async () => {
     const exePath = process.execPath;
     const exeName = path.basename(exePath, '.exe');
     const appName = '作业上传系统';
     const progId = 'UploadSystemImageViewer';
     const capPath = 'Software\\Clients\\StartMenuInternet\\' + appName + '\\Capabilities';
-    const extensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
+    const extensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico'];
     const errors = [];
+    const viewerIcon = resolveViewerIconPath() || exePath;
 
     const runReg = (cmd) => new Promise((resolve) => {
         console.log('[Main] REG:', cmd);
@@ -5089,13 +5287,15 @@ ipcMain.handle('register-image-file-viewer', async () => {
         for (const ext of extensions) {
             regCmds.push(`reg add "HKCU\\${capPath}\\FileAssociations" /v ".${ext}" /d "${progId}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\OpenWithProgids" /v "${progId}" /t REG_NONE /d "" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\SupportedTypes" /v ".${ext}" /d "" /f`);
         }
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 图片查看器" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 图片查看器" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
 
         for (const cmd of regCmds) {
             await runReg(cmd);
@@ -5131,6 +5331,7 @@ ipcMain.handle('register-video-file-viewer', async () => {
     const capPath = 'Software\\Clients\\StartMenuInternet\\' + appName + '\\Capabilities';
     const extensions = ['mp4', 'webm', 'mkv', 'mov', 'avi', 'wmv', 'flv', 'm4v', '3gp', 'ogv'];
     const errors = [];
+    const viewerIcon = resolveViewerIconPath() || exePath;
 
     const runReg = (cmd) => new Promise((resolve) => {
         console.log('[Main] REG:', cmd);
@@ -5153,13 +5354,15 @@ ipcMain.handle('register-video-file-viewer', async () => {
         for (const ext of extensions) {
             regCmds.push(`reg add "HKCU\\${capPath}\\FileAssociations" /v ".${ext}" /d "${progId}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\OpenWithProgids" /v "${progId}" /t REG_NONE /d "" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\SupportedTypes" /v ".${ext}" /d "" /f`);
         }
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 视频播放器" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 视频播放器" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${exePath}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
 
         for (const cmd of regCmds) {
             await runReg(cmd);
@@ -5503,6 +5706,14 @@ if (process.argv.includes('--hidden')) {
         createWindow();
         createTray();
         Menu.setApplicationMenu(null);
+
+        // VPN：仅当内核文件存在时随程序自动启动，并保持常驻直到退出程序
+        try { vpnController.setAppProxyHook(vpnApplyAppProxy); } catch (e) {}
+        setTimeout(function () {
+            try {
+                if (vpnController.resolveCore()) vpnController.startCore().catch(function () {});
+            } catch (e) {}
+        }, 2500);
 
         // 若之前启用过“右键菜单上传作业”，启动后稍延再写注册表与开关标志；已注册应用扩展时不会启动 PowerShell
         setTimeout(function () {
@@ -6809,11 +7020,21 @@ if (process.argv.includes('--hidden')) {
         ipcMain.handle('read-image-file', async (event, srcPath) => {
             if (!srcPath || !fs.existsSync(srcPath)) return { error: '图片文件不存在' };
             try {
+                const fileSize = fs.statSync(srcPath).size;
                 const ext = (path.extname(srcPath) || '.png').toLowerCase();
                 const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.bmp': 'image/bmp', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+                if (ext === '.ico') {
+                    try {
+                        const icoImg = nativeImage.createFromPath(srcPath);
+                        if (icoImg && !icoImg.isEmpty()) {
+                            const pngBuf = icoImg.toPNG();
+                            if (pngBuf && pngBuf.length) return { success: true, dataUrl: 'data:image/png;base64,' + pngBuf.toString('base64'), size: fileSize, ext: ext.replace('.', '') };
+                        }
+                    } catch (eIco) {}
+                }
                 const mime = mimeMap[ext] || 'application/octet-stream';
                 const data = fs.readFileSync(srcPath);
-                return { success: true, dataUrl: 'data:' + mime + ';base64,' + data.toString('base64') };
+                return { success: true, dataUrl: 'data:' + mime + ';base64,' + data.toString('base64'), size: fileSize, ext: ext.replace('.', '') };
             } catch (e) {
                 return { error: '读取失败: ' + e.message };
             }

@@ -4712,6 +4712,28 @@ body.with-bg .rdp-container {
   text-align: center;
   padding: 16px;
 }
+.fv-info {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 6;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .58);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: .2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .3);
+}
 
 /* ===== 视频播放器 (Video Player) ===== */
 #page-video-player.active { display: flex; flex-direction: column; }

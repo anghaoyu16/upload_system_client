@@ -1286,6 +1286,7 @@
       initXxt();
     }
     if (page === 'python') { initPythonPage(); }
+    if (page === 'vpn') { try { if (typeof window.vpnPageActivate === 'function') window.vpnPageActivate(); } catch (e) {} }
     if (page === 'mmd') { if (window.MMDViewer) window.MMDViewer.init($('page-mmd')); }
   }
 
@@ -11460,6 +11461,13 @@
       applySidebarVisibility();
     });
 
+    $('show-vpn-tab-toggle').checked = showVpnTab;
+    $('show-vpn-tab-toggle').addEventListener('change', () => {
+      showVpnTab = $('show-vpn-tab-toggle').checked;
+      localStorage.setItem('showVpnTab', showVpnTab);
+      applySidebarVisibility();
+    });
+
     $('show-appearance-tab-toggle').checked = showAppearanceTab;
     $('show-appearance-tab-toggle').addEventListener('change', () => {
       showAppearanceTab = $('show-appearance-tab-toggle').checked;
@@ -13483,6 +13491,7 @@
   var fileViewerZoom = 100;
   var fileViewerCurrentPath = null;
   var fileViewerReturnPage = 'home';
+  var fileViewerMeta = { size: 0, ext: '' };
   var fileViewerPanX = 0, fileViewerPanY = 0;
   var fileViewerDragging = false, fileViewerDragStartX = 0, fileViewerDragStartY = 0, fileViewerDragOrgX = 0, fileViewerDragOrgY = 0;
   function applyFileViewerTransform() {
@@ -13502,11 +13511,25 @@
     var encoded = encodeURI(p).replace(/#/g, '%23');
     return 'file:///' + encoded;
   }
+  function updateFileViewerInfo(w, h) {
+    var info = document.getElementById('fv-info');
+    if (!info) return;
+    var parts = [];
+    if (w && h) parts.push(w + ' × ' + h + ' px');
+    if (fileViewerMeta && fileViewerMeta.size) parts.push(formatFileSize(fileViewerMeta.size));
+    if (fileViewerMeta && fileViewerMeta.ext) parts.push(String(fileViewerMeta.ext).replace(/^\./, '').toUpperCase());
+    if (!parts.length) { info.style.display = 'none'; info.textContent = ''; return; }
+    info.textContent = parts.join(' · ');
+    info.style.display = '';
+  }
   function openFileViewer(filePath) {
     if (!filePath) return;
     console.log('[FileViewer] 打开图片:', filePath);
     fileViewerCurrentPath = filePath;
     fileViewerReturnPage = currentPage;
+    fileViewerMeta = { size: 0, ext: '' };
+    var fvInfoEl = document.getElementById('fv-info');
+    if (fvInfoEl) { fvInfoEl.style.display = 'none'; fvInfoEl.textContent = ''; }
     var img = $('file-viewer-img');
     var placeholder = $('file-viewer-placeholder');
     if (!img) return;
@@ -13522,9 +13545,11 @@
       fileViewerPanX = 0;
       fileViewerPanY = 0;
       applyFileViewerTransform();
+      updateFileViewerInfo(img.naturalWidth, img.naturalHeight);
     };
     img.onerror = function() {
       img.style.display = 'none';
+      updateFileViewerInfo(0, 0);
       if (placeholder) {
         placeholder.style.display = '';
         placeholder.textContent = '无法加载图片: ' + filePath;
@@ -13534,8 +13559,10 @@
     img.removeAttribute('src');
     if (window.electronAPI && window.electronAPI.readImageFile) {
       window.electronAPI.readImageFile(filePath).then(function(res) {
-        if (res && res.success) img.src = res.dataUrl;
-        else if (img.onerror) img.onerror();
+        if (res && res.success) {
+          fileViewerMeta = { size: res.size || 0, ext: res.ext || '' };
+          img.src = res.dataUrl;
+        } else if (img.onerror) img.onerror();
       }).catch(function() { if (img.onerror) img.onerror(); });
     } else {
       img.src = fileToFileUrl(filePath);
@@ -14372,6 +14399,7 @@
     { page: 'minecraft', name: 'Minecraft 启动器', icon: 'fa-compass' },
     { page: 'widgets', name: '小工具', icon: 'fa-pen-ruler' },
     { page: 'custom-home', name: '自定义主页', icon: 'fa-object-group' },
+    { page: 'vpn', name: 'VPN', icon: 'fa-sitemap' },
     { page: 'downloads', name: '下载列表', icon: 'fa-download' },
     { page: 'appearance', name: '个性化', icon: 'fa-brush' },
     { page: 'browser', name: '浏览器', icon: 'fa-globe' },
@@ -14507,6 +14535,7 @@
   var showXxtTab = localStorage.getItem('showXxtTab') !== 'false';
   var showPythonTab = localStorage.getItem('showPythonTab') !== 'false';
   var showMmdTab = localStorage.getItem('showMmdTab') !== 'false';
+  var showVpnTab = localStorage.getItem('showVpnTab') === 'true';
   var limitMinSize = localStorage.getItem('limitMinSize') !== 'false';
   var _minWidth = parseInt(localStorage.getItem('customMinWidth') || '900');
   var _minHeight = parseInt(localStorage.getItem('customMinHeight') || '620');
@@ -14557,6 +14586,7 @@
     var showXxtTab = localStorage.getItem('showXxtTab') !== 'false';
     var showPythonTab = localStorage.getItem('showPythonTab') !== 'false';
     var showMmdTab = localStorage.getItem('showMmdTab') !== 'false';
+    var showVpnTab = localStorage.getItem('showVpnTab') === 'true';
     var homeBtn = document.querySelector('.sidebar-btn[data-page="home"]');
     var searchBtn = document.querySelector('.sidebar-btn[data-page="search"]');
     var gamesBtn = document.querySelector('.sidebar-btn[data-page="games"]');
@@ -14567,6 +14597,7 @@
     var minecraftBtn = document.querySelector('.sidebar-btn[data-page="minecraft"]');
     var widgetsBtn = document.querySelector('.sidebar-btn[data-page="widgets"]');
     var customHomeBtn = document.querySelector('.sidebar-btn[data-page="custom-home"]');
+    var vpnBtn = document.querySelector('.sidebar-btn[data-page="vpn"]');
     if (homeBtn) homeBtn.style.display = showHomeTab ? '' : 'none';
     if (searchBtn) searchBtn.style.display = enableSearchTab ? '' : 'none';
     if (gamesBtn) gamesBtn.style.display = showGamesTab ? '' : 'none';
@@ -14574,6 +14605,7 @@
     if (minecraftBtn) minecraftBtn.style.display = showMinecraftTab ? '' : 'none';
     if (widgetsBtn) widgetsBtn.style.display = showWidgetsTab ? '' : 'none';
     if (customHomeBtn) customHomeBtn.style.display = showCustomHomeTab ? '' : 'none';
+    if (vpnBtn) vpnBtn.style.display = showVpnTab ? '' : 'none';
     if (browserBtn) browserBtn.style.display = showBrowserTab ? '' : 'none';
     if (announcementsBtn) announcementsBtn.style.display = showAnnouncementsTab ? '' : 'none';
     if (xxtBtn) xxtBtn.style.display = showXxtTab ? '' : 'none';
