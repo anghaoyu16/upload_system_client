@@ -395,9 +395,19 @@
   }
   async function doSetMode(mode) {
     if (st.busy) return;
-    var r = await api().vpnSetMode(mode);
-    if (r && r.ok) { toast('出站模式：' + ({ rule: '规则', global: '全局' }[mode] || mode), 'success'); await refreshStatus(); }
-    else toast((r && r.error) || '切换模式失败', 'error');
+    st.busy = '切换模式…';
+    renderChrome();
+    var r = null;
+    try { r = await api().vpnSetMode(mode); } catch (e) { r = { ok: false, error: (e && e.message) || '切换模式失败' }; }
+    if (r && r.ok) {
+      toast('出站模式：' + ({ rule: '规则', global: '全局' }[mode] || mode), 'success');
+      await refreshStatus();
+      if (st.tab === 'proxies') await loadProxies();
+      else renderTab(false);
+    } else toast((r && r.error) || '切换模式失败', 'error');
+    st.busy = '';
+    renderChrome();
+    if (st.tab === 'proxies') renderProxies();
   }
 
   /* ============ 配置 Profiles ============ */
@@ -526,6 +536,45 @@
     var cls = ms < 200 ? 'good' : (ms < 500 ? 'mid' : 'slow');
     return '<span class="vpn-delay ' + cls + '"' + attrs + '>' + ms + ' ms</span>';
   }
+  function currentMode() {
+    return (st.status && st.status.settings && st.status.settings.mode) || 'rule';
+  }
+  function visibleGroups() {
+    if (currentMode() === 'global') {
+      var g = st.groups.find(function (x) { return x.name === 'GLOBAL'; });
+      if (!g && st.proxies && st.proxies.GLOBAL) {
+        g = { name: 'GLOBAL', type: st.proxies.GLOBAL.type || 'Selector', now: st.proxies.GLOBAL.now || '', all: (st.proxies.GLOBAL.all || []).slice() };
+      }
+      if (!g) return [];
+      // 全局模式只列可直接选为全局出口的节点，排除规则代理组条目
+      var leaves = (g.all || []).filter(function (n) { var p = st.proxies[n]; return !(p && Array.isArray(p.all)); });
+      if (!leaves.length) leaves = (g.all || []).slice();
+      var dIdx = leaves.indexOf('DIRECT');
+      if (dIdx > 0) { leaves.splice(dIdx, 1); leaves.unshift('DIRECT'); }
+      return [{ name: 'GLOBAL', title: '全局 GLOBAL', type: g.type || 'Selector', now: g.now || '', all: leaves, isGlobal: true }];
+    }
+    // 规则模式：按「被其他代理组引用的次数」降序（被引用越多越靠前，如「选择节点」），相同则保持配置原始顺序
+    var all = st.groups || [];
+    var groupNames = {};
+    for (var i = 0; i < all.length; i++) { if (all[i] && all[i].name) groupNames[all[i].name] = true; }
+    var refs = {};
+    for (var j = 0; j < all.length; j++) {
+      var g0 = all[j];
+      if (!g0 || g0.name === 'GLOBAL') continue;
+      var members = g0.all || [];
+      for (var k = 0; k < members.length; k++) {
+        var m = members[k];
+        if (m && m !== g0.name && groupNames[m]) refs[m] = (refs[m] || 0) + 1;
+      }
+    }
+    var ruleGroups = all.filter(function (g) { return g.name !== 'GLOBAL'; });
+    return ruleGroups.map(function (g, idx) { return { g: g, idx: idx, refs: refs[g.name] || 0 }; })
+      .sort(function (a, b) { return (b.refs - a.refs) || (a.idx - b.idx); })
+      .map(function (x) { var gg = x.g; gg.refs = x.refs; return gg; });
+  }
+  function modeStatusNote(mode) {
+    return mode === 'global' ? '全局模式：所有流量经 GLOBAL 出口 · 点击节点切换' : '规则模式：按分流规则走对应代理组 · 点击节点切换';
+  }
   function renderProxies() {
     var body = $('vpn-body');
     if (!body) return;
@@ -536,19 +585,26 @@
       if (eb) eb.addEventListener('click', doForceRestartCore);
       return;
     }
-    var curMode = (st.status && st.status.settings && st.status.settings.mode) || 'rule';
+    var mode = currentMode();
+    var list = visibleGroups();
     var html = '<div class="vpn-mode-bar"><span class="vpn-section-title"><i class="fa-solid fa-sliders"></i> 出站模式</span><div class="vpn-mode-seg" id="vpn-mode-seg">' +
-      '<button type="button" data-mode="rule"' + (curMode === 'rule' ? ' class="active"' : '') + '>规则</button>' +
-      '<button type="button" data-mode="global"' + (curMode === 'global' ? ' class="active"' : '') + '>全局</button>' +
+      '<button type="button" data-mode="rule"' + (mode === 'rule' ? ' class="active"' : '') + '>规则</button>' +
+      '<button type="button" data-mode="global"' + (mode === 'global' ? ' class="active"' : '') + '>全局</button>' +
       '</div></div>' +
-      '<div class="vpn-toolbar"><div class="vpn-toolbar-left"><span class="vpn-section-title"><i class="fa-solid fa-signal"></i> 代理组</span><span class="vpn-muted">' + (st.proxyLoading ? '加载中…' : '点击节点切换 · 点击「测速」测试延迟') + '</span></div>' +
+      '<div class="vpn-toolbar"><div class="vpn-toolbar-left"><span class="vpn-section-title"><i class="fa-solid fa-signal"></i> ' + (mode === 'global' ? '全局节点' : '代理组') + '</span><span class="vpn-muted">' + (st.proxyLoading ? '加载中…' : modeStatusNote(mode)) + '</span></div>' +
       '<div class="vpn-toolbar-right"><button type="button" class="vpn-btn" data-vpn-act="proxies-refresh"><i class="fa-solid fa-rotate"></i> 刷新</button></div></div>';
-    if (!st.groups.length) {
-      html += '<div class="vpn-empty"><i class="fa-solid fa-satellite-dish"></i><div>当前配置没有代理组（仅包含规则）</div></div>';
+    if (!list.length) {
+      html += '<div class="vpn-empty"><i class="fa-solid fa-satellite-dish"></i><div>' + (mode === 'global' ? '全局组 GLOBAL 暂无可选节点' : '当前配置没有代理组（仅包含规则）') + '</div></div>';
     } else {
-      html += st.groups.map(function (g) {
+      html += list.map(function (g) {
         var isSelector = g.type === 'Selector';
-        var nodesHtml = g.all.map(function (node) {
+        var nowProxy = (g.now && st.proxies) ? st.proxies[g.now] : null;
+        var nowIsGroup = !!(nowProxy && Array.isArray(nowProxy.all));
+        var nowDead = !!(g.now && nowProxy && nowProxy.alive === false);
+        var ordered = (g.all || []).slice();
+        var directIdx = ordered.indexOf('DIRECT');
+        if (directIdx > 0) { ordered.splice(directIdx, 1); ordered.unshift('DIRECT'); }
+        var nodesHtml = ordered.map(function (node) {
           var sel = g.now === node;
           var type = (st.proxies[node] && st.proxies[node].type) || '';
           return '<button type="button" class="vpn-node' + (sel ? ' selected' : '') + (isSelector ? '' : ' is-readonly') + '" data-vpn-act="node-select" data-group="' + esc(g.name) + '" data-node="' + esc(node) + '" data-can-select="' + (isSelector ? '1' : '0') + '" title="' + esc(node) + (type ? ' · ' + type : '') + '">' +
@@ -559,7 +615,10 @@
           '</button>';
         }).join('');
         return '<section class="vpn-group">' +
-          '<div class="vpn-group-head"><div class="vpn-group-title"><i class="fa-solid fa-diagram-project"></i><span>' + esc(g.name) + '</span><span class="vpn-badge">' + esc(g.type || 'Group') + '</span><span class="vpn-group-now">当前：<b>' + esc(g.now || '--') + '</b></span></div>' +
+          '<div class="vpn-group-head"><div class="vpn-group-title"><i class="fa-solid fa-diagram-project"></i><span>' + esc(g.title || g.name) + '</span><span class="vpn-badge">' + esc(g.type || 'Group') + '</span><span class="vpn-group-now">当前：<b>' + esc(g.now || '--') + '</b></span>' +
+          (nowDead ? '<span class="vpn-badge vpn-badge-warn" title="该节点当前标记为不可用，可点击节点「测速」确认或切换到其他节点">当前节点可能不可用</span>' : '') +
+          ((nowIsGroup && mode === 'global') ? '<span class="vpn-badge vpn-badge-warn">当前指向代理组，请直接选择一个节点</span>' : '') +
+          '</div>' +
           '<button type="button" class="vpn-btn vpn-btn-sm" data-vpn-act="group-delay" data-group="' + esc(g.name) + '"><i class="fa-solid fa-gauge-high"></i> 测速</button></div>' +
           '<div class="vpn-node-grid">' + nodesHtml + '</div></section>';
       }).join('');
@@ -585,7 +644,7 @@
     if (st.tab === 'proxies') renderProxies();
   }
   async function doGroupDelay(group) {
-    var g = st.groups.find(function (x) { return x.name === group; });
+    var g = visibleGroups().find(function (x) { return x.name === group; });
     if (!g) return;
     var nodes = (g.all || []).slice();
     if (!nodes.length) return;

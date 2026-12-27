@@ -1,4 +1,4 @@
-/* 作业上传系统 小工具 - 录制工具（desktopCapturer + MediaRecorder） */
+/* 作业上传系统 小工具 - 录制工具（主进程 ffmpeg 直接录制 MP4，渲染进程仅预览 + 音频采集） */
 (function () {
   'use strict';
   function el(id) { return document.getElementById(id); }
@@ -24,53 +24,42 @@
   }
 
   var state = {
-    config: { saveDir: '' },
+    config: { saveDir: '', fps: 60, crf: 16, maxBitrate: 30 },
     audioEnabled: true,
-    audioStatus: '',
-    audioAvailable: false,
-    systemAudioAvailable: false,
     micEnabled: false,
+    systemAudioAvailable: false,
     micAvailable: false,
-    audioGain: null,
-    micStream: null,
-    micNode: null,
-    micGain: null,
     paused: false,
     pausedAt: 0,
     pauseAccum: 0,
     sources: [],
+    displays: [],
     loading: false,
     source: null,
-    sourceStream: null,
-    audioStream: null,
-    audioCtx: null,
-    audioNode: null,
-    audioDest: null,
-    videoEl: null,
-    canvas: null,
-    outW: 0,
-    outH: 0,
-    curSrcW: 0,
-    curSrcH: 0,
-    compStream: null,
-    drawTimer: 0,
-    fps: 0,
-    fpsTs: 0,
-    fpsCount: 0,
     sourceLost: false,
     preparePromise: null,
     recording: false,
     saving: false,
-    recorder: null,
-    chunkChain: Promise.resolve(),
     startedAt: 0,
     elapsed: 0,
     timerId: 0,
-    recFile: null,
     lastResult: null,
     pickPending: false,
     selection: null,
-    listenerBound: false
+    showMouse: true,
+    sourcesTimer: 0,
+    listenerBound: false,
+    previewUrl: '',
+    previewHasFrame: false,
+    audioRecs: null,
+    audioStarts: null,
+    recStartedAt: 0,
+    frameReady: false,
+    frameWaiters: [],
+    optDocBound: false,
+    fps: 60,
+    crf: 16,
+    maxBitrate: 30
   };
 
   /* ============ 页面渲染 ============ */
@@ -101,6 +90,8 @@
               '<label class="switch ss-switch"><input type="checkbox" id="rec-audio-chk" checked><span class="slider"></span></label>' +
               '<span class="ss-dir-label" style="margin-left:10px;" title="启用麦克风"><i class="fa-solid fa-microphone"></i> 启用麦克风</span>' +
               '<label class="switch ss-switch"><input type="checkbox" id="rec-mic-chk"><span class="slider"></span></label>' +
+              '<span class="ss-dir-label" style="margin-left:10px;" title="录制时不显示鼠标指针"><i class="fa-solid fa-arrow-pointer"></i> 隐藏鼠标指针</span>' +
+              '<label class="switch ss-switch"><input type="checkbox" id="rec-hidecursor-chk"><span class="slider"></span></label>' +
             '</div>' +
           '</div>' +
           '<div class="ss-preview-card">' +
@@ -118,6 +109,23 @@
               '<span class="rec-timer" id="rec-timer">00:00:00</span>' +
               '<span class="rec-status" id="rec-status"></span>' +
             '</div>' +
+            '<div class="rec-opt-row" id="rec-opt-row">' +
+              '<span class="rec-opt-label" title="画质（越靠右画质越好、文件越大）"><i class="fa-solid fa-wand-magic-sparkles"></i> 画质</span>' +
+              '<div class="ip-selector-w rec-opt-dd" id="rec-quality-w" data-key="quality">' +
+                '<button type="button" class="ip-selector-btn" id="rec-quality-btn"><span class="ip-selector-val">高清</span><i class="fa-solid fa-chevron-down"></i></button>' +
+                '<div class="ip-selector-menu" id="rec-quality-menu" style="display:none;">' + recDdOpts('quality') + '</div>' +
+              '</div>' +
+              '<span class="rec-opt-label" style="margin-left:12px;" title="录制输出帧率"><i class="fa-solid fa-gauge-high"></i> 帧率</span>' +
+              '<div class="ip-selector-w rec-opt-dd" id="rec-fps-w" data-key="fps">' +
+                '<button type="button" class="ip-selector-btn" id="rec-fps-btn"><span class="ip-selector-val">60 FPS</span><i class="fa-solid fa-chevron-down"></i></button>' +
+                '<div class="ip-selector-menu" id="rec-fps-menu" style="display:none;">' + recDdOpts('fps') + '</div>' +
+              '</div>' +
+              '<span class="rec-opt-label" style="margin-left:12px;" title="码率上限（Mbps），限制视频最大码率"><i class="fa-solid fa-sliders"></i> 码率上限</span>' +
+              '<div class="ip-selector-w rec-opt-dd" id="rec-bitrate-w" data-key="bitrate">' +
+                '<button type="button" class="ip-selector-btn" id="rec-bitrate-btn"><span class="ip-selector-val">30 Mbps</span><i class="fa-solid fa-chevron-down"></i></button>' +
+                '<div class="ip-selector-menu" id="rec-bitrate-menu" style="display:none;">' + recDdOpts('bitrate') + '</div>' +
+              '</div>' +
+            '</div>' +
             '<div class="rec-last" id="rec-last" style="display:none;">' +
               '<i class="fa-solid fa-film"></i>' +
               '<span id="rec-last-name"></span>' +
@@ -133,50 +141,191 @@
       '</div>';
   }
 
+  function previewImg() {
+    var img = el('rec-preview-img');
+    if (!img) {
+      img = document.createElement('img');
+      img.id = 'rec-preview-img';
+      img.className = 'rec-canvas';
+      img.alt = '';
+      img.draggable = false;
+    }
+    return img;
+  }
   function attachPreview() {
     var body = el('rec-preview-body');
     var empty = el('rec-preview-empty');
     if (!body) return;
-    if (state.canvas && state.source) {
-      state.canvas.style.display = '';
-      if (state.canvas.parentNode !== body) body.appendChild(state.canvas);
-      if (empty) empty.style.display = 'none';
+    if (state.source) {
+      var img = previewImg();
+      if (img.parentNode !== body) body.appendChild(img);
+      img.style.display = state.previewHasFrame ? '' : 'none';
+      if (empty) empty.style.display = state.previewHasFrame ? 'none' : '';
     } else {
       if (empty) empty.style.display = '';
-      if (state.canvas) state.canvas.style.display = 'none';
+      var old = el('rec-preview-img');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
     }
   }
-
-  function loadConfig() {
-    if (!api().recordGetConfig) return;
-    api().recordGetConfig().then(function (r) {
-      if (!r || !r.ok) return;
-      state.config.saveDir = r.saveDir || '';
-      var dt = el('rec-dir-text');
-      if (dt) dt.textContent = r.saveDir || '--';
-    }).catch(function () {});
+  function clearPreview() {
+    state.previewHasFrame = false;
+    if (state.previewUrl) { try { URL.revokeObjectURL(state.previewUrl); } catch (e) {} state.previewUrl = ''; }
+    var img = el('rec-preview-img');
+    if (img) { try { img.removeAttribute('src'); } catch (e) {} img.style.display = 'none'; }
+    attachPreview();
+  }
+  function showPreviewJpeg(buf) {
+    try {
+      if (!state.source) return;
+      var blob = new Blob([buf], { type: 'image/jpeg' });
+      var url = URL.createObjectURL(blob);
+      var img = previewImg();
+      var old = state.previewUrl;
+      state.previewUrl = url;
+      img.onload = function () { if (old) { try { URL.revokeObjectURL(old); } catch (e) {} } };
+      img.src = url;
+      if (!state.frameReady) {
+        state.frameReady = true;
+        var ws = state.frameWaiters || [];
+        state.frameWaiters = [];
+        for (var i = 0; i < ws.length; i++) { try { ws[i](true); } catch (e) {} }
+      }
+      if (!state.previewHasFrame) {
+        state.previewHasFrame = true;
+        attachPreview();
+        syncMeta();
+      }
+    } catch (e) {}
   }
 
-  function loadSources(manual) {
+  var REC_QUALITY_OPTS = [{ v: 26, label: '流畅' }, { v: 21, label: '标准' }, { v: 16, label: '高清' }, { v: 12, label: '极致' }];
+  var REC_FPS_OPTS = [30, 60];
+  var REC_BITRATE_OPTS = [4, 8, 12, 16, 20, 24, 30, 40, 50, 60];
+  function normQuality(v) {
+    v = Number(v);
+    for (var i = 0; i < REC_QUALITY_OPTS.length; i++) if (v === REC_QUALITY_OPTS[i].v) return v;
+    return 16;
+  }
+  function qualityLabel(v) {
+    v = normQuality(v);
+    for (var i = 0; i < REC_QUALITY_OPTS.length; i++) if (REC_QUALITY_OPTS[i].v === v) return REC_QUALITY_OPTS[i].label;
+    return '高清';
+  }
+  function normBitrate(v) {
+    v = Number(v);
+    if (!(v > 0)) return 30;
+    var best = REC_BITRATE_OPTS[0];
+    for (var i = 0; i < REC_BITRATE_OPTS.length; i++) {
+      if (Math.abs(REC_BITRATE_OPTS[i] - v) < Math.abs(best - v)) best = REC_BITRATE_OPTS[i];
+    }
+    return best;
+  }
+  function recDdOpts(key) {
+    var list = key === 'quality'
+      ? REC_QUALITY_OPTS.map(function (o) { return { val: String(o.v), label: o.label }; })
+      : (key === 'fps'
+        ? REC_FPS_OPTS.map(function (o) { return { val: String(o), label: o + ' FPS' }; })
+        : REC_BITRATE_OPTS.map(function (o) { return { val: String(o), label: o + ' Mbps' }; }));
+    return list.map(function (o) {
+      return '<div class="ip-selector-opt rec-opt-opt" data-val="' + esc(o.val) + '">' + esc(o.label) + '</div>';
+    }).join('');
+  }
+  function setRecDdVal(key, val, label) {
+    var wrap = el('rec-' + key + '-w');
+    if (!wrap) return;
+    var vEl = wrap.querySelector('.ip-selector-btn .ip-selector-val');
+    if (vEl) vEl.textContent = label;
+    var opts = wrap.querySelectorAll('.rec-opt-opt');
+    for (var i = 0; i < opts.length; i++) opts[i].classList.toggle('active', opts[i].getAttribute('data-val') === String(val));
+  }
+  function closeRecMenus(except) {
+    var menus = document.querySelectorAll('#rec-opt-row .rec-opt-dd .ip-selector-menu');
+    for (var i = 0; i < menus.length; i++) {
+      if (except && menus[i] === except) continue;
+      menus[i].style.display = 'none';
+      menus[i].classList.remove('closing');
+    }
+  }
+  function syncOptionControls() {
+    setRecDdVal('quality', state.crf, qualityLabel(state.crf));
+    setRecDdVal('fps', state.fps, state.fps + ' FPS');
+    setRecDdVal('bitrate', state.maxBitrate, state.maxBitrate + ' Mbps');
+  }
+  function saveRecOptions() {
+    state.config.fps = state.fps;
+    state.config.crf = state.crf;
+    state.config.maxBitrate = state.maxBitrate;
+    try { if (api().recordSetConfig) api().recordSetConfig({ fps: state.fps, crf: state.crf, maxBitrate: state.maxBitrate }); } catch (e) {}
+  }
+  function loadConfig() {
+    if (!api().recordGetConfig) { syncOptionControls(); return; }
+    api().recordGetConfig().then(function (r) {
+      if (!r || !r.ok) { syncOptionControls(); return; }
+      state.config.saveDir = r.saveDir || '';
+      state.fps = Number(r.fps) === 30 ? 30 : 60;
+      state.crf = normQuality(r.crf);
+      var mb = Number(r.maxBitrate);
+      state.maxBitrate = normBitrate(mb);
+      var dt = el('rec-dir-text');
+      if (dt) dt.textContent = r.saveDir || '--';
+      syncOptionControls();
+      syncMeta();
+    }).catch(function () { syncOptionControls(); });
+  }
+
+  function loadSources(manual, silent) {
     if (state.loading) return;
-    if (!api().recordListSources) { renderGridErr('当前环境不支持窗口列表'); return; }
+    if (!api().recordListSources) { if (!silent) renderGridErr('当前环境不支持窗口列表'); return; }
     state.loading = true;
-    var cnt = el('rec-win-count'); if (cnt) cnt.textContent = '加载中…';
-    api().recordListSources().then(function (r) {
+    if (!silent) { var cnt = el('rec-win-count'); if (cnt) cnt.textContent = '加载中…'; }
+    api().recordListSources(silent ? { light: true } : null).then(function (r) {
       state.loading = false;
       if (r && r.ok) {
-        state.sources = r.sources || [];
+        var incoming = r.sources || [];
+        if (silent) {
+          var oldByHwnd = {};
+          for (var oi = 0; oi < state.sources.length; oi++) {
+            var ow = state.sources[oi];
+            if (ow && ow.hwnd) oldByHwnd[ow.hwnd] = ow;
+          }
+          for (var ni = 0; ni < incoming.length; ni++) {
+            var nw = incoming[ni];
+            var pw = nw && nw.hwnd ? oldByHwnd[nw.hwnd] : null;
+            if (pw) {
+              if (!nw.thumbnail && pw.thumbnail) nw.thumbnail = pw.thumbnail;
+              if (!nw.icon && pw.icon) nw.icon = pw.icon;
+            }
+          }
+        }
+        state.sources = incoming;
+        if (Array.isArray(r.displays)) state.displays = r.displays;
         renderGrid();
         if (manual) toast('窗口列表已刷新', 'success');
-      } else {
+      } else if (!silent) {
         state.sources = [];
         renderGridErr((r && r.error) || '获取窗口列表失败');
       }
     }).catch(function (e) {
       state.loading = false;
-      state.sources = [];
-      renderGridErr((e && e.message) || '获取窗口列表失败');
+      if (!silent) {
+        state.sources = [];
+        renderGridErr((e && e.message) || '获取窗口列表失败');
+      }
     });
+  }
+  function stopSourcesPoll() {
+    if (state.sourcesTimer) { clearInterval(state.sourcesTimer); state.sourcesTimer = 0; }
+  }
+  function startSourcesPoll() {
+    stopSourcesPoll();
+    state.sourcesTimer = setInterval(function () {
+      var root = el('rec-root');
+      if (!root || !root.offsetParent) { stopSourcesPoll(); return; }
+      if (state.recording || state.saving || state.loading) return;
+      var ae = document.activeElement;
+      if (ae && ae.closest && ae.closest('#rec-grid')) return;
+      loadSources(false, true);
+    }, 3000);
   }
 
   function renderGridErr(msg) {
@@ -186,20 +335,58 @@
     grid.innerHTML = '<div class="ss-empty"><i class="fa-solid fa-triangle-exclamation"></i><div>' + esc(msg || '获取窗口列表失败') + '</div><span>请检查后点击「刷新窗口」重试</span></div>';
   }
 
+  function methodMapLoad() {
+    try { return JSON.parse(localStorage.getItem('recordCaptureMethods') || '{}') || {}; } catch (e) { return {}; }
+  }
+  function methodMapSave(map) {
+    try { localStorage.setItem('recordCaptureMethods', JSON.stringify(map || {})); } catch (e) {}
+  }
+  var FORCE_WGC_RE = /^(taskmgr|applicationframehost|systemsettings|calculatorapp|screenclippinghost|lockapp|searchapp|startmenuexperiencehost)$/i;
+  function isForceWgcWindow(w) {
+    if (!w) return false;
+    var base = String(w.exe || '').replace(/^.*[\\\/]/, '').replace(/\.exe$/i, '').trim();
+    if (base && FORCE_WGC_RE.test(base)) return true;
+    return /任务管理器|task manager/i.test(String(w.name || w.title || ''));
+  }
+  function methodKeyOf(exe, name) { return String(exe || name || '窗口'); }
+  function getWindowMethod(w) {
+    if (isForceWgcWindow(w)) return 'wgc';
+    var m = methodMapLoad()[methodKeyOf(w && w.exe, w && w.name)];
+    return (m === 'wgc' || m === 'bitblt') ? m : 'auto';
+  }
+  function setWindowMethod(w, val) {
+    if (isForceWgcWindow(w)) val = 'wgc';
+    var map = methodMapLoad();
+    map[methodKeyOf(w && w.exe, w && w.name)] = (val === 'wgc' || val === 'bitblt') ? val : 'auto';
+    methodMapSave(map);
+  }
+
+  function displayLabelOf(id) {
+    var list = state.displays || [];
+    for (var i = 0; i < list.length; i++) if (Number(list[i].id) === Number(id)) return list[i].label || ('显示器 ' + (i + 1));
+    return '';
+  }
+
   function renderGrid() {
     var grid = el('rec-grid');
     if (!grid) return;
     var cnt = el('rec-win-count');
     var busy = state.recording || state.saving;
-    if (cnt) cnt.textContent = state.sources.length ? ('共 ' + state.sources.length + ' 个窗口 · 点击卡片选择为捕获源') : '';
-    if (!state.sources.length) {
-      grid.innerHTML = '<div class="ss-empty"><i class="fa-solid fa-window-restore"></i><div>没有可捕获的窗口</div><span>请打开要录制的窗口后点击「刷新窗口」</span></div>';
-      return;
-    }
+    if (cnt) cnt.textContent = '共 ' + (state.sources.length + 1) + ' 个捕获源 · 点击卡片选择为捕获源';
+    var fullSel = !!(state.source && state.source.kind === 'fullscreen');
+    var html = '<div class="ss-win rec-win-card' + (fullSel ? ' is-selected' : '') + (busy ? ' is-busy' : '') + '" data-full="1" title="全屏（录制当前屏幕，跟随鼠标所在显示器）">' +
+      '<div class="ss-win-thumb rec-full-thumb"><i class="fa-solid fa-display"></i></div>' +
+      '<div class="ss-win-info">' +
+        '<div class="ss-win-name"><i class="fa-solid fa-display"></i><span>全屏</span></div>' +
+        '<div class="ss-win-sub">录制当前屏幕（鼠标所在显示器）</div>' +
+      '</div>' +
+    '</div>';
     var selKey = state.source && state.source.kind === 'window' ? state.source.key : '';
-    grid.innerHTML = state.sources.map(function (w, i) {
+    html += state.sources.map(function (w, i) {
       var sel = !!(selKey && selKey === w.id);
-      return '<button type="button" class="ss-win' + (sel ? ' is-selected' : '') + (busy ? ' is-busy' : '') + '" data-i="' + i + '" title="' + esc((w.exe ? w.exe + ' - ' : '') + (w.name || '')) + '">' +
+      var meth = getWindowMethod(w);
+      var forced = isForceWgcWindow(w);
+      return '<div class="ss-win rec-win-card' + (sel ? ' is-selected' : '') + (busy ? ' is-busy' : '') + '" data-i="' + i + '" title="' + esc((w.exe ? w.exe + ' - ' : '') + (w.name || '')) + '">' +
         '<div class="ss-win-thumb">' +
           (w.thumbnail ? '<img src="' + esc(w.thumbnail) + '" alt="" draggable="false">' : '<i class="fa-solid fa-window-maximize" style="font-size:26px;color:var(--text-secondary);"></i>') +
         '</div>' +
@@ -210,243 +397,19 @@
           '</div>' +
           '<div class="ss-win-sub">' + esc(w.exe || '窗口') + '</div>' +
         '</div>' +
-      '</button>';
+        '<div class="rec-win-method"><span>采集方式</span>' +
+          '<select class="rec-method-sel" data-i="' + i + '" title="' + (forced ? '此类窗口强制使用新版 WGC' : '采集方式（自动保存）') + '"' + (forced ? ' disabled' : '') + '>' +
+            '<option value="auto"' + (!forced && meth === 'auto' ? ' selected' : '') + '>自动</option>' +
+            '<option value="wgc"' + (meth === 'wgc' ? ' selected' : '') + '>新版(WGC)</option>' +
+            '<option value="bitblt"' + (!forced && meth === 'bitblt' ? ' selected' : '') + '>旧版(BitBlt)</option>' +
+          '</select>' +
+        '</div>' +
+      '</div>';
     }).join('');
+    grid.innerHTML = html;
   }
 
-  /* ============ 捕获与合成 ============ */
-  function resolveDesc(desc) {
-    if (!api().recordResolveSource) return Promise.resolve(Object.assign({}, desc, { sourceId: '', missing: true, resolveError: '当前环境不支持' }));
-    return api().recordResolveSource({
-      type: desc.kind === 'window' ? 'window' : 'screen',
-      hwnd: desc.hwnd || 0,
-      title: desc.title || '',
-      exe: desc.exe || '',
-      displayId: desc.displayId || 0
-    }).then(function (r) {
-      if (r && r.ok && r.sourceId) {
-        desc.sourceId = r.sourceId;
-        desc.missing = false;
-        desc.resolveError = '';
-      } else {
-        desc.sourceId = '';
-        desc.missing = true;
-        desc.resolveError = (r && r.error) || '未找到捕获源';
-      }
-      return desc;
-    }).catch(function (e) {
-      desc.sourceId = '';
-      desc.missing = true;
-      desc.resolveError = (e && e.message) || '未找到捕获源';
-      return desc;
-    });
-  }
-
-  function openCaptureStream(desc) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return Promise.resolve(false);
-    if (!api().recordArmCapture) return Promise.resolve(false);
-    state.systemAudioAvailable = false;
-    function tryOnce(audio) {
-      return Promise.resolve(api().recordArmCapture({ sourceId: desc.sourceId, audio: !!audio })).then(function (r) {
-        if (!r || !r.ok) return null;
-        return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: !!audio }).then(function (stream) {
-          return { stream: stream, audio: !!audio };
-        }).catch(function () { return null; });
-      });
-    }
-    return tryOnce(true).then(function (r) {
-      if (!r) return tryOnce(false);
-      return r;
-    }).then(function (r) {
-      if (state.source !== desc) {
-        if (r && r.stream) { try { r.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
-        return false;
-      }
-      if (!r || !r.stream) return false;
-      var st = r.stream;
-      var vTracks = st.getVideoTracks();
-      if (!vTracks.length) {
-        try { st.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-        return false;
-      }
-      state.sourceStream = st;
-      var vTrack = vTracks[0];
-      vTrack.addEventListener('ended', function () {
-        if (state.source === desc) onSourceLost();
-      });
-      var v = document.createElement('video');
-      v.muted = true;
-      v.autoplay = true;
-      v.playsInline = true;
-      v.setAttribute('playsinline', '');
-      try { v.srcObject = new MediaStream(vTracks); } catch (e) { v.srcObject = st; }
-      state.videoEl = v;
-      try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
-      var aTracks = st.getAudioTracks();
-      if (aTracks.length) {
-        if (setupAudioGraph(new MediaStream(aTracks))) {
-          state.systemAudioAvailable = true;
-        }
-      }
-      return true;
-    }).catch(function () { return false; });
-  }
-
-  function ensureAudioGraph() {
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
-      if (!state.audioCtx) state.audioCtx = new AC();
-      if (state.audioCtx.state === 'suspended') { try { state.audioCtx.resume(); } catch (e) {} }
-      if (!state.audioDest) state.audioDest = state.audioCtx.createMediaStreamDestination();
-      return true;
-    } catch (e) { return false; }
-  }
-
-  function setupAudioGraph(stream) {
-    try {
-      if (!ensureAudioGraph()) { state.systemAudioAvailable = false; return false; }
-      try { if (state.audioNode) state.audioNode.disconnect(); } catch (e) {}
-      try { if (state.audioGain) state.audioGain.disconnect(); } catch (e) {}
-      var src = state.audioCtx.createMediaStreamSource(stream);
-      var g = state.audioCtx.createGain();
-      g.gain.value = state.audioEnabled ? 1 : 0;
-      src.connect(g);
-      g.connect(state.audioDest);
-      state.audioStream = stream;
-      state.audioNode = src;
-      state.audioGain = g;
-      state.systemAudioAvailable = true;
-      return true;
-    } catch (e) {
-      state.systemAudioAvailable = false;
-      return false;
-    }
-  }
-
-  function stopSystemAudioGraph() {
-    try { if (state.audioStream) state.audioStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
-    try { if (state.audioNode) state.audioNode.disconnect(); } catch (e) {}
-    try { if (state.audioGain) state.audioGain.disconnect(); } catch (e) {}
-    state.audioStream = null;
-    state.audioNode = null;
-    state.audioGain = null;
-    state.systemAudioAvailable = false;
-  }
-
-  function stopMic() {
-    try { if (state.micStream) state.micStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
-    try { if (state.micNode) state.micNode.disconnect(); } catch (e) {}
-    try { if (state.micGain) state.micGain.disconnect(); } catch (e) {}
-    state.micStream = null;
-    state.micNode = null;
-    state.micGain = null;
-    state.micAvailable = false;
-  }
-
-  function stopAudio() {
-    stopSystemAudioGraph();
-    stopMic();
-    try {
-      if (state.audioDest) {
-        var ats = state.audioDest.stream.getAudioTracks() || [];
-        for (var i = 0; i < ats.length; i++) {
-          try { if (state.compStream) state.compStream.removeTrack(ats[i]); } catch (e) {}
-          try { ats[i].stop(); } catch (e) {}
-        }
-      }
-    } catch (e) {}
-    state.audioDest = null;
-  }
-
-  function startMic() {
-    if (state.micStream) return Promise.resolve(true);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { state.micAvailable = false; return Promise.resolve(false); }
-    return navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (stream) {
-      if (!state.micEnabled) {
-        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-        state.micAvailable = false;
-        return false;
-      }
-      try {
-        if (!ensureAudioGraph()) throw new Error('AudioContext unavailable');
-        var src = state.audioCtx.createMediaStreamSource(stream);
-        var g = state.audioCtx.createGain();
-        g.gain.value = 1;
-        src.connect(g);
-        g.connect(state.audioDest);
-        state.micStream = stream;
-        state.micNode = src;
-        state.micGain = g;
-        state.micAvailable = true;
-        return true;
-      } catch (e) {
-        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e2) {}
-        state.micAvailable = false;
-        return false;
-      }
-    }).catch(function () { state.micAvailable = false; return false; });
-  }
-
-  function setSystemAudioEnabled(on) {
-    state.audioEnabled = !!on;
-    try { if (state.audioGain) state.audioGain.gain.value = state.audioEnabled ? 1 : 0; } catch (e) {}
-    try {
-      if (state.audioStream) state.audioStream.getAudioTracks().forEach(function (t) { try { t.enabled = state.audioEnabled; } catch (e) {} });
-    } catch (e) {}
-    syncControls();
-    syncMeta();
-    pushHudState();
-  }
-
-  function toggleMic() {
-    state.micEnabled = !state.micEnabled;
-    if (!state.micEnabled) {
-      stopMic();
-      syncControls();
-      syncMeta();
-      pushHudState();
-      return;
-    }
-    syncControls();
-    syncMeta();
-    pushHudState();
-    if (!state.source || state.source.missing) return;
-    startMic().then(function (ok) {
-      if (!ok && state.micEnabled) {
-        state.micEnabled = false;
-        stopMic();
-        toast('麦克风不可用或未授权', 'warning');
-      }
-      syncControls();
-      syncMeta();
-      pushHudState();
-    });
-  }
-
-  function startCompose() {
-    if (!state.canvas) {
-      state.canvas = document.createElement('canvas');
-      state.canvas.className = 'rec-canvas';
-      state.canvas.width = 1280;
-      state.canvas.height = 720;
-    }
-    if (state.canvas.width <= 0) state.canvas.width = 1280;
-    if (state.canvas.height <= 0) state.canvas.height = 720;
-    attachPreview();
-    if (!state.compStream) {
-      try { state.compStream = state.canvas.captureStream(30); } catch (e) { state.compStream = null; }
-    }
-    if (state.compStream) {
-      try {
-        if (ensureAudioGraph()) {
-          var at = (state.audioDest.stream.getAudioTracks() || [])[0];
-          if (at && state.compStream.getAudioTracks().indexOf(at) < 0) state.compStream.addTrack(at);
-        }
-      } catch (e) {}
-    }
-  }
-
+  /* ============ 捕获控制（抓帧/编码在主进程，渲染端只预览） ============ */
   function onSourceLost() {
     if (state.sourceLost) return;
     state.sourceLost = true;
@@ -454,80 +417,74 @@
     syncMeta();
   }
 
+  function toggleShowMouse() {
+    state.showMouse = !state.showMouse;
+    try { if (api().recordNativeCursor) api().recordNativeCursor(state.showMouse); } catch (e) {}
+    syncControls();
+    pushHudState();
+    syncMeta();
+  }
+
+  function setSystemAudioEnabled(on) {
+    if (state.recording || state.saving) { toast('录制中无法切换录制声音', 'warning'); syncControls(); return; }
+    state.audioEnabled = !!on;
+    syncControls();
+    syncMeta();
+    pushHudState();
+  }
+
+  function toggleMic() {
+    if (state.recording || state.saving) { toast('录制中无法切换麦克风', 'warning'); syncControls(); return; }
+    state.micEnabled = !state.micEnabled;
+    state.micAvailable = false;
+    syncControls();
+    syncMeta();
+    pushHudState();
+  }
+
   function stopCapture() {
-    stopDrawLoop();
-    stopAudio();
-    state.pendingAudioTrack = null;
-    try { if (state.sourceStream) state.sourceStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
-    state.sourceStream = null;
-    try { if (state.videoEl) { try { state.videoEl.pause(); } catch (e) {} state.videoEl.srcObject = null; } } catch (e) {}
-    state.videoEl = null;
-    try { if (state.compStream) state.compStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
-    state.compStream = null;
+    try { if (api().recordNativeStop) api().recordNativeStop(); } catch (e) {}
     state.sourceLost = false;
-    state.audioAvailable = false;
+    state.previewHasFrame = false;
+    clearPreview();
   }
 
-  function drawFrame() {
-    var c = state.canvas;
-    if (!c) return;
-    var ctx = c.getContext('2d');
-    if (!ctx) return;
-    var v = state.videoEl;
-    var crop = state.source && state.source.crop;
-    var sw = 0, sh = 0, sx = 0, sy = 0;
-    var srcOk = !state.sourceLost && v && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0;
-    if (srcOk) {
-      if (crop) {
-        sx = crop.x; sy = crop.y;
-        sw = Math.min(crop.w, Math.max(0, v.videoWidth - sx));
-        sh = Math.min(crop.h, Math.max(0, v.videoHeight - sy));
-        if (sw <= 0 || sh <= 0) srcOk = false;
-      } else {
-        sx = 0; sy = 0; sw = v.videoWidth; sh = v.videoHeight;
-      }
-    }
-    if (srcOk) {
-      // 输出分辨率只增不减：窗口/源尺寸变化时保留历史最大分辨率，较小画面居中补黑边
-      var needW = Math.max(state.outW, sw);
-      var needH = Math.max(state.outH, sh);
-      state.outW = needW;
-      state.outH = needH;
-      if (c.width !== needW || c.height !== needH) { c.width = needW; c.height = needH; }
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, needW, needH);
-      var dx = Math.round((needW - sw) / 2);
-      var dy = Math.round((needH - sh) / 2);
-      try { ctx.drawImage(v, sx, sy, sw, sh, dx, dy, sw, sh); } catch (e) {}
-      state.curSrcW = sw;
-      state.curSrcH = sh;
-      state.fpsCount++;
-    } else {
-      var bw = state.outW || 1280;
-      var bh = state.outH || 720;
-      if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, bw, bh);
-    }
-    var now = Date.now();
-    if (now - state.fpsTs >= 500) {
-      state.fps = Math.round(state.fpsCount * 1000 / Math.max(1, now - state.fpsTs));
-      state.fpsCount = 0;
-      state.fpsTs = now;
+  function onNativeExit() {
+    if (!state.source) return;
+    onSourceLost();
+  }
+
+  function startNativeCapture(desc) {
+    if (!api().recordNativeStart) {
+      state.sourceLost = true;
       syncMeta();
+      return Promise.resolve(false);
     }
-  }
-
-  function startDrawLoop() {
-    stopDrawLoop();
-    state.fpsTs = Date.now();
-    state.fpsCount = 0;
-    state.drawTimer = setInterval(drawFrame, 33);
-    drawFrame();
-  }
-
-  function stopDrawLoop() {
-    if (state.drawTimer) { clearInterval(state.drawTimer); state.drawTimer = 0; }
+    var selection = (state.selection && state.selection.w > 0 && state.selection.h > 0) ? state.selection : null;
+    var payload = {
+      kind: desc.kind || 'window',
+      hwnd: desc.hwnd || 0,
+      title: desc.title || '',
+      exe: desc.exe || '',
+      captureMethod: desc.captureMethod || 'auto',
+      selection: selection,
+      displayId: desc.displayId || 0,
+      showMouse: state.showMouse !== false
+    };
+    return Promise.resolve(api().recordNativeStart(payload)).then(function (r) {
+      if (state.source !== desc) return false;
+      if (!r || !r.ok) {
+        state.sourceLost = true;
+        if (r && r.error) toast('捕获失败：' + r.error, 'error');
+        return false;
+      }
+      return true;
+    }).catch(function (e) {
+      if (state.source !== desc) return false;
+      state.sourceLost = true;
+      toast('捕获失败：' + ((e && e.message) || e), 'error');
+      return false;
+    });
   }
 
   /* ============ 捕获源选择 ============ */
@@ -539,48 +496,19 @@
     stopCapture();
     state.source = desc;
     state.sourceLost = false;
-    state.curSrcW = 0;
-    state.curSrcH = 0;
-    state.outW = 0;
-    state.outH = 0;
-    state.fps = 0;
-    state.fpsCount = 0;
-    state.fpsTs = Date.now();
-    state.audioStatus = state.audioEnabled ? '等待捕获源' : '未开启';
-    if (state.canvas) {
-      state.canvas.width = 1280;
-      state.canvas.height = 720;
-      try {
-        var c2 = state.canvas.getContext('2d');
-        if (c2) { c2.fillStyle = '#000'; c2.fillRect(0, 0, 1280, 720); }
-      } catch (e) {}
-    }
+    state.previewHasFrame = false;
+    state.frameReady = false;
+    state.frameWaiters = [];
     attachPreview();
     renderGrid();
     syncControls();
     syncMeta();
-    state.preparePromise = resolveDesc(desc).then(function () {
+    state.preparePromise = startNativeCapture(desc).then(function (ok) {
       if (state.source !== desc) return false;
-      if (desc.missing || !desc.sourceId) {
-        state.sourceLost = true;
-        startCompose();
-        startDrawLoop();
-        syncMeta();
-        pushHudState();
-        return true;
-      }
-      return openCaptureStream(desc).then(function (ok) {
-        if (state.source !== desc) return false;
-        if (!ok) state.sourceLost = true;
-        startCompose();
-        startDrawLoop();
-        if (state.micEnabled && !state.micStream && !desc.missing) {
-          return startMic().then(function () { syncMeta(); pushHudState(); return true; });
-        }
-        syncMeta();
-        pushHudState();
-        return true;
-      });
+      if (!ok) state.sourceLost = true;
+      syncMeta();
+      pushHudState();
+      return true;
     });
     return state.preparePromise;
   }
@@ -598,27 +526,21 @@
         kind: 'window', key: 'pick-window', hwnd: Number(payload.hwnd) || 0,
         title: payload.title || '', exe: payload.exe || '',
         label: ((payload.exe ? payload.exe + ' - ' : '') + (payload.title || '窗口')).slice(0, 60),
-        crop: null
+        captureMethod: getWindowMethod({ exe: payload.exe, name: payload.title })
+      };
+    } else if (type === 'region') {
+      var rw = Math.max(1, Math.round(Number(payload.w) || 0));
+      var rh = Math.max(1, Math.round(Number(payload.h) || 0));
+      desc = {
+        kind: 'region', key: 'pick-region', displayId: payload.displayId || 0,
+        label: '区域 ' + rw + ' × ' + rh, hwnd: 0, title: '', exe: ''
       };
     } else {
-      var sf = Number(payload.scaleFactor || payload.scale) || 1;
-      if (type === 'region') {
-        var rx = Math.max(0, Math.round(Number(payload.x) || 0));
-        var ry = Math.max(0, Math.round(Number(payload.y) || 0));
-        var rw = Math.max(1, Math.round(Number(payload.w) || 0));
-        var rh = Math.max(1, Math.round(Number(payload.h) || 0));
-        desc = {
-          kind: 'region', key: 'pick-region', displayId: payload.displayId || 0, scaleFactor: sf,
-          crop: { x: Math.round(rx * sf), y: Math.round(ry * sf), w: Math.max(1, Math.round(rw * sf)), h: Math.max(1, Math.round(rh * sf)) },
-          label: '区域 ' + Math.round(rw * sf) + ' × ' + Math.round(rh * sf),
-          hwnd: 0, title: '', exe: ''
-        };
-      } else {
-        desc = {
-          kind: 'fullscreen', key: 'pick-fullscreen', displayId: payload.displayId || 0, scaleFactor: sf,
-          crop: null, label: '全屏', hwnd: 0, title: '', exe: ''
-        };
-      }
+      var pdl = displayLabelOf(payload.displayId || 0);
+      desc = {
+        kind: 'fullscreen', key: 'pick-fullscreen', displayId: payload.displayId || 0,
+        label: pdl && pdl !== '全屏' ? ('全屏 · ' + pdl) : '全屏', hwnd: 0, title: '', exe: ''
+      };
     }
     setSource(desc).then(function () {
       if (autoStart) startRecording();
@@ -642,96 +564,165 @@
     });
   }
 
-  /* ============ 录制 ============ */
-  function pickMime() {
-    var list = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-    if (!window.MediaRecorder) return '';
-    for (var i = 0; i < list.length; i++) {
-      try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+  /* ============ 录制（视频由主进程 ffmpeg 直接写 MP4；此处只发起/停止 + 采集音频轨） ============ */
+  function pickAudioMime() {
+    try {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) return 'audio/webm;codecs=opus';
+    } catch (e) {}
+    return 'audio/webm';
+  }
+
+  function wrapAudioRecorder(track, stream) {
+    try {
+      if (!window.MediaRecorder) return null;
+      var aStream = new MediaStream(stream.getAudioTracks());
+      if (!aStream.getAudioTracks().length) return null;
+      var rec = new MediaRecorder(aStream, { mimeType: pickAudioMime(), audioBitsPerSecond: 128000 });
+      var item = { rec: rec, chain: Promise.resolve() };
+      rec.ondataavailable = function (e) {
+        if (!e.data || !e.data.size) return;
+        item.chain = item.chain.then(function () { return e.data.arrayBuffer(); }).then(function (buf) {
+          try { api().recordAudioChunk && api().recordAudioChunk(track, buf); } catch (err) {}
+        }).catch(function () {});
+      };
+      rec.onerror = function () {};
+      return item;
+    } catch (e) { return null; }
+  }
+
+  function startAudioRecorders() {
+    var box = { tracks: {}, extra: [] };
+    state.audioRecs = box;
+    state.audioStarts = {};
+    state.systemAudioAvailable = false;
+    state.micAvailable = false;
+    var tasks = [];
+    if (state.audioEnabled && navigator.mediaDevices && api().recordArmCapture) {
+      tasks.push(Promise.resolve(api().recordArmCapture({ audio: true })).then(function () {
+        return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).catch(function () { return null; });
+      }).then(function (st) {
+        if (!st) return;
+        box.extra.push(st);
+        var at = st.getAudioTracks();
+        if (!at.length) return;
+        var item = wrapAudioRecorder('sys', new MediaStream(at));
+        if (!item) return;
+        box.tracks.sys = item;
+        state.audioStarts.sys = Date.now();
+        state.systemAudioAvailable = true;
+        try { item.rec.start(1000); } catch (e) {}
+      }).catch(function () {}));
     }
-    return 'video/webm';
+    if (state.micEnabled && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      tasks.push(navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (st) {
+        box.extra.push(st);
+        var item = wrapAudioRecorder('mic', st);
+        if (!item) return;
+        box.tracks.mic = item;
+        state.audioStarts.mic = Date.now();
+        state.micAvailable = true;
+        try { item.rec.start(1000); } catch (e) {}
+      }).catch(function () {}));
+    }
+    return Promise.all(tasks).then(function () {
+      pushHudState();
+      return true;
+    });
+  }
+
+  function stopAudioRecorders() {
+    var box = state.audioRecs;
+    state.audioRecs = null;
+    if (!box) return Promise.resolve([]);
+    var list = [];
+    var ps = [];
+    Object.keys(box.tracks).forEach(function (track) {
+      var item = box.tracks[track];
+      var startAt = state.audioStarts && state.audioStarts[track] ? state.audioStarts[track] : 0;
+      list.push({ track: track, startAt: startAt });
+      ps.push(new Promise(function (resolve) {
+        var done = false;
+        var fin = function () { if (done) return; done = true; resolve(); };
+        try {
+          item.rec.onstop = function () { Promise.resolve(item.chain).then(fin).catch(fin); };
+        } catch (e) {}
+        try {
+          if (item.rec.state !== 'inactive') item.rec.stop(); else Promise.resolve(item.chain).then(fin).catch(fin);
+        } catch (e) { fin(); }
+        setTimeout(fin, 1800);
+      }));
+    });
+    try {
+      box.extra.forEach(function (st) { try { st.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {} });
+    } catch (e) {}
+    return Promise.all(ps).then(function () { return list; });
+  }
+
+  function showAppWindow() {
+    try { stopSourcesPoll(); } catch (e) {}
+    try { if (api().recordHudClose) api().recordHudClose(); } catch (e) {}
+    try { if (api().recordShowApp) api().recordShowApp(); } catch (e) {}
+  }
+
+  function waitFirstFrame() {
+    if (state.frameReady) return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var done = false;
+      var fin = function (v) { if (done) return; done = true; resolve(v); };
+      state.frameWaiters = state.frameWaiters || [];
+      state.frameWaiters.push(fin);
+      setTimeout(function () { fin(!!state.frameReady); }, 8000);
+    });
   }
 
   function startRecording() {
     if (state.recording || state.saving) return;
     if (!state.source) { toast('请先选择捕获源', 'warning'); return; }
-    if (!window.MediaRecorder || !api().recordStart || !api().recordChunk || !api().recordFinish) {
-      toast('当前环境不支持录制', 'error');
-      return;
-    }
-    var mime = pickMime();
-    if (!mime) { toast('当前环境不支持录制', 'error'); return; }
+    if (!api().recordStart) { toast('当前环境不支持录制', 'error'); return; }
     state.saving = true;
     syncControls();
     syncMeta('正在准备录制…');
     var timerEl = el('rec-timer'); if (timerEl) timerEl.textContent = '00:00:00';
-    var prep = state.preparePromise || Promise.resolve();
-    Promise.race([prep, new Promise(function (res) { setTimeout(res, 2500); })]).then(function () {
+    var prep = Promise.all([state.preparePromise || Promise.resolve(), waitFirstFrame()]);
+    Promise.race([prep, new Promise(function (res) { setTimeout(res, 9000); })]).then(function () {
       if (state.recording) return;
-      startCompose();
-      if (!state.compStream) {
-        state.saving = false;
-        toast('无法创建录制流', 'error');
-        syncControls();
-        return;
-      }
-      api().recordStart().then(function (r) {
+      return startAudioRecorders().then(function () {
+        return api().recordStart({ fps: state.fps, crf: state.crf, maxBitrate: state.maxBitrate });
+      }).then(function (r) {
         if (!r || !r.ok) {
           state.saving = false;
+          stopAudioRecorders();
+          try { if (api().recordCancel) api().recordCancel(); } catch (e) {}
           try { api().recordSetActive && api().recordSetActive(false); } catch (e) {}
-          toast((r && r.error) || '创建录制文件失败', 'error');
+          toast((r && r.error) || '创建录制失败', 'error');
           showAppWindow();
           syncControls();
           syncMeta();
           return;
         }
-        state.recFile = r;
-        try {
-          var rec = new MediaRecorder(state.compStream, { mimeType: mime, videoBitsPerSecond: 8000000 });
-          state.chunkChain = Promise.resolve();
-          rec.ondataavailable = function (e) {
-            if (e.data && e.data.size) {
-              state.chunkChain = state.chunkChain.then(function () { return e.data.arrayBuffer(); }).then(function (buf) {
-                try { api().recordChunk(buf); } catch (err) {}
-              }).catch(function () {});
-            }
-          };
-          rec.onerror = function (e) {
-            var msg = (e && e.error && e.error.message) || '未知错误';
-            toast('录制出错：' + msg, 'error');
-          };
-          rec.onstop = function () { finishRecording(); };
-          state.recorder = rec;
-          state.recording = true;
-          state.saving = false;
-          state.paused = false;
-          state.pausedAt = 0;
-          state.pauseAccum = 0;
-          state.startedAt = Date.now();
-          state.elapsed = 0;
-          state.lastResult = null;
-          updateResultCard();
-          try { api().recordSetActive && api().recordSetActive(true); } catch (e) {}
-          rec.start(1000);
-          startTimer();
-          syncControls();
-          syncMeta();
-          try { if (api().recordHudOpen) api().recordHudOpen(state.selection || null); } catch (e) {}
-          pushHudState();
-          toast('开始录制', 'success');
-        } catch (e) {
-          state.saving = false;
-          try { api().recordCancel && api().recordCancel(); } catch (e2) {}
-          try { api().recordSetActive && api().recordSetActive(false); } catch (e2) {}
-          toast('启动录制失败：' + ((e && e.message) || e), 'error');
-          showAppWindow();
-          syncControls();
-          syncMeta();
-        }
+        state.recStartedAt = Number(r.startedAt) || Date.now();
+        state.recording = true;
+        state.saving = false;
+        state.paused = false;
+        state.pausedAt = 0;
+        state.pauseAccum = 0;
+        state.startedAt = Date.now();
+        state.elapsed = 0;
+        state.lastResult = null;
+        updateResultCard();
+        try { api().recordSetActive && api().recordSetActive(true); } catch (e) {}
+        startTimer();
+        syncControls();
+        syncMeta();
+        try { if (api().recordHudOpen) api().recordHudOpen(state.selection || null); } catch (e) {}
+        pushHudState();
+        toast('开始录制', 'success');
       }).catch(function (e) {
         state.saving = false;
+        try { stopAudioRecorders(); } catch (e2) {}
+        try { api().recordCancel && api().recordCancel(); } catch (e2) {}
         try { api().recordSetActive && api().recordSetActive(false); } catch (e2) {}
-        toast('创建录制文件失败：' + ((e && e.message) || e), 'error');
+        toast('启动录制失败：' + ((e && e.message) || e), 'error');
         showAppWindow();
         syncControls();
         syncMeta();
@@ -740,22 +731,16 @@
   }
 
   function stopRecording() {
-    if (!state.recording || !state.recorder) return;
+    if (!state.recording) return;
     state.recording = false;
     state.saving = true;
     stopTimer();
-    try { if (state.recorder.state !== 'inactive') state.recorder.stop(); } catch (e) {}
     syncControls();
     syncMeta();
     pushHudState();
-    var st = el('rec-status'); if (st) st.textContent = '正在保存录制文件…';
-  }
-
-  function finishRecording() {
-    state.recorder = null;
-    var st = el('rec-status'); if (st) st.textContent = '正在保存录制文件…';
-    state.chunkChain.then(function () {
-      return api().recordFinish ? api().recordFinish() : Promise.resolve({ ok: false, error: '当前环境不支持' });
+    var st = el('rec-status'); if (st) st.textContent = '正在保存 MP4…';
+    stopAudioRecorders().then(function (audioTracks) {
+      return api().recordFinish({ audioTracks: audioTracks });
     }).then(function (r) {
       state.saving = false;
       state.paused = false;
@@ -765,16 +750,13 @@
         state.lastResult = r;
         updateResultCard();
         toast('录制已保存：' + (r.name || ''));
-        // 录制完成后停止预览并重置当前源，再用内置视频播放器加载播放
+        if (r.warning) toast(r.warning, 'warning');
         try { stopCapture(); } catch (e) {}
+        try { if (api().recordNativeDispose) api().recordNativeDispose(); } catch (e) {}
         state.source = null;
-        state.outW = 0;
-        state.outH = 0;
-        state.curSrcW = 0;
-        state.curSrcH = 0;
-        state.fps = 0;
         state.recording = false;
         state.saving = false;
+        clearPreview();
         syncControls();
         syncMeta();
         attachPreview();
@@ -790,6 +772,7 @@
         showAppWindow();
         syncControls();
         syncMeta();
+        pushHudState();
       }
     }).catch(function (e) {
       state.saving = false;
@@ -804,9 +787,6 @@
     });
   }
 
-  function showAppWindow() {
-    try { if (api().recordShowApp) api().recordShowApp(); } catch (e) {}
-  }
   function currentElapsed() {
     if (!state.startedAt) return state.elapsed || 0;
     if (!state.recording) return state.elapsed || 0;
@@ -821,9 +801,10 @@
         paused: !!state.paused,
         elapsed: currentElapsed(),
         sysAudio: !!state.audioEnabled,
-        sysAudioOk: !!state.systemAudioAvailable,
+        sysAudioOk: true,
         mic: !!state.micEnabled,
-        micOk: !!state.micAvailable,
+        micOk: true,
+        showMouse: state.showMouse !== false,
         finalizing: !!(state.saving && !state.recording)
       });
     } catch (e) {}
@@ -852,17 +833,17 @@
     if (state.recording) pushHudState();
   }
   function togglePause() {
-    if (!state.recording || !state.recorder) return;
+    if (!state.recording) return;
     try {
       if (state.paused) {
-        state.recorder.resume();
         state.paused = false;
         state.pauseAccum = (state.pauseAccum || 0) + Math.max(0, Date.now() - state.pausedAt);
         state.pausedAt = 0;
+        try { api().recordSetPaused && api().recordSetPaused(false); } catch (e) {}
       } else {
-        state.recorder.pause();
         state.paused = true;
         state.pausedAt = Date.now();
+        try { api().recordSetPaused && api().recordSetPaused(true); } catch (e) {}
       }
       syncControls();
       syncMeta();
@@ -880,9 +861,14 @@
     var customBtn = el('rec-custom-btn');
     if (customBtn) customBtn.disabled = busy;
     var achk = el('rec-audio-chk');
-    if (achk) { achk.checked = !!state.audioEnabled; achk.disabled = !!state.saving; }
+    if (achk) { achk.checked = !!state.audioEnabled; achk.disabled = !!(state.recording || state.saving); }
     var mchk = el('rec-mic-chk');
-    if (mchk) { mchk.checked = !!state.micEnabled; mchk.disabled = !!state.saving; }
+    if (mchk) { mchk.checked = !!state.micEnabled; mchk.disabled = !!(state.recording || state.saving); }
+    var hchk = el('rec-hidecursor-chk');
+    if (hchk) { hchk.checked = !state.showMouse; hchk.disabled = !!state.saving; }
+    var ddBtns = document.querySelectorAll('#rec-opt-row .rec-opt-dd .ip-selector-btn');
+    for (var di = 0; di < ddBtns.length; di++) ddBtns[di].disabled = busy;
+    if (busy) closeRecMenus();
     var dirBtn = el('rec-dir-btn'); if (dirBtn) dirBtn.disabled = busy;
     var refBtn = el('rec-refresh-btn'); if (refBtn) refBtn.disabled = busy;
     var tm = el('rec-timer'); if (tm) tm.classList.toggle('rec-live', !!state.recording && !state.paused);
@@ -894,12 +880,7 @@
   }
 
   function audioSummary() {
-    if (!state.source || state.source.missing) {
-      return '录制声音 ' + (state.audioEnabled ? '待连接' : '关') + ' · 麦克风 ' + (state.micEnabled ? '开' : '关');
-    }
-    var sysTxt = !state.audioEnabled ? '关' : (state.systemAudioAvailable ? '开' : '不可用');
-    var micTxt = state.micEnabled ? (state.micAvailable ? '开' : '连接中…') : '关';
-    return '录制声音 ' + sysTxt + ' · 麦克风 ' + micTxt;
+    return '录制声音 ' + (state.audioEnabled ? '开' : '关') + ' · 麦克风 ' + (state.micEnabled ? '开' : '关');
   }
 
   function syncMeta(extra) {
@@ -909,14 +890,12 @@
     if (!state.source) { m.textContent = '未选择捕获源'; return; }
     var parts = [];
     if (state.source.label) parts.push(state.source.label);
-    if (state.outW && state.outH) parts.push('输出 ' + state.outW + ' × ' + state.outH);
-    if (state.source.crop) parts.push('区域 ' + state.source.crop.w + ' × ' + state.source.crop.h);
-    else if (state.curSrcW && state.curSrcH) parts.push('源 ' + state.curSrcW + ' × ' + state.curSrcH);
-    if (state.fps) parts.push(state.fps + ' FPS');
+    parts.push('录制 ' + state.fps + ' FPS · ' + qualityLabel(state.crf) + ' · 码率≤' + state.maxBitrate + 'M');
     parts.push('音频：' + audioSummary());
+    if (state.showMouse === false) parts.push('鼠标指针：隐藏');
     if (state.sourceLost) parts.push('捕获源已断开，输出黑屏');
     if (state.recording) parts.push('● 录制中');
-    else if (state.saving) parts.push('保存中…');
+    else if (state.saving) parts.push(state.saving ? '保存中…' : '');
     m.textContent = parts.join(' · ');
   }
 
@@ -936,20 +915,28 @@
 
   /* ============ 事件 ============ */
   function onGridClick(e) {
+    if (e.target && e.target.closest && e.target.closest('.rec-win-method')) return;
     var card = e.target && e.target.closest ? e.target.closest('.ss-win') : null;
     if (!card) return;
     if (state.recording || state.saving) { toast('录制中无法切换捕获源，请先停止录制', 'warning'); return; }
+    if (card.getAttribute('data-full') === '1') {
+      state.selection = null;
+      var fdesc = { kind: 'fullscreen', key: '__fullscreen__', displayId: 0, label: '全屏', hwnd: 0, title: '全屏', exe: '', captureMethod: 'auto' };
+      setSource(fdesc).then(function () { toast('已选择捕获源：全屏（当前屏幕）', 'info'); });
+      return;
+    }
     var idx = parseInt(card.getAttribute('data-i'), 10);
     var w = state.sources[idx];
     if (!w) return;
     state.selection = null;
+    var method = getWindowMethod(w);
     var desc = {
       kind: 'window', key: w.id, hwnd: w.hwnd, title: w.name || '', exe: w.exe || '',
       label: ((w.exe ? w.exe + ' - ' : '') + (w.name || '窗口')).slice(0, 60),
-      crop: null
+      captureMethod: method
     };
     setSource(desc).then(function () {
-      toast('已选择捕获源：' + (w.name || w.exe || '窗口'), 'info');
+      toast('已选择捕获源：' + (w.name || w.exe || '窗口') + (method === 'auto' ? '' : '（' + (method === 'wgc' ? '新版 WGC' : '旧版 BitBlt') + '）'), 'info');
     });
   }
 
@@ -957,6 +944,11 @@
     var back = el('rec-back');
     if (back) back.addEventListener('click', function () {
       if (state.recording || state.saving) { toast('正在录制中，请先停止录制', 'warning'); return; }
+      stopSourcesPoll();
+      try { stopCapture(); } catch (e) {}
+      try { if (api().recordNativeDispose) api().recordNativeDispose(); } catch (e) {}
+      state.source = null;
+      state.selection = null;
       try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (e) {}
       if (window.__widgetsBuildGrid) window.__widgetsBuildGrid();
     });
@@ -994,12 +986,93 @@
       if (!!mchk.checked !== !!state.micEnabled) toggleMic();
       else syncControls();
     });
+    var hchk = el('rec-hidecursor-chk');
+    if (hchk) hchk.addEventListener('change', function () {
+      if (state.saving) { hchk.checked = !state.showMouse; return; }
+      var wantHide = !!hchk.checked;
+      if (wantHide === !state.showMouse) return;
+      toggleShowMouse();
+    });
+    var optRow = el('rec-opt-row');
+    if (optRow) optRow.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.rec-opt-dd .ip-selector-btn') : null;
+      if (btn) {
+        e.stopPropagation();
+        if (state.recording || state.saving) return;
+        var menu = btn.parentNode.querySelector('.ip-selector-menu');
+        if (!menu) return;
+        var wasOpen = menu.style.display === 'block';
+        closeRecMenus(menu);
+        menu.style.display = wasOpen ? 'none' : 'block';
+        return;
+      }
+      var opt = e.target && e.target.closest ? e.target.closest('.rec-opt-opt') : null;
+      if (!opt) return;
+      var wrap = opt.closest('.rec-opt-dd');
+      var key = wrap ? wrap.getAttribute('data-key') : '';
+      var val = opt.getAttribute('data-val');
+      closeRecMenus();
+      if (state.recording || state.saving) { syncOptionControls(); return; }
+      if (key === 'quality') {
+        var qv = normQuality(val);
+        if (qv === state.crf) { syncOptionControls(); return; }
+        state.crf = qv;
+        saveRecOptions(); syncOptionControls(); syncMeta();
+        toast('画质已自动保存：' + qualityLabel(state.crf), 'success');
+      } else if (key === 'fps') {
+        var fv = Number(val) === 30 ? 30 : 60;
+        if (fv === state.fps) { syncOptionControls(); return; }
+        state.fps = fv;
+        saveRecOptions(); syncOptionControls(); syncMeta();
+        toast('帧率已自动保存：' + state.fps + ' FPS', 'success');
+      } else if (key === 'bitrate') {
+        var bv = normBitrate(val);
+        if (bv === state.maxBitrate) { syncOptionControls(); return; }
+        state.maxBitrate = bv;
+        saveRecOptions(); syncOptionControls(); syncMeta();
+        toast('码率上限已自动保存：' + state.maxBitrate + ' Mbps', 'success');
+      }
+    });
+    if (!state.optDocBound) {
+      state.optDocBound = true;
+      document.addEventListener('click', function (e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('#rec-opt-row .rec-opt-dd')) return;
+        closeRecMenus();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeRecMenus();
+      });
+    }
     var startBtn = el('rec-start-btn');
     if (startBtn) startBtn.addEventListener('click', function () { startRecording(); });
     var stopBtn = el('rec-stop-btn');
     if (stopBtn) stopBtn.addEventListener('click', function () { stopRecording(); });
     var grid = el('rec-grid');
-    if (grid) grid.addEventListener('click', onGridClick);
+    if (grid) {
+      grid.addEventListener('click', onGridClick);
+      grid.addEventListener('change', function (e) {
+        var sel = e.target && e.target.closest ? e.target.closest('.rec-method-sel') : null;
+        if (!sel) return;
+        var idx = parseInt(sel.getAttribute('data-i'), 10);
+        var w = state.sources[idx];
+        if (!w) return;
+        if (isForceWgcWindow(w)) {
+          setWindowMethod(w, 'wgc');
+          sel.value = 'wgc';
+          toast('此类窗口强制使用新版 WGC', 'info');
+          return;
+        }
+        setWindowMethod(w, sel.value);
+        var label = (sel.options && sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].text) || sel.value;
+        toast('采集方式已自动保存：' + label, 'success');
+        if (state.source && state.source.kind === 'window' && state.source.hwnd === w.hwnd && !state.recording && !state.saving) {
+          var next = Object.assign({}, state.source);
+          next.captureMethod = sel.value;
+          setSource(next);
+        }
+      });
+    }
     var lastOpen = el('rec-last-open');
     if (lastOpen) lastOpen.addEventListener('click', function () { if (api().recordOpenDir) api().recordOpenDir(); });
   }
@@ -1024,10 +1097,17 @@
         if (el('rec-root')) { toast('已取消选取', 'info'); syncControls(); }
       });
     }
+    if (api().onRecordPreviewJpeg) {
+      api().onRecordPreviewJpeg(function (buf) { showPreviewJpeg(buf); });
+    }
+    if (api().onRecordNativeExit) {
+      api().onRecordNativeExit(function () { onNativeExit(); });
+    }
     if (api().onRecordHudAction) {
       api().onRecordHudAction(function (act) {
         if (act === 'stop') { if (state.recording) stopRecording(); }
         else if (act === 'pause') { togglePause(); }
+        else if (act === 'mouse') { toggleShowMouse(); }
         else if (act === 'sound') { setSystemAudioEnabled(!state.audioEnabled); }
         else if (act === 'mic') { toggleMic(); }
       });
@@ -1040,7 +1120,9 @@
     render();
     bind();
     loadConfig();
+    try { if (api().recordNativePrewarm) api().recordNativePrewarm('wgc'); } catch (e) {}
     loadSources();
+    startSourcesPoll();
     attachPreview();
     syncControls();
     syncMeta();

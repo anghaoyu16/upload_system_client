@@ -726,13 +726,13 @@ async function selectProfile(id) {
 }
 async function setMode(mode) {
     if (!/^(rule|global)$/.test(String(mode))) return { ok: false, error: '模式无效' };
-    const s = loadSettings();
-    s.mode = mode;
-    saveSettings(s);
     if (proc) {
         const r = await apiRequest('PATCH', '/configs', { mode: mode });
         if (!r || !r.ok) return { ok: false, error: (r && r.error) || '切换模式失败' };
     }
+    const s = loadSettings();
+    s.mode = mode;
+    saveSettings(s);
     return { ok: true, mode: mode };
 }
 

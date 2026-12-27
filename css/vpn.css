@@ -154,3 +154,6 @@ body.with-bg .vpn-side-foot { border-top-color: var(--border); }
   .vpn-settings-wrap { grid-template-columns: 1fr; }
   .vpn-node-grid { grid-template-columns: 1fr; }
 }
+
+.vpn-badge-warn { background: rgba(224, 85, 85, .14); color: #e05555; border-color: rgba(224, 85, 85, .38); }
+.vpn-badge-dim { background: transparent; color: var(--text-secondary); opacity: .85; }

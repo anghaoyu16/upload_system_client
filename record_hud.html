@@ -5,10 +5,10 @@
 <title>录制控制</title>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }
-  body { display: flex; align-items: flex-start; justify-content: center; padding-top: 4px; box-sizing: border-box; }
+  body { display: flex; align-items: flex-start; justify-content: center; padding: 4px 4px 0; box-sizing: border-box; }
   #hud {
     -webkit-app-region: drag;
-    height: 44px; width: 548px; max-width: 100%; box-sizing: border-box;
+    height: 44px; width: 100%; max-width: 100%; box-sizing: border-box;
     display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px;
     border-radius: 14px; background: rgba(18, 22, 30, .94);
     border: 1px solid rgba(255, 255, 255, .18);
@@ -45,6 +45,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
       <span id="hud-pause-txt">暂停</span>
     </button>
+    <button type="button" class="hud-btn active" id="hud-mouse" title="显示鼠标">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 4 6.5 16 2.2-6.3L19 11.5Z"/></svg>
+      <span>显示鼠标</span>
+    </button>
     <button type="button" class="hud-btn active" id="hud-sound" title="录制声音">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
       <span>录制声音</span>
@@ -67,9 +71,10 @@
         return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
       }
       var timeEl = $('hud-time'), dotEl = $('hud-dot'), pauseBtn = $('hud-pause'), pauseTxt = $('hud-pause-txt');
-      var soundBtn = $('hud-sound'), micBtn = $('hud-mic'), endBtn = $('hud-end');
+      var soundBtn = $('hud-sound'), micBtn = $('hud-mic'), endBtn = $('hud-end'), mouseBtn = $('hud-mouse');
       function act(a) { try { if (window.recordHud && window.recordHud.action) window.recordHud.action(a); } catch (e) {} }
       pauseBtn.addEventListener('click', function () { act('pause'); });
+      mouseBtn.addEventListener('click', function () { act('mouse'); });
       soundBtn.addEventListener('click', function () { act('sound'); });
       micBtn.addEventListener('click', function () { act('mic'); });
       endBtn.addEventListener('click', function () { act('stop'); });
@@ -81,6 +86,8 @@
           pauseBtn.classList.toggle('active', !!s.paused);
           pauseBtn.title = s.paused ? '继续录制' : '暂停录制';
           pauseTxt.textContent = s.paused ? '继续' : '暂停';
+          mouseBtn.classList.toggle('active', s.showMouse !== false);
+          mouseBtn.title = (s.showMouse !== false) ? '显示鼠标：开' : '显示鼠标：关';
           soundBtn.classList.toggle('active', !!s.sysAudio);
           soundBtn.classList.toggle('unavailable', !s.sysAudioOk);
           soundBtn.title = s.sysAudioOk ? ('录制声音：' + (s.sysAudio ? '开' : '关')) : '录制声音不可用（仅录画面）';

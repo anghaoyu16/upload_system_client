@@ -10,7 +10,44 @@
     border: 2px dashed #3b9cff;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .35);
   }
+  #rec-countdown {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    color: #fff; font-size: 46px; font-weight: 800; line-height: 1;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, .6);
+    opacity: 0; pointer-events: none;
+  }
+  #rec-countdown.fade { animation: recCountFade 1s ease both; }
+  @keyframes recCountFade { 0% { opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
 </style>
 </head>
-<body><div id="rec-frame"></div></body>
+<body>
+  <div id="rec-frame"></div>
+  <div id="rec-countdown"></div>
+  <script>
+    (function () {
+      var cd = document.getElementById('rec-countdown');
+      function paint(n) {
+        cd.textContent = String(n);
+        cd.classList.remove('fade');
+        try { void cd.offsetWidth; } catch (e) {}
+        cd.classList.add('fade');
+      }
+      function run() {
+        var n = 3;
+        paint(n);
+        var iv = setInterval(function () {
+          n--;
+          if (n > 0) { paint(n); return; }
+          clearInterval(iv);
+          cd.style.display = 'none';
+          cd.classList.remove('fade');
+          cd.textContent = '';
+          try { if (window.recFrame && window.recFrame.countdownDone) window.recFrame.countdownDone(); } catch (e) {}
+        }, 1000);
+      }
+      if (window.recFrame && window.recFrame.onCountdownStart) window.recFrame.onCountdownStart(run);
+    })();
+  </script>
+</body>
 </html>

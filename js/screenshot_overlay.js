@@ -19,8 +19,8 @@
     done: false,
     markTimer: 0,
     mode: 'shot',
-    countdownTimer: 0,
-    countdownPayload: null
+    active: true,
+    bgLoaded: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -195,53 +195,10 @@
     state.markTimer = setTimeout(closeMarkTip, 1600);
   }
 
-  function clearCountdown() {
-    if (state.countdownTimer) { clearInterval(state.countdownTimer); state.countdownTimer = 0; }
-    state.countdownTimer = 0;
-    state.countdownPayload = null;
-    var cd = $('ss-countdown');
-    if (cd) { cd.style.display = 'none'; cd.textContent = ''; cd.classList.remove('fade'); }
-  }
-  function finishCountdown() {
-    var payload = state.countdownPayload;
-    state.countdownPayload = null;
-    state.countdownTimer = 0;
-    var cd = $('ss-countdown');
-    if (cd) { cd.style.display = 'none'; cd.textContent = ''; cd.classList.remove('fade'); }
-    state.done = true;
-    state.phase = 'done';
-    if (payload && ov && typeof ov.pickRecord === 'function') ov.pickRecord(payload);
-  }
-  function startRecordCountdown(payload) {
-    state.phase = 'countdown';
-    state.done = false;
-    state.countdownPayload = payload;
-    var bar = $('ss-bar');
-    if (bar) bar.classList.remove('show');
-    var r = state.confirmRect || { x: 0, y: 0, w: vw(), h: vh() };
-    var cd = $('ss-countdown');
-    if (!cd) { finishCountdown(); return; }
-    cd.style.left = px(r.x + r.w / 2);
-    cd.style.top = px(r.y + r.h / 2);
-    cd.style.display = 'flex';
-    var n = 3;
-    var paint = function () {
-      cd.textContent = String(n);
-      cd.classList.remove('fade');
-      try { void cd.offsetWidth; } catch (e) {}
-      cd.classList.add('fade');
-    };
-    paint();
-    state.countdownTimer = setInterval(function () {
-      n--;
-      if (n > 0) { paint(); return; }
-      clearInterval(state.countdownTimer);
-      state.countdownTimer = 0;
-      finishCountdown();
-    }, 1000);
-  }
   function confirmRecord() {
     if (state.phase !== 'confirm' || state.done) return;
+    state.done = true;
+    state.phase = 'done';
     var t = state.confirmTarget || { type: 'region' };
     var r = state.confirmRect || { x: 0, y: 0, w: vw(), h: vh() };
     var sel = { x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) };
@@ -260,7 +217,7 @@
     } else if (t.type === 'fullscreen') {
       payload = { displayId: state.displayId, type: 'fullscreen', sel: sel };
     }
-    startRecordCountdown(payload);
+    if (ov && typeof ov.pickRecord === 'function') ov.pickRecord(payload);
   }
 
   function confirmOk() {
@@ -271,7 +228,11 @@
     var t = state.confirmTarget || { type: 'region' };
     var r = state.confirmRect || { x: 0, y: 0, w: vw(), h: vh() };
     if (t.type === 'window' && t.hwnd) {
-      if (ov && ov.pickWindow) ov.pickWindow(t.hwnd);
+      var tw = null;
+      for (var wi = 0; wi < state.windows.length; wi++) {
+        if (state.windows[wi].hwnd === t.hwnd) { tw = state.windows[wi]; break; }
+      }
+      if (ov && ov.pickWindow) ov.pickWindow(t.hwnd, (tw && tw.exe) || '');
       return;
     }
     if (ov && ov.pickRegion) {
@@ -313,6 +274,7 @@
     if (state.done || state.phase !== 'select') return;
     if (e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest('#ss-mode-switch')) return;
+    notifyActive();
     e.preventDefault();
     var gx = state.bounds.x + e.clientX;
     var gy = state.bounds.y + e.clientY;
@@ -324,6 +286,7 @@
 
   document.addEventListener('pointermove', function (e) {
     if (state.done || state.phase !== 'select') return;
+    notifyActive();
     if (state.pending && state.dragStart) {
       var dx = e.clientX - state.dragStart.x;
       var dy = e.clientY - state.dragStart.y;
@@ -381,7 +344,6 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       if (state.phase === 'confirm') confirmCancel();
-      else if (state.phase === 'countdown') { clearCountdown(); state.done = false; cancelAll(); }
       else cancelAll();
     } else if (e.key === 'Enter') {
       if (state.phase === 'confirm') { e.preventDefault(); confirmOk(); }
@@ -391,7 +353,6 @@
   document.addEventListener('contextmenu', function (e) {
     e.preventDefault();
     if (state.phase === 'confirm') return;
-    if (state.phase === 'countdown') { clearCountdown(); state.done = false; cancelAll(); return; }
     cancelAll();
   });
 
@@ -426,9 +387,7 @@
     if (sel) sel.style.display = 'none';
     if (sz) sz.style.display = 'none';
     state.sel = null;
-    var tip = $('ss-tip');
-    if (tip) tip.style.display = '';
-    showHover(state.hover || null);
+    applyActiveUi();
   }
 
   function bindModeSwitch() {
@@ -440,12 +399,53 @@
       e.stopPropagation();
       var m = b.getAttribute('data-mode') === 'record' ? 'record' : 'shot';
       if (m === state.mode) return;
-      if (state.phase === 'countdown') return;
       resetConfirmToSelect();
       state.mode = m;
       applyModeUi();
       try { if (ov && ov.setMode) ov.setMode(m); } catch (err) {}
     });
+  }
+
+
+  function applyActiveUi() {
+    var sw = $('ss-mode-switch');
+    var tip = $('ss-tip');
+    if (state.active) {
+      if (sw) sw.style.display = '';
+      if (tip) tip.style.display = state.phase === 'confirm' ? 'none' : '';
+      if (state.phase === 'select') showHover(state.hover || null);
+      return;
+    }
+    state.pending = false;
+    state.dragging = false;
+    state.dragStart = null;
+    state.hover = null;
+    if (sw) sw.style.display = 'none';
+    if (tip) tip.style.display = 'none';
+    hideHoverUI();
+    var sel = $('ss-sel'), sz = $('ss-sel-size'), bar = $('ss-bar');
+    if (sel) sel.style.display = 'none';
+    if (sz) sz.style.display = 'none';
+    if (bar) bar.classList.remove('show');
+    // 非当前显示器：只显示冻结画面，不压暗、不高亮、不显示操作条
+    setHole({ x: 0, y: 0, w: vw(), h: vh() });
+  }
+
+  function onActiveDisplay(id) {
+    if (state.phase !== 'select') return;
+    var isA = Number(id) === Number(state.displayId);
+    if (isA === !!state.active) return;
+    state.active = isA;
+    state.hover = null;
+    applyActiveUi();
+  }
+
+  function notifyActive() {
+    if (state.active) return;
+    state.active = true;
+    state.hover = null;
+    applyActiveUi();
+    try { if (ov && ov.setActiveDisplay) ov.setActiveDisplay(state.displayId); } catch (e) {}
   }
 
   function onInit(d) {
@@ -456,23 +456,43 @@
     state.bounds = d.bounds || { x: 0, y: 0, width: vw(), height: vh() };
     state.scale = d.scaleFactor || 1;
     state.windows = Array.isArray(d.windows) ? d.windows : [];
-    showHover(null);
+    state.active = (d.activeDisplayId == null) ? true : (Number(d.activeDisplayId) === Number(state.displayId));
+    state.hover = null;
+    state.bgLoaded = false;
+    applyActiveUi();
+    var src = state.active ? (d.background || '') : '';
+    if (!src) {
+      try { var bgEl = $('ss-bg'); if (bgEl) { bgEl.removeAttribute('src'); } } catch (e) {}
+      notifyReady();
+      return;
+    }
+    loadBackground(src, true);
+  }
+
+  function notifyReady() {
+    try { if (ov && typeof ov.ready === 'function') ov.ready(); } catch (e) {}
+  }
+  function notifyBgReady() {
+    try { if (ov && typeof ov.bgReady === 'function') ov.bgReady(); } catch (e) {}
+  }
+  function loadBackground(src, alsoReady) {
     var bg = $('ss-bg');
-    var src = d.background || '';
-    if (!bg || !src) { notifyReady(); return; }
+    if (!bg || !src) { notifyBgReady(); if (alsoReady) notifyReady(); return; }
     var finished = false;
-    var fin = function () { if (finished) return; finished = true; notifyReady(); };
+    var fin = function () {
+      if (finished) return;
+      finished = true;
+      state.bgLoaded = true;
+      notifyBgReady();
+      if (alsoReady) notifyReady();
+    };
     try {
       bg.onload = fin;
       bg.onerror = fin;
       bg.src = src;
       if (typeof bg.decode === 'function') bg.decode().then(fin).catch(fin);
     } catch (e) { fin(); }
-    setTimeout(fin, 1200);
-  }
-
-  function notifyReady() {
-    try { if (ov && typeof ov.ready === 'function') ov.ready(); } catch (e) {}
+    setTimeout(fin, 1500);
   }
 
   /* 操作条按钮 */
@@ -484,7 +504,7 @@
   }
 
   if (ov && ov.onInit) ov.onInit(onInit);
-  if (ov && ov.onCancel) ov.onCancel(function () { clearCountdown(); state.done = true; });
+  if (ov && ov.onCancel) ov.onCancel(function () { state.done = true; });
   if (ov && ov.onMode) {
     ov.onMode(function (m) {
       var nm = m === 'record' ? 'record' : 'shot';
@@ -494,7 +514,20 @@
       applyModeUi();
     });
   }
+  if (ov && ov.onActiveDisplay) {
+    ov.onActiveDisplay(function (id) { onActiveDisplay(id); });
+  }
+  if (ov && ov.onBg) {
+    ov.onBg(function (d) {
+      if (!d || !d.background) return;
+      loadBackground(d.background, false);
+    });
+  }
   bindBar();
   bindModeSwitch();
+  // 覆盖层显示后主进程会把窗口从工作区高度扩展到整屏（含任务栏），尺寸变化时按新视口重算遮罩/提示
+  window.addEventListener('resize', function () {
+    if (state.phase === 'select') applyActiveUi();
+  });
   setHole(null);
 })();
