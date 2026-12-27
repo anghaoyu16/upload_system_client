@@ -19,71 +19,108 @@
 ---
 ## APP 截图预览
 
-### 首页 与 自定义首页
-<img src="markdown_img/home.png" alt="默认主题首页" width="600">
-<img src="markdown_img/custom_home.png" alt="自定义首页" width="600">
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/home.png" alt="首页（默认主题）" width="380"><br>
+      <sub><b>首页</b> · 默认主题</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/custom_home.png" alt="自定义首页（正在开发）" width="380"><br>
+      <sub><b>自定义首页</b> · 正在开发</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a1.png" alt="个性化配置" width="376"><br>
+      <sub><b>个性化配置</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a9.png" alt="自定义卡片设计" width="384"><br>
+      <sub><b>自定义卡片设计</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/minecraft_launcher.png" alt="Minecraft 启动器" width="380"><br>
+      <sub><b>Minecraft 启动器</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/minecraft_installer.png" alt="Minecraft 安装器" width="380"><br>
+      <sub><b>Minecraft 安装器</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/browser.png" alt="内置浏览器" width="380"><br>
+      <sub><b>内置浏览器</b> · 自定义 UA</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/game.png" alt="小游戏与应用启动器" width="380"><br>
+      <sub><b>小游戏与应用启动器</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a2.png" alt="MMD / 图片与 AI 配置" width="376"><br>
+      <sub><b>MMD / 图片 与 AI 配置</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/VPN.png" alt="网络与 VPN" width="384"><br>
+      <sub><b>网络与 VPN</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a5.png" alt="模仿学习通 APP 主题与 AI 功能" width="380"><br>
+      <sub><b>模仿学习通 APP 主题与 AI 功能</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a6.png" alt="Python 编辑器" width="380"><br>
+      <sub><b>Python 编辑器</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2" valign="top">
+      <img src="markdown_img/a3.png" alt="设置" width="480"><br>
+      <sub><b>设置</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2" valign="top">
+      <img src="markdown_img/t1.png" alt="小工具（正在开发）" width="560"><br>
+      <sub><b>小工具</b> · 正在开发(其实是无限的)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a10.png" alt="图片查看器" width="380"><br>
+      <sub><b>图片查看器</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/vp.png" alt="视频播放器" width="380"><br>
+      <sub><b>视频播放器</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a7.png" alt="桌面分身" width="350"><br>
+      <sub><b>桌面分身</b></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="markdown_img/a8.png" alt="桌面分身（全屏）" width="410"><br>
+      <sub><b>桌面分身</b></sub>
+    </td>
+  </tr>
+</table>
+<p align="center"><sub>—— 更多功能等你探索 ——</sub></p>
 
-<br>
+> 外部应用不是应用内置的，需要**手动**添加（直接把快捷方式或 exe 拖到该 APP 游戏页面即可）
 
-### 个性化
-<img src="markdown_img/a1.png" alt="个性化配置页面" width="600">
-<img src="markdown_img/a9.png" alt="个性化配置页面" width="600">
-
-<br>
-
-### Minecraft启动器与安装器
-<img src="markdown_img/minecraft_launcher.png" alt="Minecraft启动器" width="600">
-<img src="markdown_img/minecraft_installer.png" alt="Minecraft安装" width="600">
+> 如果你的页面中缺少标签页，请到「设置」-「窗口」找到对应的标签页并开启即可
 
 
-<br>
 
-### 浏览器
-<img src="markdown_img/browser.png" alt="浏览器页面" width="600">
-
-<br>
-
-### 小游戏与应用启动器
-<img src="markdown_img/game.png" alt="小游戏与应用启动器" width="600">
-> 外部应用 不是应用内置的，需要**手动**添加(直接拖快捷方式或者exe到该APP游戏页面即可)
-
-<br>
-
-### MMD/图片 与 AI配置项
-<img src="markdown_img/a2.png" alt="MMD/图片与AI配置菜单" width="600">
-
-<br>
-
-### 设置
-<img src="markdown_img/a3.png" alt="设置页面" width="600">
-<img src="markdown_img/a4.png" alt="配置" width="600">
-
-<br>
-
-### 模仿学习通APP主题与AI功能
-<img src="markdown_img/a5.png" alt="仿学习通APP主题" width="600">
-
-<br>
-
-### 文件查看器
-###### 图片查看器
-<img src="markdown_img/a10.png" alt="图片查看器" width="600">
-
-###### 视频播放器
-<img src="markdown_img/vp.png" alt="视频播放器" width="600">
-
-<br>
-
-### 桌面分身
-<img src="markdown_img/a7.png" alt="桌面分身" width="600">
-<img src="markdown_img/a8.png" alt="桌面分身1" width="600">
-
-<br>
-
-### Python 编辑器
-<img src="markdown_img/a6.png" alt="Python 编辑器" width="600">
-
-> 如果你的页面中缺少标签页，请到"设置"-"窗口"-找到对应的标签页并开启即可
 ---
 
 ## 功能特性
@@ -100,13 +137,13 @@
 - **个性化**：主题色、深色模式、自定义背景与启动动画、毛玻璃、自定义卡片样式
 - **Minecraft 启动器与安装器**：多实例管理、Forge 安装、整合包导入（`.mrpack` / Modrinth zip）；按实例指定 Java，自动探测本机 Java，缺失时一键安装 Java 8 / 17 / 21 / 25（国内镜像源）
 - **格式转化工具**：单文件直接转化与多文件打包；图片（png/jpg/webp/bmp/ico 等）、音频与视频（mp3/wav/flac/ogg/opus/m4a/aac、mp4/mkv/mov/webm/avi/flv/ts，视频可提取音频）、文本编码（UTF-8/GBK/UTF-16LE）、文档（txt/docx/doc/pdf）、表格（csv/tsv/xlsx/xls）、字体（ttf/otf/woff/woff2）、压缩包（zip/7z/rar/tar/tar.gz 等解压与多种格式打包，支持密码）
-- **截图工具**：小工具内置；按 `Ctrl+Shift+Alt+S` 或页面「立即截图」进入截图模式（冻结屏幕画面全屏置顶覆盖层，含任务栏，支持鼠标 / 触屏 / 触控笔）：悬停高亮窗口（单击选整个窗口）、悬停任务栏/桌面全屏高亮（单击选全屏）、拖动框选任意区域；选定后在选区右下角弹出「标记 / 取消 / 确定」操作条（「确定」直接保存原图，「标记」打开图片编辑器编辑后再保存，「取消」放弃），Esc / 右键取消；截图自动保存到 `图片\截图`（可在页面内更改目录）并复制到剪贴板 + Windows 系统通知；页面列出全部可捕获窗口，点击即截取
+- **截图工具**：小工具内置；按 `Ctrl+Shift+Alt+S` 或页面「立即截图」进入截图模式（支持鼠标 / 触屏 / 触控笔）：悬停高亮窗口（单击选整个窗口）、拖动框选任意区域；截图自动保存到 `图片\截图`（可在页面内更改目录）并复制到剪贴板 + Windows 系统通知；页面列出全部可捕获窗口，点击即截取
 - **图片编辑器**：独立窗口；可从截图操作条的「标记」直接进入，也可在 小工具 → 图片编辑 选择本地图片；支持矩形 / 椭圆 / 箭头 / 直线 / 画笔 / 文字 / 马赛克 / 裁剪，颜色与粗细选择、撤销 / 重做 / 清空，复制到剪贴板、保存、另存为（截图来源保存到截图目录并发送通知）
 - **系统右键菜单「提交作业」**：在「设置 → 常规」开启后，可在 Windows 资源管理器右键任意文件直接提交作业（Win11 使用应用扩展，旧系统使用经典注册表）
-- **网络与 VPN**：内置 mihomo（Clash.Meta）内核，支持配置/订阅、规则/全局模式、节点切换与测速、规则/连接/日志查看，以及系统代理与「只给该APP提供代理」两种互斥代理方式（默认混合端口 1601；TUN 暂未支持）
+- **网络与 VPN**：使用 mihomo（Clash.Meta）内核，支持配置/订阅、规则/全局模式、节点切换与测速、规则/连接/日志查看，以及系统代理与「只给该APP提供代理」两种互斥代理方式（默认混合端口 1601；TUN 暂未支持）
 - **自定义主页拖放**：拖入文件到空白处弹出「要怎么打开该文件?」覆盖卡片，可快速 导入 Minecraft 整合包 / 格式转化 / 提交作业；作业文件夹与素材库卡片支持多文件拖放上传（多个文件时先确认）
 - **桌面分身**：基于系统原生 RDP 的独立子窗口，支持 F7 全局快捷键全屏
-- **文件查看器**：支持设置系统默认 视频播放器 与 图片查看器（含 `.ico`），图片查看器显示分辨率与文件大小，关联图标使用 `file_icon.ico`，可快速提交作业截图
+- **文件查看器**：支持设置系统默认 视频播放器 与 图片查看器，图片查看器显示分辨率与文件大小，可快速提交作业截图
 - **彩蛋**：anghaoyu16://dance 与 anghaoyu16://windows
 
 ## 所有快捷键列表
@@ -124,13 +161,14 @@
     <tr><td><kbd>F12</kbd> / <kbd>Ctrl+Shift+I</kbd></td><td>打开开发者工具</td><td>窗口级</td><td>是</td></tr>
     <tr><td><kbd>Ctrl</kbd> + <kbd>+</kbd></td><td>放大整个 APP 页面</td><td>窗口级</td><td>是</td></tr>
     <tr><td><kbd>Ctrl</kbd> + <kbd>-</kbd></td><td>缩小整个 APP 页面</td><td>窗口级</td><td>是</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Alt+S</kbd></td><td>截图/录制屏幕</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+Z</kbd></td><td>显示/关闭 APP 窗口</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+I</kbd></td><td>打开开发者工具窗口</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+X</kbd></td><td>启用/禁用窗口穿透点击</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+T</kbd></td><td>启用/禁用窗口置顶</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+M</kbd></td><td>切换深色/浅色主题</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+S</kbd></td><td>开始截图（单击窗口截取 · 拖动框选区域）</td><td>全局快捷键</td><td>是</td></tr>
-    <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>=</kbd></td><td>增大窗口透明度（绝对值，非“+号键”）</td><td>全局快捷键</td><td>是</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>+</kbd></td><td>增大窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>-</kbd></td><td>减小窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
   </tbody>
 </table>
@@ -446,7 +484,7 @@ npm start                          # 启动 Electron 窗口
 
 ## 需要手动修改的位置
 
-所有敏感配置已从代码中移除，改为从配置文件读取：
+所有敏感配置从配置文件读取：
 
 | 配置文件 | 位置 | 用途 |
 |----------|------|------|

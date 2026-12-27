@@ -6906,16 +6906,27 @@ ipcMain.handle('register-image-file-viewer', async () => {
 
     try {
         const regCmds = [];
+        // Explorer 缩略图/预览窗格依赖 ProgID 的 PerceivedType 与系统图片处理器，缺了会导致资源管理器预览无法加载
+        const thumbGuid = '{e357fccd-a995-4576-b01f-234630154e96}';
+        const thumbClsid = '{C7657C4A-9F68-40fa-A4DF-96BC08EB3551}';
+        const extractGuid = '{BB2E617C-0920-11d1-9A0B-00C04FC2D6C1}';
+        const extractClsid = '{3F30C968-480A-4C6C-862D-EFC0897BB84B}';
         regCmds.push(`reg add "HKCU\\Software\\RegisteredApplications" /v "${appName}" /d "${capPath}" /f`);
         regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationName" /d "${appName}" /f`);
         regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationIcon" /d "${exePath}" /f`);
         for (const ext of extensions) {
             regCmds.push(`reg add "HKCU\\${capPath}\\FileAssociations" /v ".${ext}" /d "${progId}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /v "PerceivedType" /d "image" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\OpenWithProgids" /v "${progId}" /t REG_NONE /d "" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\ShellEx\\${thumbGuid}" /ve /d "${thumbClsid}" /f`);
+            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\ShellEx\\${extractGuid}" /ve /d "${extractClsid}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\SupportedTypes" /v ".${ext}" /d "" /f`);
         }
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 图片查看器" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /v "PerceivedType" /d "image" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\ShellEx\\${thumbGuid}" /ve /d "${thumbClsid}" /f`);
+        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\ShellEx\\${extractGuid}" /ve /d "${extractClsid}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 图片查看器" /f`);
