@@ -2971,11 +2971,11 @@
   window.showPrompt = showPrompt;
 
   async function handleSubmitFromExplorer(filePath) {
-    if (!filePath) return;
-    if (!token) { showToast('提示', '请先登录', 'warning'); return; }
+    if (!filePath) return { ok: false, error: '缺少文件路径' };
+    if (!token) { showToast('提示', '请先登录', 'warning'); return { ok: false, notLoggedIn: true, error: '请先登录' }; }
     try {
       var targetPath = await showFolderPicker('work', null, { title: '提交到作业 - 请选择目标文件夹', confirmText: '提交' });
-      if (!targetPath) return;
+      if (!targetPath) return { ok: false, canceled: true };
       setGlobalProgress(true);
       var res = await window.electronAPI.readUploadFile(filePath);
       if (!res || !res.success) throw new Error((res && res.error) || '读取文件失败');
@@ -2992,8 +2992,10 @@
       }
       showToast('提交成功', res.name + ' 已提交到 ' + targetPath, 'success', 5000);
       if (typeof loadWorkTree === 'function') loadWorkTree();
+      return { ok: true, target: targetPath, name: res.name };
     } catch (e) {
       showToast('提交失败', (e && e.message) || '未知错误', 'error', 5000, true);
+      return { ok: false, error: (e && e.message) || '未知错误' };
     } finally {
       setGlobalProgress(false);
     }
@@ -4666,6 +4668,17 @@
         handleSubmitFromExplorer(filePath);
       });
     }
+    if (API && API.onEditorSubmit) {
+      API.onEditorSubmit(function(payload) {
+        var filePath = payload && payload.path ? payload.path : payload;
+        if (!filePath) return;
+        Promise.resolve(handleSubmitFromExplorer(filePath)).then(function(r) {
+          if (API.editorSubmitResult) API.editorSubmitResult(r || { ok: false, error: '未知错误' });
+        }).catch(function(e) {
+          if (API.editorSubmitResult) API.editorSubmitResult({ ok: false, error: (e && e.message) || String(e) });
+        });
+      });
+    }
     if (API && API.onOpenImageFile) {
       API.onOpenImageFile(function(filePath) {
         if (!filePath) return;
@@ -5864,13 +5877,16 @@
     bindEditTitle();
 
     if (API) {
-      API.onWindowStateChange((isMax) => {
-        const icon = $('btn-maximize').querySelector('i');
-        if (icon) {
-          icon.className = isMax ? 'fa-regular fa-clone' : 'fa-regular fa-square';
-          $('btn-maximize').title = isMax ? '向下还原' : '最大化';
-        }
-      });
+      const applyTitlebarWinState = (isMax) => {
+        const btn = $('btn-maximize');
+        if (!btn) return;
+        btn.classList.toggle('is-maximized', !!isMax);
+        btn.title = isMax ? '向下还原' : '最大化';
+      };
+      API.onWindowStateChange((isMax) => { applyTitlebarWinState(isMax); });
+      if (API.isMaximized) {
+        try { Promise.resolve(API.isMaximized()).then(applyTitlebarWinState).catch(function () {}); } catch (e) {}
+      }
       API.onNetworkStatus((online) => {
         networkOnline = online;
       });

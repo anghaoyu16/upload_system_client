@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, session, protocol, safeStorage, shell, screen, clipboard, webContents, net } = require('electron');
+try { app.commandLine.appendSwitch('enable-features', 'DesktopCaptureWgcWindowCapturer'); } catch (e) {}
 process.on('uncaughtException', function (e) {
   if (e && /ENOSPC|no space left/i.test(e.message || '')) {
     try { dialog.showMessageBox({ type: 'error', title: '空间不足', message: '磁盘可用空间不足', detail: '无法继续写入文件，请清理所在磁盘获取更多空间后重试。', buttons: ['确定'] }); } catch (e2) {}
@@ -18,6 +19,7 @@ const archiveTool = require('./js/convert_tools/archive_tool');
 const mediaConvert = require('./js/convert_tools/media_convert');
 const fontConvert = require('./js/convert_tools/font_convert');
 const vpnController = require('./js/net_tools/vpn_controller');
+const ssCapture = require('./js/convert_tools/screenshot_capture');
 const os = require('os');
 
 let mainWindow = null;
@@ -1125,8 +1127,31 @@ app.on('before-quit', () => { chSysStopPoller(); });
 process.on('exit', () => { if (chSysPoller) { try { chSysPoller.kill(); } catch (e) {} } });
 
 // ---- 网络与VPN（mihomo 内核）----
+const vpnWcReadyMap = new WeakMap();
+function vpnWcIsReady(wc) {
+    if (!wc || wc.isDestroyed()) return false;
+    let st = vpnWcReadyMap.get(wc);
+    if (!st) {
+        st = { ready: false };
+        vpnWcReadyMap.set(wc, st);
+        try { st.ready = !wc.isLoading() && !!wc.getURL(); } catch (e) { st.ready = false; }
+        try { wc.on('dom-ready', () => { st.ready = true; }); } catch (e) {}
+        try { wc.on('did-finish-load', () => { st.ready = true; }); } catch (e) {}
+        try { wc.on('did-start-navigation', () => { st.ready = false; }); } catch (e) {}
+        try { wc.on('did-start-loading', () => { st.ready = false; }); } catch (e) {}
+        try { wc.on('render-process-gone', () => { st.ready = false; }); } catch (e) {}
+        try { wc.on('destroyed', () => { st.ready = false; }); } catch (e) {}
+    }
+    return st.ready && !wc.isDestroyed();
+}
 function vpnBroadcast(channel, data) {
-    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch (e) {}
+    try {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        const wc = mainWindow.webContents;
+        if (!wc || wc.isDestroyed()) return;
+        if (!vpnWcIsReady(wc)) return;
+        wc.send(channel, data);
+    } catch (e) {}
 }
 function vpnApplyAppProxy(proxyRules) {
     return new Promise((resolve) => {
@@ -1216,6 +1241,1184 @@ ipcMain.handle('vpn-open-dir', vpnWrap(async () => {
     await shell.openPath(dir);
     return { ok: true, dir: dir };
 }));
+
+/* ================= 截图工具 ================= */
+const SS_HOTKEY = 'CommandOrControl+Alt+Shift+S';
+const SS_HOTKEY_LABEL = 'Ctrl+Shift+Alt+S';
+let ssConfigMemo = null;
+let ssOverlays = [];
+let ssModeActive = false;
+let ssSession = null;
+let ssGlobalShortcutsOn = true;
+
+function ssSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function ssConfigPath() { return path.join(app.getPath('userData'), 'screenshot-config.json'); }
+function ssDefaultDir() {
+    try { return path.join(app.getPath('pictures'), '截图'); } catch (e) { return path.join(os.homedir(), 'Pictures', '截图'); }
+}
+function ssLoadConfig() {
+    if (ssConfigMemo) return ssConfigMemo;
+    const c = { hotkeyEnabled: true, saveDir: '' };
+    try {
+        const raw = JSON.parse(fs.readFileSync(ssConfigPath(), 'utf8'));
+        if (raw && typeof raw === 'object') {
+            if (typeof raw.hotkeyEnabled === 'boolean') c.hotkeyEnabled = raw.hotkeyEnabled;
+            if (typeof raw.saveDir === 'string' && raw.saveDir.trim()) c.saveDir = raw.saveDir.trim();
+        }
+    } catch (e) {}
+    if (!c.saveDir) c.saveDir = ssDefaultDir();
+    ssConfigMemo = c;
+    return c;
+}
+function ssSaveConfig(next) {
+    ssConfigMemo = next;
+    try { fs.writeFileSync(ssConfigPath(), JSON.stringify(next, null, 2), 'utf8'); } catch (e) {}
+}
+function ssHwndOf(win) {
+    try {
+        const buf = win.getNativeWindowHandle();
+        if (buf && buf.length >= 8) return Number(buf.readBigUInt64LE(0));
+        if (buf && buf.length >= 4) return buf.readUInt32LE(0);
+    } catch (e) {}
+    return 0;
+}
+function ssMakeOutPath(dir) {
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const base = '截图_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    let p = path.join(dir, base + '.png');
+    let i = 2;
+    while (fs.existsSync(p)) { p = path.join(dir, base + '_' + i + '.png'); i++; }
+    return p;
+}
+function ssImageIsBlank(filePath) {
+    try {
+        const img = nativeImage.createFromPath(filePath);
+        if (!img || img.isEmpty()) return true;
+        const size = img.getSize();
+        if (!size.width || !size.height) return true;
+        const bmp = img.toBitmap();
+        const total = bmp.length;
+        if (!total) return true;
+        const step = Math.max(4, Math.floor(total / 6000 / 4) * 4);
+        for (let i = 0; i + 3 < total; i += step) {
+            const b = bmp[i], g = bmp[i + 1], r = bmp[i + 2], a = bmp[i + 3];
+            if (a > 8 && (r > 10 || g > 10 || b > 10)) return false;
+        }
+        return true;
+    } catch (e) { return false; }
+}
+function ssNotifySystem(outPath, info) {
+    try {
+        const { Notification } = require('electron');
+        if (!Notification || typeof Notification.isSupported !== 'function' || !Notification.isSupported()) return;
+        const opts = {
+            title: '截图完成',
+            body: (info && info.name ? info.name : '截图') + ' 已保存到 ' + ((info && info.dir) || '') + (((info && info.source) === 'editor') ? '' : ' 并复制到剪贴板'),
+            silent: false
+        };
+        try {
+            const iconPath = path.join(__dirname, 'file_icon.ico');
+            if (fs.existsSync(iconPath)) opts.icon = iconPath;
+        } catch (e) {}
+        const n = new Notification(opts);
+        n.on('click', function () {
+            try { shell.showItemInFolder(outPath); } catch (e) {}
+        });
+        n.show();
+    } catch (e) {}
+}
+function ssFinishCapture(outPath, extra) {
+    let stat = {};
+    try { stat = fs.statSync(outPath); } catch (e) {}
+    let img = null;
+    try { img = nativeImage.createFromPath(outPath); } catch (e) {}
+    const size = img && !img.isEmpty() ? img.getSize() : { width: 0, height: 0 };
+    try { if (img && !img.isEmpty()) clipboard.writeImage(img); } catch (e) {}
+    const info = {
+        ok: true, path: outPath, name: path.basename(outPath), dir: path.dirname(outPath),
+        width: size.width, height: size.height, size: stat.size || 0,
+        mode: (extra && extra.mode) || 'window',
+        source: (extra && extra.source) || '',
+        ts: Date.now()
+    };
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('screenshot-captured', info); } catch (e) {}
+    try { ssNotifySystem(outPath, info); } catch (e) {}
+    return info;
+}
+async function ssFindWindowSource(hwnd, sourceId) {
+    try {
+        let tw = 1920, th = 1080;
+        try {
+            const displays = screen.getAllDisplays();
+            for (const d of displays) {
+                const w = Math.round((d.bounds.width || 0) * (d.scaleFactor || 1));
+                const h = Math.round((d.bounds.height || 0) * (d.scaleFactor || 1));
+                if (w > tw) tw = w;
+                if (h > th) th = h;
+            }
+        } catch (e) {}
+        const desktopCapturer = require('electron').desktopCapturer;
+        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: tw, height: th }, fetchWindowIcons: false });
+        if (sourceId) {
+            const byId = sources.find((s) => s.id === sourceId);
+            if (byId) return byId;
+        }
+        if (hwnd) {
+            const hid = 'window:' + hwnd + ':';
+            return sources.find((s) => s.id && s.id.indexOf(hid) === 0) || null;
+        }
+    } catch (e) {}
+    return null;
+}
+async function ssCaptureWindow(hwnd, sourceId) {
+    const cfg = ssLoadConfig();
+    const outPath = ssMakeOutPath(cfg.saveDir);
+    let r = null;
+    if (hwnd) {
+        try { r = await ssCapture.captureWindowToFile(hwnd, outPath); } catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
+    }
+    let okImg = false;
+    if (r && r.ok && fs.existsSync(outPath)) {
+        if (!ssImageIsBlank(outPath)) okImg = true;
+        else { try { fs.unlinkSync(outPath); } catch (e) {} }
+    }
+    if (!okImg) {
+        // 回退：desktopCapturer 该窗口的高清缩略图
+        try {
+            const src = await ssFindWindowSource(hwnd, sourceId);
+            if (src && src.thumbnail && !src.thumbnail.isEmpty()) {
+                fs.writeFileSync(outPath, src.thumbnail.toPNG());
+                if (!ssImageIsBlank(outPath)) okImg = true;
+            }
+        } catch (e) {}
+    }
+    if (!okImg) {
+        try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch (e) {}
+        return { ok: false, error: (r && r.error) || '截取窗口失败（该窗口可能无法捕获）' };
+    }
+    return ssFinishCapture(outPath, { mode: 'window', source: okImg ? 'win' : 'thumb' });
+}
+function ssDestroyOverlays() {
+    const list = ssOverlays.slice();
+    ssOverlays = [];
+    ssModeActive = false;
+    for (const o of list) { try { if (o.win && !o.win.isDestroyed()) o.win.destroy(); } catch (e) {} }
+    if (ssSession) { try { fs.unlinkSync(ssSession.vsPath); } catch (e) {} ssSession = null; }
+}
+function ssHideOverlays() {
+    for (const o of ssOverlays) { try { if (o.win && !o.win.isDestroyed()) o.win.hide(); } catch (e) {} }
+}
+function ssFadeInOverlays() {
+    const wins = ssOverlays.map((o) => o.win).filter((w) => w && !w.isDestroyed());
+    if (!wins.length) return;
+    for (const w of wins) { try { w.setOpacity(0); } catch (e) {} }
+    const t0 = Date.now();
+    const dur = 150;
+    const timer = setInterval(() => {
+        const k = Math.min(1, (Date.now() - t0) / dur);
+        for (const w of wins) {
+            if (!w.isDestroyed()) { try { w.setOpacity(k); } catch (e) {} }
+        }
+        if (k >= 1) clearInterval(timer);
+    }, 16);
+}
+function ssDisplayPhysRect(d) {
+    try {
+        if (d && typeof screen.dipToScreenPoint === 'function') {
+            const p1 = screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y });
+            const p2 = screen.dipToScreenPoint({ x: d.bounds.x + d.bounds.width, y: d.bounds.y + d.bounds.height });
+            if (p1 && p2) return { x: p1.x, y: p1.y, w: Math.max(1, p2.x - p1.x), h: Math.max(1, p2.y - p1.y) };
+        }
+    } catch (e) {}
+    const sf = (d && d.scaleFactor) || 1;
+    const b = (d && d.bounds) || { x: 0, y: 0, width: 0, height: 0 };
+    return { x: Math.round(b.x * sf), y: Math.round(b.y * sf), w: Math.max(1, Math.round(b.width * sf)), h: Math.max(1, Math.round(b.height * sf)) };
+}
+function ssToDip(x, y) {
+    try {
+        if (typeof screen.screenToDipPoint === 'function') {
+            const p = screen.screenToDipPoint({ x: x, y: y });
+            if (p) return { x: p.x, y: p.y };
+        }
+    } catch (e) {}
+    let sf = 1;
+    try { sf = (screen.getPrimaryDisplay().scaleFactor) || 1; } catch (e) { sf = 1; }
+    return { x: x / sf, y: y / sf };
+}
+function ssDipRectToPhys(overlayWin, display, rectGlobalDip) {
+    try {
+        if (typeof screen.dipToScreenRect === 'function') {
+            const p = screen.dipToScreenRect(overlayWin, { x: rectGlobalDip.x, y: rectGlobalDip.y, width: rectGlobalDip.width, height: rectGlobalDip.height });
+            if (p && p.width > 0 && p.height > 0) return p;
+        }
+    } catch (e) {}
+    const sf = (display && display.scaleFactor) || 1;
+    const bx = (display && display.bounds && display.bounds.x) || 0;
+    const by = (display && display.bounds && display.bounds.y) || 0;
+    return {
+        x: Math.round(bx * sf + rectGlobalDip.x * sf),
+        y: Math.round(by * sf + rectGlobalDip.y * sf),
+        width: Math.max(1, Math.round(rectGlobalDip.width * sf)),
+        height: Math.max(1, Math.round(rectGlobalDip.height * sf))
+    };
+}
+async function ssHandleRegionPick(overlayWin, payload) {
+    const entry = ssOverlays.find((o) => o.win === overlayWin) || null;
+    let display = entry && entry.display;
+    if (!display) { try { display = screen.getPrimaryDisplay(); } catch (e) { display = null; } }
+    const session = ssSession;
+    ssSession = null;
+    const rx = Math.max(0, Math.round(Number(payload.x) || 0));
+    const ry = Math.max(0, Math.round(Number(payload.y) || 0));
+    const rw = Math.max(1, Math.round(Number(payload.w) || 0));
+    const rh = Math.max(1, Math.round(Number(payload.h) || 0));
+    const sf = (display && display.scaleFactor) || 1;
+    let phys = entry && entry.phys;
+    if (!phys && display) { try { phys = ssDisplayPhysRect(display); } catch (e) { phys = null; } }
+    ssDestroyOverlays();
+    const cfg = ssLoadConfig();
+    const outPath = ssMakeOutPath(cfg.saveDir);
+    let okImg = false;
+    let err = '';
+    try {
+        if (session && phys && fs.existsSync(session.vsPath)) {
+            const full = nativeImage.createFromPath(session.vsPath);
+            const fsz = full && !full.isEmpty() ? full.getSize() : { width: 0, height: 0 };
+            const x0 = Math.max(0, Math.round(phys.x - session.vsX + rx * sf));
+            const y0 = Math.max(0, Math.round(phys.y - session.vsY + ry * sf));
+            const w0 = Math.max(1, Math.round(rw * sf));
+            const h0 = Math.max(1, Math.round(rh * sf));
+            const cw = Math.min(w0, fsz.width - x0);
+            const ch = Math.min(h0, fsz.height - y0);
+            if (cw > 0 && ch > 0) {
+                const part = full.crop({ x: x0, y: y0, width: cw, height: ch });
+                fs.writeFileSync(outPath, part.toPNG());
+                okImg = true;
+            }
+        }
+    } catch (e) { err = (e && e.message) || String(e); }
+    try { if (session && session.vsPath) fs.unlinkSync(session.vsPath); } catch (e) {}
+    if (okImg && fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
+        return ssFinishCapture(outPath, { mode: 'region', source: 'bg' });
+    }
+    try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch (e) {}
+    const emsg = err || '区域截图失败';
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('screenshot-captured', { ok: false, error: emsg }); } catch (e) {}
+    return { ok: false, error: emsg };
+}
+async function startScreenshotMode(trigger, mode) {
+    if (process.platform !== 'win32') return { ok: false, error: '截图工具仅支持 Windows' };
+    if (ssModeActive) return { ok: true, already: true };
+    ssModeActive = true;
+    try {
+        const displays = screen.getAllDisplays();
+        if (!displays.length) { ssModeActive = false; return { ok: false, error: '未找到显示器' }; }
+        // 先抓取整个虚拟屏幕作为覆盖层背景（冻结画面，物理像素）
+        const bgDir = path.join(os.tmpdir(), 'upload-system-shot-bg');
+        try { fs.mkdirSync(bgDir, { recursive: true }); } catch (e) {}
+        try { for (const f of fs.readdirSync(bgDir)) { if (/^ss_bg_.*\.png$/.test(f)) { try { fs.unlinkSync(path.join(bgDir, f)); } catch (e) {} } } } catch (e) {}
+        const vsPath = path.join(bgDir, 'ss_bg_' + Date.now() + '.png');
+        const vsRes = await ssCapture.captureVirtualScreenToFile(vsPath);
+        if (!vsRes || !vsRes.ok) { ssModeActive = false; return { ok: false, error: (vsRes && vsRes.error) || '抓取屏幕画面失败' }; }
+        let vsImg = null;
+        try { vsImg = nativeImage.createFromPath(vsPath); } catch (e) {}
+        const vsImgSize = vsImg && !vsImg.isEmpty() ? vsImg.getSize() : { width: 0, height: 0 };
+        ssSession = { vsPath: vsPath, vsX: vsRes.x || 0, vsY: vsRes.y || 0, vsW: vsRes.width || 0, vsH: vsRes.height || 0, mode: mode === 'record' ? 'record' : 'shot' };
+        const created = [];
+        for (const d of displays) {
+            const win = new BrowserWindow({
+                fullscreen: true,
+                frame: false, backgroundColor: '#000000', hasShadow: false, opacity: 0,
+                resizable: false, movable: false, minimizable: false, maximizable: false,
+                skipTaskbar: true, focusable: true, show: false,
+                webPreferences: {
+                    preload: path.join(__dirname, 'screenshot_preload.js'),
+                    contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
+                }
+            });
+            try { win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+            try { win.setSkipTaskbar(true); } catch (e) {}
+            const phys = ssDisplayPhysRect(d);
+            let bgUrl = '';
+            try {
+                if (vsImg && !vsImg.isEmpty() && ssSession) {
+                    const cx = Math.max(0, Math.round(phys.x - ssSession.vsX));
+                    const cy = Math.max(0, Math.round(phys.y - ssSession.vsY));
+                    const cw = Math.min(vsImgSize.width - cx, phys.w);
+                    const ch = Math.min(vsImgSize.height - cy, phys.h);
+                    if (cw > 0 && ch > 0) {
+                        const part = vsImg.crop({ x: cx, y: cy, width: cw, height: ch });
+                        bgUrl = 'data:image/png;base64,' + part.toPNG().toString('base64');
+                    }
+                }
+            } catch (e) {}
+            ssOverlays.push({ win: win, display: d, phys: phys, bgUrl: bgUrl });
+            created.push(win);
+        }
+        // 等待所有 overlay 页面加载完成
+        await Promise.all(created.map((win) => new Promise((resolve) => {
+            let done = false;
+            const fin = () => { if (done) return; done = true; resolve(); };
+            try {
+                win.webContents.once('did-finish-load', fin);
+                win.webContents.once('did-fail-load', fin);
+                win.loadFile(path.join(__dirname, 'screenshot_overlay.html')).catch(fin);
+                setTimeout(fin, 3000);
+            } catch (e) { fin(); }
+        })));
+        // 枚举当前窗口（物理像素 → 转 Electron DIP 坐标）
+        const selfHwnds = new Set();
+        for (const o of ssOverlays) { const h = ssHwndOf(o.win); if (h) selfHwnds.add(h); }
+        let wins = [];
+        try {
+            const r = await ssCapture.listNativeWindows();
+            if (r && r.ok && Array.isArray(r.windows)) wins = r.windows;
+        } catch (e) {}
+        const dipWins = [];
+        for (const w of wins) {
+            const hwndNum = Number(w.hwnd) || 0;
+            if (!hwndNum || selfHwnds.has(hwndNum)) continue;
+            try {
+                const p1 = ssToDip(w.x, w.y);
+                const p2 = ssToDip(w.x + w.w, w.y + w.h);
+                dipWins.push({
+                    hwnd: hwndNum, title: w.title || '', exe: w.exe || '',
+                    x: p1.x, y: p1.y, w: Math.max(1, p2.x - p1.x), h: Math.max(1, p2.y - p1.y),
+                    pw: w.w, ph: w.h
+                });
+            } catch (e) {}
+        }
+        for (const o of ssOverlays) {
+            try {
+                if (o.win && !o.win.isDestroyed()) {
+                    o.win.webContents.send('ss-overlay-init', {
+                        displayId: o.display.id,
+                        bounds: o.display.bounds,
+                        scaleFactor: o.display.scaleFactor || 1,
+                        background: o.bgUrl || '',
+                        windows: dipWins,
+                        mode: (ssSession && ssSession.mode) || 'shot'
+                    });
+                }
+            } catch (e) {}
+        }
+        // 等各覆盖层的冻结背景图解码完成（或超时）后再显示，避免先黑屏
+        await Promise.all(ssOverlays.map((o) => new Promise((resolve) => {
+            o.readyResolve = resolve;
+            setTimeout(resolve, 800);
+        })));
+        for (const win of created) {
+            try {
+                if (!win.isDestroyed()) {
+                    try { win.setFullScreen(true); } catch (e) {}
+                    win.show();
+                    win.moveTop();
+                }
+            } catch (e) {}
+        }
+        try { if (created[0] && !created[0].isDestroyed()) created[0].focus(); } catch (e) {}
+        ssFadeInOverlays();
+        return { ok: true };
+    } catch (e) {
+        ssDestroyOverlays();
+        return { ok: false, error: (e && e.message) || String(e) };
+    }
+}
+function ssReapplyHotkey() {
+    try {
+        const gs = require('electron').globalShortcut;
+        gs.unregister(SS_HOTKEY);
+        const cfg = ssLoadConfig();
+        if (ssGlobalShortcutsOn && cfg && cfg.hotkeyEnabled) {
+            gs.register(SS_HOTKEY, () => { startScreenshotMode('hotkey').catch(function () {}); });
+        }
+    } catch (e) {}
+}
+ipcMain.handle('screenshot-get-config', () => {
+    const c = ssLoadConfig();
+    return { ok: true, hotkeyEnabled: !!c.hotkeyEnabled, saveDir: c.saveDir, hotkey: SS_HOTKEY_LABEL };
+});
+ipcMain.handle('screenshot-set-config', (event, patch) => {
+    const cur = ssLoadConfig();
+    const next = Object.assign({}, cur);
+    if (patch && typeof patch.hotkeyEnabled === 'boolean') next.hotkeyEnabled = patch.hotkeyEnabled;
+    ssSaveConfig(next);
+    ssReapplyHotkey();
+    return { ok: true, hotkeyEnabled: !!next.hotkeyEnabled, saveDir: next.saveDir };
+});
+ipcMain.handle('screenshot-pick-dir', async () => {
+    try {
+        const r = await dialog.showOpenDialog(mainWindow, { title: '选择截图保存目录', properties: ['openDirectory', 'createDirectory'] });
+        if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+        const cur = ssLoadConfig();
+        const next = Object.assign({}, cur, { saveDir: r.filePaths[0] });
+        ssSaveConfig(next);
+        return { ok: true, saveDir: next.saveDir };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('screenshot-open-dir', async () => {
+    const c = ssLoadConfig();
+    try { fs.mkdirSync(c.saveDir, { recursive: true }); } catch (e) {}
+    try { await shell.openPath(c.saveDir); } catch (e) {}
+    return { ok: true, dir: c.saveDir };
+});
+ipcMain.handle('screenshot-copy-file', (event, filePath) => {
+    try {
+        const img = nativeImage.createFromPath(String(filePath || ''));
+        if (img && !img.isEmpty()) { clipboard.writeImage(img); return { ok: true }; }
+        return { ok: false, error: '无法读取图片' };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('screenshot-start', async () => startScreenshotMode('ui'));
+ipcMain.handle('screenshot-capture-window', async (event, payload) => {
+    payload = payload || {};
+    const hwnd = Number(payload.hwnd) || 0;
+    return ssCaptureWindow(hwnd, String(payload.sourceId || ''));
+});
+ipcMain.handle('screenshot-list-windows', async () => {
+    try {
+        const desktopCapturer = require('electron').desktopCapturer;
+        const nativePromise = ssCapture.listNativeWindows().catch(function () { return { ok: false, windows: [] }; });
+        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: 300 }, fetchWindowIcons: true });
+        const nativeRes = await nativePromise;
+        const exeMap = {}, sizeMap = {};
+        if (nativeRes && nativeRes.ok) {
+            for (const w of nativeRes.windows || []) {
+                const h = Number(w.hwnd) || 0;
+                if (!h) continue;
+                exeMap[h] = w.exe || '';
+                sizeMap[h] = { w: w.w || 0, h: w.h || 0 };
+            }
+        }
+        const list = [];
+        for (const s of sources) {
+            if (!s || !s.name) continue;
+            if (!s.thumbnail || s.thumbnail.isEmpty()) continue;
+            let thumb = '';
+            try { thumb = s.thumbnail.toDataURL(); } catch (e) { thumb = ''; }
+            if (!thumb) continue;
+            let icon = '';
+            try { if (s.appIcon && !s.appIcon.isEmpty()) icon = s.appIcon.toDataURL(); } catch (e) {}
+            const m = /^window:(\d+)/.exec(String(s.id || ''));
+            const hwnd = m ? Number(m[1]) : 0;
+            list.push({
+                id: s.id, hwnd: hwnd, title: s.name,
+                exe: hwnd ? (exeMap[hwnd] || '') : '',
+                width: hwnd && sizeMap[hwnd] ? sizeMap[hwnd].w : 0,
+                height: hwnd && sizeMap[hwnd] ? sizeMap[hwnd].h : 0,
+                thumb: thumb, icon: icon
+            });
+        }
+        return { ok: true, windows: list };
+    } catch (e) {
+        return { ok: false, error: (e && e.message) || String(e), windows: [] };
+    }
+});
+ipcMain.on('ss-overlay-pick-window', (event, hwnd) => {
+    const h = Number(hwnd) || 0;
+    if (!h) return;
+    ssDestroyOverlays();
+    ssCaptureWindow(h, '').catch(function () {});
+});
+ipcMain.on('ss-overlay-pick-region', (event, payload) => {
+    let win = null;
+    try { win = BrowserWindow.fromWebContents(event.sender); } catch (e) {}
+    ssHandleRegionPick(win, payload || {}).catch(function () {});
+});
+ipcMain.on('ss-overlay-cancel', () => {
+    const wasRecord = !!(ssSession && ssSession.mode === 'record');
+    ssDestroyOverlays();
+    if (wasRecord && mainWindow && !mainWindow.isDestroyed()) {
+        try {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+            mainWindow.webContents.send('record-pick-cancelled');
+        } catch (e) {}
+    }
+});
+ipcMain.on('ss-overlay-record', (event, payload) => {
+    try {
+        payload = payload || {};
+        let entry = null;
+        try {
+            const senderWin = BrowserWindow.fromWebContents(event.sender);
+            entry = ssOverlays.find((o) => o.win === senderWin) || null;
+        } catch (e) {}
+        const display = (entry && entry.display) || null;
+        const disp = display || { id: payload.displayId || 0, bounds: { x: 0, y: 0, width: 0, height: 0 }, scaleFactor: 1 };
+        const sf = disp.scaleFactor || 1;
+        const type = payload.type || 'region';
+        const out = {
+            type: type,
+            displayId: disp.id || 0,
+            scaleFactor: sf,
+            scale: Number(payload.scale) || sf,
+            bounds: disp.bounds || null
+        };
+        if (type === 'window') {
+            out.hwnd = Number(payload.hwnd) || 0;
+            out.title = payload.title || '';
+            out.exe = payload.exe || '';
+        } else if (type === 'region') {
+            out.x = Math.max(0, Math.round(Number(payload.x) || 0));
+            out.y = Math.max(0, Math.round(Number(payload.y) || 0));
+            out.w = Math.max(1, Math.round(Number(payload.w) || 0));
+            out.h = Math.max(1, Math.round(Number(payload.h) || 0));
+        }
+        if (payload.sel && disp.bounds) {
+            out.selection = {
+                x: Math.round((disp.bounds.x || 0) + (Number(payload.sel.x) || 0)),
+                y: Math.round((disp.bounds.y || 0) + (Number(payload.sel.y) || 0)),
+                w: Math.max(1, Math.round(Number(payload.sel.w) || 0)),
+                h: Math.max(1, Math.round(Number(payload.sel.h) || 0))
+            };
+        }
+        ssDestroyOverlays();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            try { mainWindow.webContents.setBackgroundThrottling(false); } catch (e) {}
+            try { mainWindow.hide(); } catch (e) {}
+            try {
+                const arg = JSON.stringify(out).replace(/</g, '\\u003c');
+                mainWindow.webContents.executeJavaScript('window.__recApplySourceFromMain ? window.__recApplySourceFromMain(' + arg + ') : null', true).catch(function () {
+                    try { mainWindow.webContents.send('record-source', out); } catch (e) {}
+                });
+            } catch (e) {
+                try { mainWindow.webContents.send('record-source', out); } catch (e2) {}
+            }
+        }
+    } catch (e) {}
+});
+ipcMain.on('ss-overlay-mode', (event, mode) => {
+    try {
+        const m = mode === 'record' ? 'record' : 'shot';
+        for (const o of ssOverlays) {
+            try {
+                if (o.win && !o.win.isDestroyed()) o.win.webContents.send('ss-overlay-set-mode', m);
+            } catch (e) {}
+        }
+    } catch (e) {}
+});
+ipcMain.on('ss-overlay-ready', (event) => {
+    try {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const o = ssOverlays.find((x) => x.win === win);
+        if (o && typeof o.readyResolve === 'function') { const r = o.readyResolve; o.readyResolve = null; r(); }
+    } catch (e) {}
+});
+app.on('before-quit', () => { try { ssDestroyOverlays(); } catch (e) {} });
+
+
+
+
+/* ---- 录制顶部悬浮控制条（HUD） ---- */
+let recordHudWindow = null;
+function recHudPlace(win, sel) {
+    try {
+        if (!win || win.isDestroyed()) return;
+        const W = 560, H = 54, gap = 8;
+        let disp = null;
+        try {
+            if (sel && sel.w && sel.h) disp = screen.getDisplayNearestPoint({ x: Math.round(sel.x + sel.w / 2), y: Math.round(sel.y + sel.h / 2) });
+            else disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        } catch (e) {}
+        if (!disp) { try { disp = screen.getPrimaryDisplay(); } catch (e) {} }
+        const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1080 };
+        if (!sel || !sel.w || !sel.h) {
+            win.setBounds({ x: Math.round(wa.x + (wa.width - W) / 2), y: Math.round(wa.y + 10), width: W, height: H });
+            return;
+        }
+        // 与截图确认卡片一致：优先选区外侧下方（右对齐），其次选区内侧下方，再次外侧上方
+        let left = sel.x + sel.w - W;
+        if (left + W > wa.x + wa.width - 4) left = wa.x + wa.width - W - 4;
+        if (left < wa.x + 4) left = wa.x + 4;
+        let top;
+        if (sel.y + sel.h + gap + H <= wa.y + wa.height - 4) top = sel.y + sel.h + gap;
+        else if (sel.y + sel.h - H - gap >= wa.y + 4) top = sel.y + sel.h - H - gap;
+        else if (sel.y - gap - H >= wa.y + 4) top = sel.y - gap - H;
+        else top = Math.max(wa.y + 4, Math.min(wa.y + wa.height - H - 4, sel.y + sel.h + gap));
+        win.setBounds({ x: Math.round(left), y: Math.round(top), width: W, height: H });
+    } catch (e) {}
+}
+let recordFrameWindow = null;
+function recFrameClose() {
+    try { if (recordFrameWindow && !recordFrameWindow.isDestroyed()) recordFrameWindow.close(); } catch (e) {}
+    recordFrameWindow = null;
+}
+function recFrameCreate(sel) {
+    try {
+        if (!sel || !sel.w || !sel.h) { recFrameClose(); return; }
+        const bounds = { x: Math.round(sel.x), y: Math.round(sel.y), width: Math.max(1, Math.round(sel.w)), height: Math.max(1, Math.round(sel.h)) };
+        if (recordFrameWindow && !recordFrameWindow.isDestroyed()) {
+            try { recordFrameWindow.setBounds(bounds); } catch (e) {}
+            try { recordFrameWindow.showInactive(); } catch (e) {}
+            return;
+        }
+        const win = new BrowserWindow({
+            x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+            frame: false, transparent: true, backgroundColor: '#00000000',
+            resizable: false, movable: false, minimizable: false, maximizable: false,
+            fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, focusable: false,
+            show: false, hasShadow: false,
+            webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: false }
+        });
+        recordFrameWindow = win;
+        try { win.setContentProtection(true); } catch (e) {}
+        try { win.setIgnoreMouseEvents(true); } catch (e) {}
+        try { win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+        try { win.setSkipTaskbar(true); } catch (e) {}
+        win.once('ready-to-show', function () { try { if (!win.isDestroyed()) win.showInactive(); } catch (e) {} });
+        win.on('closed', function () { if (recordFrameWindow === win) recordFrameWindow = null; });
+        win.loadFile(path.join(__dirname, 'record_frame.html'));
+    } catch (e) {}
+}
+function recHudCreate(sel) {
+    try {
+        try { if (sel && sel.w && sel.h) recFrameCreate(sel); else recFrameClose(); } catch (e) {}
+        if (recordHudWindow && !recordHudWindow.isDestroyed()) {
+            recHudPlace(recordHudWindow, sel);
+            try { recordHudWindow.showInactive(); } catch (e) {}
+            return;
+        }
+        const win = new BrowserWindow({
+            width: 560, height: 54, frame: false, transparent: true, backgroundColor: '#00000000',
+            resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false,
+            skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
+            webPreferences: {
+                preload: path.join(__dirname, 'record_hud_preload.js'),
+                contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false
+            }
+        });
+        recordHudWindow = win;
+        try { win.setContentProtection(true); } catch (e) {}
+        try { win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+        try { win.setSkipTaskbar(true); } catch (e) {}
+        win.once('ready-to-show', function () {
+            try {
+                if (win.isDestroyed()) return;
+                recHudPlace(win, sel);
+                win.showInactive();
+            } catch (e) {}
+        });
+        win.on('closed', function () { if (recordHudWindow === win) recordHudWindow = null; });
+        win.loadFile(path.join(__dirname, 'record_hud.html'));
+    } catch (e) {}
+}
+ipcMain.handle('record-show-app', () => {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+        }
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-hud-open', (event, sel) => { recHudCreate(sel || null); return { ok: true }; });
+ipcMain.on('record-hud-update', (event, st) => {
+    try {
+        if (recordHudWindow && !recordHudWindow.isDestroyed()) recordHudWindow.webContents.send('rec-hud-state', st || {});
+    } catch (e) {}
+});
+ipcMain.on('record-hud-close', () => {
+    try { recFrameClose(); } catch (e) {}
+    try { if (recordHudWindow && !recordHudWindow.isDestroyed()) recordHudWindow.close(); } catch (e) {}
+});
+ipcMain.on('rec-hud-action', (event, action) => {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('record-hud-action', String(action || ''));
+    } catch (e) {}
+});
+app.on('before-quit', () => { try { recFrameClose(); } catch (e) {} try { if (recordHudWindow && !recordHudWindow.isDestroyed()) recordHudWindow.close(); } catch (e) {} });
+
+/* ================= 录制工具 ================= */
+let recFileState = null;
+let recPowerBlockerId = null;
+let recCaptureArm = null;
+function recConfigPath() { return path.join(app.getPath('userData'), 'record-config.json'); }
+function recDefaultDir() { return path.join(os.homedir(), 'Videos', '录屏'); }
+function recLoadConfig() {
+    let c = {};
+    try { c = JSON.parse(fs.readFileSync(recConfigPath(), 'utf8')) || {}; } catch (e) { c = {}; }
+    if (!c.saveDir) c.saveDir = recDefaultDir();
+    return c;
+}
+function recSaveConfig(c) {
+    try { fs.mkdirSync(path.dirname(recConfigPath()), { recursive: true }); fs.writeFileSync(recConfigPath(), JSON.stringify(c, null, 2), 'utf8'); } catch (e) {}
+}
+ipcMain.handle('record-get-config', () => {
+    const c = recLoadConfig();
+    return { ok: true, saveDir: c.saveDir, defaultDir: recDefaultDir() };
+});
+ipcMain.handle('record-set-config', async (event, patch) => {
+    try {
+        patch = patch || {};
+        const c = recLoadConfig();
+        if (patch.saveDir) { c.saveDir = String(patch.saveDir); try { fs.mkdirSync(c.saveDir, { recursive: true }); } catch (e) {} }
+        recSaveConfig(c);
+        return { ok: true, saveDir: c.saveDir };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-pick-dir', async () => {
+    try {
+        const c = recLoadConfig();
+        const r = await dialog.showOpenDialog(mainWindow, {
+            title: '选择录屏保存目录',
+            defaultPath: c.saveDir || recDefaultDir(),
+            properties: ['openDirectory', 'createDirectory']
+        });
+        if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+        c.saveDir = r.filePaths[0];
+        try { fs.mkdirSync(c.saveDir, { recursive: true }); } catch (e) {}
+        recSaveConfig(c);
+        return { ok: true, saveDir: c.saveDir };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-open-dir', async () => {
+    try {
+        const c = recLoadConfig();
+        const dir = c.saveDir || recDefaultDir();
+        try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+        await shell.openPath(dir);
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-arm-capture', (event, payload) => {
+    try {
+        payload = payload || {};
+        const sourceId = String(payload.sourceId || '');
+        if (!sourceId) { recCaptureArm = null; return { ok: false, error: '缺少捕获源' }; }
+        recCaptureArm = { sourceId: sourceId, audio: !!payload.audio, ts: Date.now() };
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+function recInstallDisplayMediaHandler() {
+    try {
+        const ses = session.defaultSession;
+        if (!ses || typeof ses.setDisplayMediaRequestHandler !== 'function') return;
+        ses.setDisplayMediaRequestHandler(async (request, callback) => {
+            try {
+                const arm = recCaptureArm;
+                if (!arm || !arm.sourceId || Date.now() - arm.ts > 20000) { callback({}); return; }
+                const desktopCapturer = require('electron').desktopCapturer;
+                const srcs = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 1, height: 1 }, fetchWindowIcons: false });
+                const src = srcs.find((s) => s.id === arm.sourceId);
+                if (!src) { callback({}); return; }
+                const streams = { video: src };
+                if (request && request.audioRequested && arm.audio) streams.audio = 'loopback';
+                callback(streams);
+            } catch (e) { try { callback({}); } catch (e2) {} }
+        });
+    } catch (e) {}
+}
+app.whenReady().then(() => { try { recInstallDisplayMediaHandler(); } catch (e) {} });
+ipcMain.handle('record-list-sources', async () => {
+    try {
+        const desktopCapturer = require('electron').desktopCapturer;
+        const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: true });
+        let winMeta = {};
+        try {
+            const r = await ssCapture.listNativeWindows();
+            if (r && r.ok && Array.isArray(r.windows)) {
+                for (const w of r.windows) { const h = Number(w.hwnd) || 0; if (h) winMeta[h] = w; }
+            }
+        } catch (e) {}
+        const selfHwnd = (function () { try { return ssHwndOf(mainWindow); } catch (e) { return 0; } })();
+        const list = [];
+        for (const s of srcs) {
+            if (!s || !s.id || s.id.indexOf('window:') !== 0) continue;
+            const m = /^window:(\d+):/.exec(s.id);
+            const hwnd = m ? Number(m[1]) : 0;
+            if (selfHwnd && hwnd && hwnd === selfHwnd) continue;
+            const meta = hwnd ? winMeta[hwnd] : null;
+            let icon = '';
+            let thumbnail = '';
+            try { if (s.appIcon && !s.appIcon.isEmpty()) icon = s.appIcon.toDataURL(); } catch (e) {}
+            try { if (s.thumbnail && !s.thumbnail.isEmpty()) thumbnail = s.thumbnail.toDataURL(); } catch (e) {}
+            list.push({
+                id: s.id,
+                hwnd: hwnd,
+                name: s.name || '',
+                exe: (meta && meta.exe) || '',
+                icon: icon,
+                thumbnail: thumbnail
+            });
+        }
+        return { ok: true, sources: list };
+    } catch (e) {
+        return { ok: false, error: (e && e.message) || String(e), sources: [] };
+    }
+});
+ipcMain.handle('record-resolve-source', async (event, payload) => {
+    payload = payload || {};
+    const type = payload.type || 'window';
+    try {
+        const desktopCapturer = require('electron').desktopCapturer;
+        const srcs = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 1, height: 1 }, fetchWindowIcons: false });
+        if (type === 'window') {
+            const hwnd = Number(payload.hwnd) || 0;
+            let hit = null;
+            if (hwnd) {
+                hit = srcs.find((s) => String(s.id || '').indexOf('window:' + hwnd + ':') === 0) || null;
+            }
+            if (!hit && payload.title) {
+                const t = String(payload.title);
+                const wins = srcs.filter((s) => String(s.id || '').indexOf('window:') === 0);
+                hit = wins.find((s) => s.name === t) || wins.find((s) => t && (String(s.name || '').indexOf(t) >= 0 || t.indexOf(String(s.name || '')) >= 0)) || null;
+            }
+            if (!hit) return { ok: false, missing: true, error: '未找到对应窗口源' };
+            return { ok: true, missing: false, sourceId: hit.id, name: hit.name || '' };
+        }
+        const displays = screen.getAllDisplays();
+        let disp = displays.find((d) => d.id === payload.displayId) || screen.getPrimaryDisplay();
+        const screenSrcs = srcs.filter((s) => String(s.id || '').indexOf('screen:') === 0);
+        let hit = screenSrcs.find((s) => String(s.display_id) === String(disp.id)) || screenSrcs[0] || null;
+        if (!hit) return { ok: false, missing: true, error: '未找到屏幕源' };
+        return {
+            ok: true, missing: false, sourceId: hit.id, name: hit.name || '',
+            scaleFactor: disp.scaleFactor || 1, bounds: disp.bounds || null
+        };
+    } catch (e) {
+        return { ok: false, missing: true, error: (e && e.message) || String(e) };
+    }
+});
+ipcMain.handle('record-start-overlay', async () => {
+    try { return await startScreenshotMode('ui', 'record'); } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-start', async () => {
+    try {
+        const cfg = recLoadConfig();
+        const dir = cfg.saveDir || recDefaultDir();
+        try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const base = '录屏_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+        let outPath = path.join(dir, base + '.webm');
+        let i = 2;
+        while (fs.existsSync(outPath)) { outPath = path.join(dir, base + '_' + i + '.webm'); i++; }
+        if (recFileState) {
+            try { recFileState.stream.end(); } catch (e) {}
+            try { recFileState.stream.destroy(); } catch (e) {}
+            try { if (recFileState.path && fs.existsSync(recFileState.path)) fs.unlinkSync(recFileState.path); } catch (e) {}
+            recFileState = null;
+        }
+        const stream = fs.createWriteStream(outPath);
+        await new Promise((resolve, reject) => {
+            stream.once('open', resolve);
+            stream.once('error', reject);
+        });
+        recFileState = { path: outPath, stream: stream, dir: dir, name: path.basename(outPath), err: null, bytes: 0 };
+        stream.on('error', (e) => { if (recFileState && recFileState.stream === stream) recFileState.err = e; });
+        return { ok: true, path: outPath, name: path.basename(outPath), dir: dir };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.on('record-chunk', (event, chunk) => {
+    try {
+        if (!recFileState || !recFileState.stream) return;
+        let buf = null;
+        if (chunk instanceof ArrayBuffer) buf = Buffer.from(new Uint8Array(chunk));
+        else if (Buffer.isBuffer(chunk)) buf = chunk;
+        else if (chunk && chunk.buffer instanceof ArrayBuffer) buf = Buffer.from(new Uint8Array(chunk.buffer, chunk.byteOffset || 0, chunk.byteLength || 0));
+        if (!buf || !buf.length) return;
+        recFileState.bytes += buf.length;
+        recFileState.stream.write(buf);
+    } catch (e) {}
+});
+ipcMain.handle('record-finish', async () => {
+    try {
+        if (!recFileState) return { ok: false, error: '没有正在进行的录制' };
+        const cur = recFileState;
+        recFileState = null;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        await new Promise((resolve) => { try { cur.stream.end(resolve); } catch (e) { resolve(); } });
+        let stat = {};
+        try { stat = fs.statSync(cur.path); } catch (e) {}
+        if (cur.err) return { ok: false, error: (cur.err && cur.err.message) || '写入失败' };
+        if (!stat.size) { try { fs.unlinkSync(cur.path); } catch (e) {} return { ok: false, error: '录制文件为空' }; }
+        return { ok: true, path: cur.path, name: cur.name, dir: cur.dir, size: stat.size };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('record-cancel', async () => {
+    try {
+        if (!recFileState) return { ok: true };
+        const cur = recFileState;
+        recFileState = null;
+        try { cur.stream.destroy(); } catch (e) {}
+        try { if (fs.existsSync(cur.path)) fs.unlinkSync(cur.path); } catch (e) {}
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.on('record-set-active', (event, on) => {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && typeof mainWindow.webContents.setBackgroundThrottling === 'function') {
+            mainWindow.webContents.setBackgroundThrottling(!on);
+        }
+    } catch (e) {}
+    try {
+        const psb = require('electron').powerSaveBlocker;
+        if (psb) {
+            if (on) {
+                if (recPowerBlockerId == null || !psb.isStarted(recPowerBlockerId)) recPowerBlockerId = psb.start('prevent-display-sleep');
+            } else if (recPowerBlockerId != null) {
+                try { psb.stop(recPowerBlockerId); } catch (e) {}
+                recPowerBlockerId = null;
+            }
+        }
+    } catch (e) {}
+});
+
+/* ================= 图片编辑器 ================= */
+let imageEditorWindow = null;
+let imageEditorSource = null;
+let imageEditorSubmitTempFile = null;
+function imageEditorTempDir() {
+    const d = path.join(os.tmpdir(), 'upload-system-shot-bg');
+    try { fs.mkdirSync(d, { recursive: true }); } catch (e) {}
+    return d;
+}
+function imageEditorSubmitTempPath() {
+    const dir = imageEditorTempDir();
+    const src = imageEditorSource || {};
+    let base = '';
+    if (src.mode === 'file' && src.name) {
+        base = path.basename(String(src.name)).replace(/\.[^.]+$/, '') + '_edited';
+    } else {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        base = '截图_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    }
+    base = String(base || '图片编辑').replace(/[\\/:*?"<>|]/g, '_');
+    let p = path.join(dir, base + '.png');
+    let i = 2;
+    while (fs.existsSync(p)) { p = path.join(dir, base + '_' + i + '.png'); i++; }
+    return p;
+}
+function imageEditorNotifySaved(outPath) {
+    try {
+        let stat = {};
+        try { stat = fs.statSync(outPath); } catch (e) {}
+        let img = null;
+        try { img = nativeImage.createFromPath(outPath); } catch (e) {}
+        const size = img && !img.isEmpty() ? img.getSize() : { width: 0, height: 0 };
+        const info = {
+            ok: true, path: outPath, name: path.basename(outPath), dir: path.dirname(outPath),
+            width: size.width, height: size.height, size: stat.size || 0,
+            mode: 'edit', source: 'editor', ts: Date.now()
+        };
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('screenshot-captured', info); } catch (e) {}
+        try { ssNotifySystem(outPath, info); } catch (e) {}
+    } catch (e) {}
+}
+function openImageEditorWindow(source) {
+    try {
+        if (imageEditorWindow && !imageEditorWindow.isDestroyed()) {
+            try { imageEditorWindow.destroy(); } catch (e) {}
+        }
+        imageEditorSource = {
+            path: (source && source.path) || '',
+            mode: (source && source.mode) || 'file',
+            name: (source && source.name) || path.basename((source && source.path) || '')
+        };
+        const win = new BrowserWindow({
+            width: 1120, height: 780, minWidth: 760, minHeight: 520,
+            title: '图片编辑器', backgroundColor: '#12151c', show: false, autoHideMenuBar: true,
+            frame: false,
+            webPreferences: {
+                preload: path.join(__dirname, 'image_editor_preload.js'),
+                contextIsolation: true, nodeIntegration: false, sandbox: false
+            }
+        });
+        imageEditorWindow = win;
+        try { win.setMenuBarVisibility(false); } catch (e) {}
+        win.on('maximize', function () { try { if (!win.isDestroyed()) win.webContents.send('image-editor-win-state', true); } catch (e) {} });
+        win.on('unmaximize', function () { try { if (!win.isDestroyed()) win.webContents.send('image-editor-win-state', false); } catch (e) {} });
+        win.once('ready-to-show', function () { try { if (!win.isDestroyed()) win.show(); } catch (e) {} });
+        win.on('closed', function () {
+            if (imageEditorWindow === win) imageEditorWindow = null;
+            try {
+                if (imageEditorSource && imageEditorSource.mode === 'capture' && /[\\/]edit_\d+\.png$/i.test(imageEditorSource.path || '')) {
+                    fs.unlinkSync(imageEditorSource.path);
+                }
+            } catch (e) {}
+        });
+        win.loadFile(path.join(__dirname, 'image_editor.html'));
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+}
+function imageEditorDataUrlToBuffer(dataUrl) {
+    const s = String(dataUrl || '');
+    const m = /^data:image\/png;base64,(.+)$/.exec(s);
+    if (!m) return null;
+    try { return Buffer.from(m[1], 'base64'); } catch (e) { return null; }
+}
+ipcMain.handle('image-editor-pick', async () => {
+    try {
+        const r = await dialog.showOpenDialog(mainWindow, {
+            title: '选择要编辑的图片',
+            properties: ['openFile'],
+            filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'ico'] }, { name: '所有文件', extensions: ['*'] }]
+        });
+        if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+        return openImageEditorWindow({ path: r.filePaths[0], mode: 'file' });
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('image-editor-get-source', () => {
+    const s = imageEditorSource;
+    if (!s || !s.path) return { ok: false };
+    let url = '';
+    try { url = require('url').pathToFileURL(s.path).href; } catch (e) { url = 'file:///' + String(s.path || '').replace(/\\/g, '/'); }
+    return { ok: true, path: s.path, mode: s.mode, name: s.name, url: url };
+});
+ipcMain.handle('image-editor-copy', async (event, dataUrl) => {
+    try {
+        const img = nativeImage.createFromDataURL(String(dataUrl || ''));
+        if (!img || img.isEmpty()) return { ok: false, error: '图像为空' };
+        clipboard.writeImage(img);
+        return { ok: true };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('image-editor-save', async (event, payload) => {
+    try {
+        payload = payload || {};
+        const buf = imageEditorDataUrlToBuffer(payload.dataUrl);
+        if (!buf || !buf.length) return { ok: false, error: '图像数据无效' };
+        const src = imageEditorSource || {};
+        let outPath = '';
+        if (payload.saveAs) {
+            const baseName = src.name ? String(src.name).replace(/\.[^.]+$/, '') : 'image';
+            const r = await dialog.showSaveDialog(imageEditorWindow, {
+                title: '另存为',
+                defaultPath: baseName + '_edit.png',
+                filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+            });
+            if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+            outPath = r.filePath;
+            if (!/\.png$/i.test(outPath)) outPath += '.png';
+        } else if (src.mode === 'capture') {
+            outPath = ssMakeOutPath(ssLoadConfig().saveDir);
+        } else {
+            const dir = src.path ? path.dirname(src.path) : ssLoadConfig().saveDir;
+            const base = src.path ? path.basename(src.path).replace(/\.[^.]+$/, '') : 'image';
+            let p = path.join(dir, base + '_edited.png');
+            let i = 2;
+            while (fs.existsSync(p)) { p = path.join(dir, base + '_edited_' + i + '.png'); i++; }
+            outPath = p;
+        }
+        try { fs.mkdirSync(path.dirname(outPath), { recursive: true }); } catch (e) {}
+        fs.writeFileSync(outPath, buf);
+        imageEditorNotifySaved(outPath);
+        return { ok: true, path: outPath, name: path.basename(outPath), dir: path.dirname(outPath), size: buf.length };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.on('image-editor-close', (event) => {
+    try {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win && !win.isDestroyed()) win.close();
+    } catch (e) {}
+});
+ipcMain.handle('image-editor-submit', async (event, payload) => {
+    try {
+        payload = payload || {};
+        const buf = imageEditorDataUrlToBuffer(payload.dataUrl);
+        if (!buf || !buf.length) return { ok: false, error: '图像数据无效' };
+        if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, error: '主窗口不可用' };
+        const outPath = imageEditorSubmitTempPath();
+        fs.writeFileSync(outPath, buf);
+        if (imageEditorSubmitTempFile && imageEditorSubmitTempFile !== outPath) {
+            try { if (fs.existsSync(imageEditorSubmitTempFile)) fs.unlinkSync(imageEditorSubmitTempFile); } catch (e) {}
+        }
+        imageEditorSubmitTempFile = outPath;
+        try {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            if (!mainWindow.isVisible()) mainWindow.show();
+            mainWindow.focus();
+        } catch (e) {}
+        mainWindow.webContents.send('editor-submit', { path: outPath, name: path.basename(outPath) });
+        return { ok: true, name: path.basename(outPath) };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.on('image-editor-submit-result', (event, payload) => {
+    try {
+        const tmp = imageEditorSubmitTempFile;
+        imageEditorSubmitTempFile = null;
+        if (tmp) { try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) {} }
+        if (imageEditorWindow && !imageEditorWindow.isDestroyed()) {
+            imageEditorWindow.webContents.send('image-editor-submit-result', payload || {});
+        }
+    } catch (e) {}
+});
+ipcMain.on('image-editor-win-minimize', (event) => {
+    try {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win && !win.isDestroyed()) win.minimize();
+    } catch (e) {}
+});
+ipcMain.handle('image-editor-win-maximize', (event) => {
+    try {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (!win || win.isDestroyed()) return false;
+        if (win.isMaximized()) win.unmaximize(); else win.maximize();
+        return win.isMaximized();
+    } catch (e) { return false; }
+});
+async function ssHandleEditPick(overlayWin, payload) {
+    const entry = ssOverlays.find((o) => o.win === overlayWin) || null;
+    let display = entry && entry.display;
+    if (!display) { try { display = screen.getPrimaryDisplay(); } catch (e) { display = null; } }
+    const session = ssSession;
+    ssSession = null;
+    const type = String(payload.type || 'region');
+    const hwnd = Number(payload.hwnd) || 0;
+    const rx = Math.max(0, Math.round(Number(payload.x) || 0));
+    const ry = Math.max(0, Math.round(Number(payload.y) || 0));
+    const rw = Math.max(1, Math.round(Number(payload.w) || 0));
+    const rh = Math.max(1, Math.round(Number(payload.h) || 0));
+    const sf = (display && display.scaleFactor) || 1;
+    let phys = entry && entry.phys;
+    if (!phys && display) { try { phys = ssDisplayPhysRect(display); } catch (e) { phys = null; } }
+    ssDestroyOverlays();
+    const tmpPath = path.join(imageEditorTempDir(), 'edit_' + Date.now() + '.png');
+    let okImg = false;
+    if (type === 'window' && hwnd) {
+        let r = null;
+        try { r = await ssCapture.captureWindowToFile(hwnd, tmpPath); } catch (e) { r = null; }
+        if (r && r.ok && fs.existsSync(tmpPath) && !ssImageIsBlank(tmpPath)) okImg = true;
+        else { try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (e) {} }
+    }
+    if (!okImg && session && phys && fs.existsSync(session.vsPath)) {
+        try {
+            const full = nativeImage.createFromPath(session.vsPath);
+            const fsz = full && !full.isEmpty() ? full.getSize() : { width: 0, height: 0 };
+            const x0 = Math.max(0, Math.round(phys.x - session.vsX + rx * sf));
+            const y0 = Math.max(0, Math.round(phys.y - session.vsY + ry * sf));
+            const w0 = Math.max(1, Math.round(rw * sf));
+            const h0 = Math.max(1, Math.round(rh * sf));
+            const cw = Math.min(w0, fsz.width - x0);
+            const ch = Math.min(h0, fsz.height - y0);
+            if (cw > 0 && ch > 0) {
+                const part = full.crop({ x: x0, y: y0, width: cw, height: ch });
+                fs.writeFileSync(tmpPath, part.toPNG());
+                okImg = true;
+            }
+        } catch (e) {}
+    }
+    try { if (session && session.vsPath) fs.unlinkSync(session.vsPath); } catch (e) {}
+    if (!okImg) {
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (e) {}
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('screenshot-captured', { ok: false, error: '无法准备编辑的图片' }); } catch (e) {}
+        return { ok: false, error: '无法准备编辑的图片' };
+    }
+    openImageEditorWindow({ path: tmpPath, mode: 'capture', name: path.basename(tmpPath) });
+    return { ok: true };
+}
+ipcMain.on('ss-overlay-edit', (event, payload) => {
+    let win = null;
+    try { win = BrowserWindow.fromWebContents(event.sender); } catch (e) {}
+    ssHandleEditPick(win, payload || {}).catch(function () {});
+});
+
 
 ipcMain.handle('shell-spawn', async (event, opt) => {
     try {
@@ -5688,6 +6891,7 @@ if (process.argv.includes('--hidden')) {
     ]);
 
     app.whenReady().then(() => {
+        try { app.setAppUserModelId('com.anghaoyu16.uploadsystem'); } catch (e) {}
         const emptyResponse = () => new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } });
         protocol.handle('jsbridge', emptyResponse);
         protocol.handle('cxstudy', emptyResponse);
@@ -5845,6 +7049,13 @@ if (process.argv.includes('--hidden')) {
                     }
                 });
             }
+            if (globalShortcutEnabled && ssLoadConfig().hotkeyEnabled) {
+                try {
+                    globalShortcut.register(SS_HOTKEY, () => {
+                        startScreenshotMode('hotkey').catch(function () {});
+                    });
+                } catch (e) {}
+            }
         }
         function unregisterAllShortcuts() {
             globalShortcut.unregisterAll();
@@ -5866,6 +7077,7 @@ if (process.argv.includes('--hidden')) {
         });
         ipcMain.on('set-global-shortcut-enabled', (event, enable) => {
             globalShortcutEnabled = enable;
+            ssGlobalShortcutsOn = !!enable;
             registerAllShortcuts();
         });
         ipcMain.on('set-global-shortcut-key', (event, shortcut) => {

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>录制控制</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }
+  body { display: flex; align-items: flex-start; justify-content: center; padding-top: 4px; box-sizing: border-box; }
+  #hud {
+    -webkit-app-region: drag;
+    height: 44px; width: 548px; max-width: 100%; box-sizing: border-box;
+    display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px;
+    border-radius: 14px; background: rgba(18, 22, 30, .94);
+    border: 1px solid rgba(255, 255, 255, .18);
+    color: #e8eef5; font-size: 12.5px; font-weight: 700;
+  }
+  .hud-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff4d4f; flex: 0 0 auto; }
+  .hud-dot.paused { background: #f5a623; }
+  .hud-time { font-family: Consolas, 'Segoe UI', monospace; font-size: 15px; font-weight: 700; color: #fff; min-width: 78px; letter-spacing: .3px; }
+  .hud-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, .16); margin: 0 2px; flex: 0 0 auto; }
+  .hud-spacer { flex: 1 1 auto; }
+  .hud-btn {
+    -webkit-app-region: no-drag;
+    display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+    border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14);
+    background: rgba(255, 255, 255, .06); color: #cdd7e6; font-family: inherit; font-size: 12px; font-weight: 700;
+    cursor: pointer; white-space: nowrap; transition: background .12s, color .12s, border-color .12s; line-height: 1;
+  }
+  .hud-btn svg { width: 14px; height: 14px; display: block; flex: 0 0 auto; }
+  .hud-btn:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+  .hud-btn.active { background: rgba(59, 156, 255, .28); border-color: rgba(59, 156, 255, .7); color: #a9d4ff; }
+  .hud-btn.unavailable { opacity: .55; }
+  .hud-btn.hud-end { background: #d94b4b; border-color: #d94b4b; color: #fff; margin-left: 2px; }
+  .hud-btn.hud-end:hover { background: #e35959; }
+  .hud-btn:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <div id="hud">
+    <span class="hud-dot" id="hud-dot"></span>
+    <span class="hud-time" id="hud-time">00:00:00</span>
+    <span class="hud-sep"></span>
+    <span class="hud-spacer"></span>
+    <button type="button" class="hud-btn" id="hud-pause" title="暂停录制">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      <span id="hud-pause-txt">暂停</span>
+    </button>
+    <button type="button" class="hud-btn active" id="hud-sound" title="录制声音">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+      <span>录制声音</span>
+    </button>
+    <button type="button" class="hud-btn" id="hud-mic" title="启用麦克风">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg>
+      <span>麦克风</span>
+    </button>
+    <button type="button" class="hud-btn hud-end" id="hud-end" title="结束录制">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+      <span>结束</span>
+    </button>
+  </div>
+  <script>
+    (function () {
+      function $(id) { return document.getElementById(id); }
+      function pad(n) { return n < 10 ? '0' + n : '' + n; }
+      function fmt(ms) {
+        var s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+        return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
+      }
+      var timeEl = $('hud-time'), dotEl = $('hud-dot'), pauseBtn = $('hud-pause'), pauseTxt = $('hud-pause-txt');
+      var soundBtn = $('hud-sound'), micBtn = $('hud-mic'), endBtn = $('hud-end');
+      function act(a) { try { if (window.recordHud && window.recordHud.action) window.recordHud.action(a); } catch (e) {} }
+      pauseBtn.addEventListener('click', function () { act('pause'); });
+      soundBtn.addEventListener('click', function () { act('sound'); });
+      micBtn.addEventListener('click', function () { act('mic'); });
+      endBtn.addEventListener('click', function () { act('stop'); });
+      if (window.recordHud && window.recordHud.onState) {
+        window.recordHud.onState(function (s) {
+          s = s || {};
+          timeEl.textContent = fmt(s.elapsed);
+          dotEl.classList.toggle('paused', !!s.paused);
+          pauseBtn.classList.toggle('active', !!s.paused);
+          pauseBtn.title = s.paused ? '继续录制' : '暂停录制';
+          pauseTxt.textContent = s.paused ? '继续' : '暂停';
+          soundBtn.classList.toggle('active', !!s.sysAudio);
+          soundBtn.classList.toggle('unavailable', !s.sysAudioOk);
+          soundBtn.title = s.sysAudioOk ? ('录制声音：' + (s.sysAudio ? '开' : '关')) : '录制声音不可用（仅录画面）';
+          micBtn.classList.toggle('active', !!s.mic);
+          micBtn.title = s.mic ? '麦克风：开' : '麦克风：关';
+          endBtn.disabled = !!s.finalizing;
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

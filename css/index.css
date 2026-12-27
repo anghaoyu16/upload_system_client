@@ -7239,3 +7239,9 @@ body.dark .mmd-ai-cfg-field select {
 .mmdai-mini-close:hover {
   background: rgba(220,38,38,0.7);
 }
+
+/* 主窗口标题栏三个窗口按钮：与图片编辑器一致的内联 SVG 描边图标 */
+.titlebar-win-ico { width: 13px; height: 13px; display: block !important; pointer-events: none; flex: 0 0 auto; }
+.tb-ico-restore { display: none !important; }
+#btn-maximize.is-maximized .tb-ico-max { display: none !important; }
+#btn-maximize.is-maximized .tb-ico-restore { display: block !important; }

@@ -15,14 +15,34 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-right-left"></i></div>' +
           '<div class="widget-entry-name">格式转化</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-screenshot" data-w="screenshot">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-expand"></i></div>' +
+          '<div class="widget-entry-name">截图工具</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-record" data-w="record">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-video"></i></div>' +
+          '<div class="widget-entry-name">录制工具</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-imageedit" data-w="imageedit">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
+          '<div class="widget-entry-name">图片编辑</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-wave-square"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
         '</div>' +
       '</div>';
     var wcv = page.querySelector('#w-entry-convert');
     if (wcv) wcv.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
+    var wss = page.querySelector('#w-entry-screenshot');
+    if (wss) wss.addEventListener('click', function () { if (window.openScreenshotTool) window.openScreenshotTool(); });
+    var wrs = page.querySelector('#w-entry-record');
+    if (wrs) wrs.addEventListener('click', function () { if (window.openRecordTool) window.openRecordTool(); });
+    var wie = page.querySelector('#w-entry-imageedit');
+    if (wie) wie.addEventListener('click', function () {
+      if (window.electronAPI && window.electronAPI.imageEditorPickImage) window.electronAPI.imageEditorPickImage();
+    });
   }
 
   /* ============ Sound Lab · 音效合成器 ============ */
@@ -372,8 +392,20 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-right-left"></i></div>' +
           '<div class="widget-entry-name">格式转化</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-screenshot" data-w="screenshot">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-expand"></i></div>' +
+          '<div class="widget-entry-name">截图工具</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-record" data-w="record">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-video"></i></div>' +
+          '<div class="widget-entry-name">录制工具</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-imageedit" data-w="imageedit">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
+          '<div class="widget-entry-name">图片编辑</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-wave-square"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
         '</div>' +
         '<div class="widget-entry" id="w-entry-blocks" data-w="blocks">' +
@@ -390,6 +422,14 @@
         '</div>' +
       '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
+    var wss = page.querySelector('#w-entry-screenshot');
+    if (wss) wss.addEventListener('click', function () { if (window.openScreenshotTool) window.openScreenshotTool(); });
+    var wrs = page.querySelector('#w-entry-record');
+    if (wrs) wrs.addEventListener('click', function () { if (window.openRecordTool) window.openRecordTool(); });
+    var wie = page.querySelector('#w-entry-imageedit');
+    if (wie) wie.addEventListener('click', function () {
+      if (window.electronAPI && window.electronAPI.imageEditorPickImage) window.electronAPI.imageEditorPickImage();
+    });
     var wcv2 = page.querySelector('#w-entry-convert');
     if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     page.querySelector('#w-entry-blocks').addEventListener('click', openBlocksLab);

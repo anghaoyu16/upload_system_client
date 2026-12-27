@@ -11,7 +11,7 @@
   </p>
 
   <p>
-    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 自动生成Excel作业提交名单 | 元素可自定义样式 | 自动选择IP优先局域网 | 超多个性化配置 | 快捷启动应用或脚本 | 内置多个文件查看器 | 内置浏览器 | 自定义浏览器UA | 内置高仿学习通皮肤 | 适配超星学习通 | Windows桌面分身 | AI辅助学习通答题 | AI聊天 | MMD 模型预览 | 内置小游戏 | 命令行 与大量基于electron集成的功能
+    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 自动生成作业提交名单 | Minecraft启动器 | Minecraft安装器 | 服务(器)管理工具 | 天气预报 | 全自定义卡片主页 | 元素可自定义样式 | 自动选择后端IP 优先局域网 | 超多个性化配置 | 快捷启动应用或脚本 | 内置浏览器 | 自定义浏览器UA | 内置学习通皮肤 | Windows桌面分身 | 学习通AI 辅助答题 | AI聊天 | MMD 模型预览 | 小游戏 | 命令行 | 自定义截图与录制窗口 | 格式转化工具 | 系统右键菜单提交作业 | 自定义VPN | 与大量基于electron集成的功能
   </p>
 
 </div>
@@ -31,7 +31,7 @@
 
 <br>
 
-### Minecraft启动器(正在开发)
+### Minecraft启动器与安装器
 <img src="markdown_img/minecraft_launcher.png" alt="Minecraft启动器" width="600">
 <img src="markdown_img/minecraft_installer.png" alt="Minecraft安装" width="600">
 
@@ -98,8 +98,15 @@
 - **MMD 模型预览**：支持 PMX、PMD、GLB、GLTF、OBJ、VRM，可配置描边、光晕、贴图与动画
 - **Python 编辑器与 REPL**：使用系统环境变量python(所以你需要先去[python官网](https://www.python.org/)下载安装python)
 - **个性化**：主题色、深色模式、自定义背景与启动动画、毛玻璃、自定义卡片样式
+- **Minecraft 启动器与安装器**：多实例管理、Forge 安装、整合包导入（`.mrpack` / Modrinth zip）；按实例指定 Java，自动探测本机 Java，缺失时一键安装 Java 8 / 17 / 21 / 25（国内镜像源）
+- **格式转化工具**：单文件直接转化与多文件打包；图片（png/jpg/webp/bmp/ico 等）、音频与视频（mp3/wav/flac/ogg/opus/m4a/aac、mp4/mkv/mov/webm/avi/flv/ts，视频可提取音频）、文本编码（UTF-8/GBK/UTF-16LE）、文档（txt/docx/doc/pdf）、表格（csv/tsv/xlsx/xls）、字体（ttf/otf/woff/woff2）、压缩包（zip/7z/rar/tar/tar.gz 等解压与多种格式打包，支持密码）
+- **截图工具**：小工具内置；按 `Ctrl+Shift+Alt+S` 或页面「立即截图」进入截图模式（冻结屏幕画面全屏置顶覆盖层，含任务栏，支持鼠标 / 触屏 / 触控笔）：悬停高亮窗口（单击选整个窗口）、悬停任务栏/桌面全屏高亮（单击选全屏）、拖动框选任意区域；选定后在选区右下角弹出「标记 / 取消 / 确定」操作条（「确定」直接保存原图，「标记」打开图片编辑器编辑后再保存，「取消」放弃），Esc / 右键取消；截图自动保存到 `图片\截图`（可在页面内更改目录）并复制到剪贴板 + Windows 系统通知；页面列出全部可捕获窗口，点击即截取
+- **图片编辑器**：独立窗口；可从截图操作条的「标记」直接进入，也可在 小工具 → 图片编辑 选择本地图片；支持矩形 / 椭圆 / 箭头 / 直线 / 画笔 / 文字 / 马赛克 / 裁剪，颜色与粗细选择、撤销 / 重做 / 清空，复制到剪贴板、保存、另存为（截图来源保存到截图目录并发送通知）
+- **系统右键菜单「提交作业」**：在「设置 → 常规」开启后，可在 Windows 资源管理器右键任意文件直接提交作业（Win11 使用应用扩展，旧系统使用经典注册表）
+- **网络与 VPN**：内置 mihomo（Clash.Meta）内核，支持配置/订阅、规则/全局模式、节点切换与测速、规则/连接/日志查看，以及系统代理与「只给该APP提供代理」两种互斥代理方式（默认混合端口 1601；TUN 暂未支持）
+- **自定义主页拖放**：拖入文件到空白处弹出「要怎么打开该文件?」覆盖卡片，可快速 导入 Minecraft 整合包 / 格式转化 / 提交作业；作业文件夹与素材库卡片支持多文件拖放上传（多个文件时先确认）
 - **桌面分身**：基于系统原生 RDP 的独立子窗口，支持 F7 全局快捷键全屏
-- **文件查看器**：支持设置系统默认 视频播放器 与 图片查看器，快速提交作业截图
+- **文件查看器**：支持设置系统默认 视频播放器 与 图片查看器（含 `.ico`），图片查看器显示分辨率与文件大小，关联图标使用 `file_icon.ico`，可快速提交作业截图
 - **彩蛋**：anghaoyu16://dance 与 anghaoyu16://windows
 
 ## 所有快捷键列表
@@ -122,6 +129,7 @@
     <tr><td><kbd>Ctrl+Shift+Alt+X</kbd></td><td>启用/禁用窗口穿透点击</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+T</kbd></td><td>启用/禁用窗口置顶</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+M</kbd></td><td>切换深色/浅色主题</td><td>全局快捷键</td><td>是</td></tr>
+    <tr><td><kbd>Ctrl+Shift+Alt+S</kbd></td><td>开始截图（单击窗口截取 · 拖动框选区域）</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>=</kbd></td><td>增大窗口透明度（绝对值，非“+号键”）</td><td>全局快捷键</td><td>是</td></tr>
     <tr><td><kbd>Ctrl+Shift+Alt+</kbd><kbd>-</kbd></td><td>减小窗口透明度</td><td>全局快捷键</td><td>是</td></tr>
   </tbody>
@@ -357,6 +365,22 @@ npm start                          # 启动 Electron 窗口
 - 开发者用户：在“用户列表”中把某个用户勾选为“开发者”，该用户在 APP 内即可获得管理作业（上交、上传、重命名、更改作业）等额外权限
 - 此 50 端口管理后台未来可能合并进 APP 的开发者面板
 
+## 格式转化与 VPN 的依赖说明
+
+以下组件**不在仓库内**，首次使用时自动准备，也可手动提供：
+
+| 组件 | 用途 | 获取方式 |
+|------|------|----------|
+| `ffmpeg.exe` | 音频/视频互转、视频提取音频 | 首次转换自动从 npmmirror 国内镜像下载（约 29MB）到 `%APPDATA%\upload-system-client\tools\ffmpeg.exe`；也可自备并设置环境变量 `UPLOAD_FFMPEG_PATH`，或安装到 `C:\ffmpeg\bin` |
+| `mihomo.exe` | VPN 内核（Clash.Meta） | 自动从 GitHub Release（失败走 gh-proxy 镜像）下载到 `%APPDATA%\upload-system-client\tools\mihomo.exe`；也可在 VPN → 设置 → 选择本地内核，指定已有的 mihomo / clash-win64.exe |
+| Microsoft Word（可选） | 文档转 doc / pdf 等 | 需本机安装 Word（COM 自动化）；未安装时仅提供纯 JS 的 docx / 文本等转换 |
+| `7za.exe` | 压缩包处理、解压 ffmpeg 包 | 已随仓库提供 |
+
+- 格式转化中的 WOFF2 压缩/解压由 `wawoff2`（WASM）在后台线程执行，大字体可能需要数秒
+- 「启动页 / 侧边栏」的 VPN 标签页默认隐藏：在「设置 → 窗口 → 显示 VPN 标签页」或首次引导页开启
+- VPN 内核随 APP 常驻（仅在内核已存在时自动启动），异常退出会自动重新拉起；**TUN 模式暂未支持**，目前提供系统代理与「只给该APP提供代理」
+- 若被安全软件拦截下载/释放（例如将 `mihomo.exe` 判为风险程序），可将 `%APPDATA%\upload-system-client\tools` 加入信任区，或在 VPN 设置中选择本地内核
+
 ## 目录说明
 
 ```
@@ -376,10 +400,28 @@ npm start                          # 启动 Electron 窗口
 ├── rdp-child.ps1            # 桌面分身窗口（WinForms + MsRdpClient10）
 ├── rdp-child.cmd            # 桌面分身指令通道（主进程 ↔ PowerShell 通信）
 ├── icon_rdp.ico             # 桌面分身窗口图标
+├── screenshot_overlay.html  # 截图工具全屏覆盖层页面
+├── screenshot_preload.js    # 截图覆盖层预加载脚本
+├── image_editor.html       # 图片编辑器页面（独立窗口）
+├── image_editor_preload.js # 图片编辑器预加载脚本
+├── 7za.exe                  # 7-Zip 命令行（压缩包处理、解压 ffmpeg 包）
+├── file_icon.ico            # 图片/视频文件关联使用的文件图标
+├── native/contextmenu/      # Win11 右键菜单「提交作业」应用扩展源码（C++ / MSIX）
 ├── js/
 │   ├── app.js               # 前端核心逻辑（登录、树、上传下载、学习通、浏览器、Python...）
+│   ├── custom_home.js       # 自定义主页（卡片、整页拖放菜单等）
+│   ├── widgets.js           # 小工具页
+│   ├── format_convert.js    # 格式转化工具前端
+│   ├── screenshot_tool.js   # 截图工具前端
+│   ├── screenshot_overlay.js# 截图工具覆盖层交互
+│   ├── image_editor.js      # 图片编辑器前端（canvas 标注）
+│   ├── vpn.js               # 网络与 VPN 页面
+│   ├── minecraft_launcher.js# Minecraft 启动器前端
 │   ├── mmd.js               # MMD 模型加载/预览/配置
 │   ├── mmd_ai.js            # MMD 模型 AI 对话
+│   ├── convert_tools/       # 格式转化主进程模块（format_office / archive_tool / media_convert / font_convert / screenshot_capture）
+│   ├── minecraft_install/   # Minecraft 安装器模块（forge_install / modpack_install）
+│   ├── net_tools/           # VPN 内核控制（vpn_controller.js）
 │   └── three/               # three.js 及其 addons
 ├── css/                     # 样式
 ├── static/                  # 图标、字体、Cropper 等静态资源
@@ -448,6 +490,20 @@ pip install flask openpyxl werkzeug
 - 测试版：放到 `{data_dir}/file/app_beta/`，并在「设置 → 常规」中开启「接收测试版本更新」
 - 客户端仅在对局域网后端连接时自动静默检查，公网后端需手动点「检查更新」
 
+**Q：格式转化 音频/视频 首次转换提示需要下载 ffmpeg？**
+
+- 首次使用会从 npmmirror 国内镜像自动下载（约 29MB），保持网络畅通即可
+- 下载失败或被拦截：把 `%APPDATA%\upload-system-client\tools` 加入安全软件信任区后重试，或自备 `ffmpeg.exe` 放到该目录 / 设置环境变量 `UPLOAD_FFMPEG_PATH`
+
+**Q：侧边栏看不到 VPN 页面？**
+
+- VPN 标签页默认关闭，到「设置 → 窗口 → 显示 VPN 标签页」打开（或重新进入引导页勾选）
+- 若启动时提示「内核启动超时或失败」：通常是 GeoIP 数据下载超时或被安全软件拦截了内核文件，重试或把配置目录加入信任区，也可在「VPN → 设置 → 选择本地内核」指定本机已有的 mihomo / clash-win64.exe
+
+**Q：资源管理器右键没有「提交作业」？**
+
+- 在「设置 → 常规」开启「启用系统右键菜单上传作业」；Windows 11 首次会安装应用扩展（MSIX），稍等片刻或重启资源管理器即可看到
+
 
 ---
 
@@ -462,6 +518,8 @@ pip install flask openpyxl werkzeug
 | 3D 渲染 | three.js（MMD / GLTF / OBJ / VRM Loader、EffectComposer） |
 | AI 对话 | OpenAI 兼容接口（可配置 Base URL） |
 | 第三方集成 | 超星学习通（皮肤模拟 / 模拟超星学习通客户端UA）、环信 IM、Agora RTC |
+| 格式转化 | ffmpeg（音视频）、SheetJS（表格）、docx / pdfjs-dist / Word COM（文档）、wawoff2（WOFF2 后台线程）、7-Zip / node-unrar-js / zstd-codec（压缩包） |
+| 网络与 VPN | mihomo（Clash.Meta）内核 + REST / WebSocket 外部控制 API |
 
 ## 需要知道的位置
 

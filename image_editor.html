@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>作业上传系统 图片编辑器</title>
+<link rel="stylesheet" href="css/image_editor.css">
+</head>
+<body>
+  <div id="ed-app">
+    <div id="ed-titlebar">
+      <div class="ed-tb-left">
+        <img class="ed-tb-icon" src="icon.ico" alt="" draggable="false">
+        <span id="ed-tb-title">作业上传系统 图片编辑器</span>
+      </div>
+      <div class="ed-tb-controls">
+        <button type="button" class="ed-tb-btn" id="ed-win-min" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="ed-tb-btn" id="ed-win-max" title="最大化" aria-label="最大化">
+          <svg class="ed-tb-ico-max" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          <svg class="ed-tb-ico-restore" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="3.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 3.5V2.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+        <button type="button" class="ed-tb-btn ed-tb-close" id="ed-win-close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="ed-topbar">
+      <div class="ed-group" id="ed-tools">
+        <button type="button" class="ed-btn ed-tool" data-tool="rect" title="矩形">矩形</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="ellipse" title="椭圆">椭圆</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="arrow" title="箭头">箭头</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="line" title="直线">直线</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="pen" title="画笔">画笔</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="text" title="文字">文字</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="mosaic" title="马赛克">马赛克</button>
+        <button type="button" class="ed-btn ed-tool" data-tool="crop" title="裁剪">裁剪</button>
+      </div>
+      <div class="ed-group" id="ed-colors"></div>
+      <div class="ed-group" id="ed-sizes">
+        <button type="button" class="ed-btn ed-size" data-size="2" title="细">细</button>
+        <button type="button" class="ed-btn ed-size" data-size="4" title="中">中</button>
+        <button type="button" class="ed-btn ed-size" data-size="7" title="粗">粗</button>
+      </div>
+      <div class="ed-group">
+        <button type="button" class="ed-btn" id="ed-undo" title="撤销 (Ctrl+Z)">撤销</button>
+        <button type="button" class="ed-btn" id="ed-redo" title="重做 (Ctrl+Y)">重做</button>
+        <button type="button" class="ed-btn" id="ed-clear" title="清空所有标注">清空</button>
+      </div>
+      <div class="ed-spacer"></div>
+      <div class="ed-group" id="ed-ops">
+        <button type="button" class="ed-btn" id="ed-copy" title="复制到剪贴板">复制</button>
+        <button type="button" class="ed-btn ed-primary" id="ed-save" title="保存">保存</button>
+        <button type="button" class="ed-btn" id="ed-saveas" title="另存为">另存为</button>
+        <button type="button" class="ed-btn ed-submit" id="ed-submit" title="提交到作业">提交到作业</button>
+        <button type="button" class="ed-btn ed-close" id="ed-close" title="关闭">关闭</button>
+      </div>
+    </div>
+    <div id="ed-stage">
+      <canvas id="ed-canvas"></canvas>
+      <input id="ed-text-input" type="text" placeholder="输入文字后按 Enter" style="display:none;" autocomplete="off" spellcheck="false">
+      <div id="ed-crop-bar" style="display:none;">
+        <span>裁剪</span>
+        <button type="button" class="ed-btn ed-primary" id="ed-crop-ok">应用裁剪</button>
+        <button type="button" class="ed-btn" id="ed-crop-cancel">取消</button>
+      </div>
+    </div>
+    <div id="ed-status"></div>
+  </div>
+  <script src="js/image_editor.js"></script>
+</body>
+</html>
