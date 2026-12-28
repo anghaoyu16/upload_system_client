@@ -2676,6 +2676,69 @@ function imageEditorDataUrlToBuffer(dataUrl) {
     if (!m) return null;
     try { return Buffer.from(m[1], 'base64'); } catch (e) { return null; }
 }
+/* ==================== 发送系统通知（小工具） ==================== */
+ipcMain.handle('sys-notify-send', async (event, payload) => {
+    try {
+        const { Notification } = require('electron');
+        const p = payload || {};
+        const title = String(p.title == null ? '' : p.title).trim() || '作业上传系统';
+        const content = String(p.content == null ? '' : p.content);
+        let count = parseInt(p.count, 10);
+        if (!isFinite(count) || count < 1) count = 1;
+        if (count > 100) count = 100;
+        if (!Notification || typeof Notification.isSupported !== 'function' || !Notification.isSupported()) {
+            return { ok: false, error: '当前系统不支持通知' };
+        }
+        let iconPath = path.join(__dirname, 'file_icon.ico');
+        if (p.iconPath && typeof p.iconPath === 'string') {
+            try { if (fs.existsSync(p.iconPath)) iconPath = p.iconPath; } catch (e) {}
+        }
+        const hasIcon = fs.existsSync(iconPath);
+        const refs = global.__sysNotifyRefs || (global.__sysNotifyRefs = []);
+        for (let i = 0; i < count; i++) {
+            const body = count > 1 ? content.replace(/\{i\}/g, String(i + 1)) : content;
+            const opts = { title: title, body: body, silent: false };
+            if (hasIcon) opts.icon = iconPath;
+            const n = new Notification(opts);
+            n.on('click', function () {
+                try { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } catch (e) {}
+            });
+            n.show();
+            refs.push(n);
+            if (refs.length > 100) refs.shift();
+            if (i < count - 1) await new Promise(function (r) { setTimeout(r, 200); });
+        }
+        return { ok: true, count: count, iconPath: iconPath };
+    } catch (e) {
+        return { ok: false, error: (e && e.message) || String(e) };
+    }
+});
+ipcMain.handle('sys-notify-pick-image', async () => {
+    try {
+        const { nativeImage } = require('electron');
+        const r = await dialog.showOpenDialog(mainWindow, {
+            title: '选择通知图片',
+            properties: ['openFile'],
+            filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'ico'] }]
+        });
+        if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+        const p = r.filePaths[0];
+        let st = null;
+        try { st = fs.statSync(p); } catch (e) {}
+        if (!st || st.size > 20 * 1024 * 1024) return { ok: false, error: '图片文件过大或无法读取' };
+        const img = nativeImage.createFromPath(p);
+        if (!img || img.isEmpty()) return { ok: false, error: '无法解析该图片' };
+        let dataUrl = '';
+        try {
+            const sz = img.getSize();
+            const small = sz.width >= sz.height ? img.resize({ width: 128 }) : img.resize({ height: 128 });
+            dataUrl = small.toDataURL();
+        } catch (e) {}
+        return { ok: true, path: p, dataUrl: dataUrl, name: path.basename(p) };
+    } catch (e) {
+        return { ok: false, error: (e && e.message) || String(e) };
+    }
+});
 ipcMain.handle('image-editor-pick', async () => {
     try {
         const r = await dialog.showOpenDialog(mainWindow, {

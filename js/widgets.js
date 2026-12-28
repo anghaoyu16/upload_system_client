@@ -404,9 +404,17 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
           '<div class="widget-entry-name">图片编辑</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-notify" data-w="notify">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-bell"></i></div>' +
+          '<div class="widget-entry-name">发送系统通知</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-wave-square"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-calc" data-w="calc">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-calculator"></i></div>' +
+          '<div class="widget-entry-name">计算器</div>' +
         '</div>' +
         '<div class="widget-entry" id="w-entry-blocks" data-w="blocks">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-window-restore"></i></div>' +
@@ -432,6 +440,10 @@
     });
     var wcv2 = page.querySelector('#w-entry-convert');
     if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
+    var wnf = page.querySelector('#w-entry-notify');
+    if (wnf) wnf.addEventListener('click', function () { if (window.openNotifyTool) window.openNotifyTool(); });
+    var wcalc = page.querySelector('#w-entry-calc');
+    if (wcalc) wcalc.addEventListener('click', openCalculator);
     page.querySelector('#w-entry-blocks').addEventListener('click', openBlocksLab);
     var wsv = page.querySelector('#w-entry-survey');
     if (wsv) wsv.addEventListener('click', function () { if (window.openSurveyAdmin) window.openSurveyAdmin(); });
@@ -1113,6 +1125,11 @@
       if (e) { e.addEventListener('input', update); e.addEventListener('change', update); }
     }
     setParams(defaults);
+  }
+
+  /* ============ Calculator · 计算器（实现见 js/widgets-calc.js） ============ */
+  function openCalculator() {
+    if (typeof window.openProCalculator === 'function') window.openProCalculator();
   }
 
   function openSoundLab() {

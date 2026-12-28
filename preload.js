@@ -376,6 +376,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     recordHudClose: () => ipcRenderer.send('record-hud-close'),
     onRecordHudAction: (cb) => { const h = (e, a) => cb(a); ipcRenderer.on('record-hud-action', h); return () => ipcRenderer.removeListener('record-hud-action', h); },
     imageEditorPickImage: () => ipcRenderer.invoke('image-editor-pick'),
+    pickNotifyImage: () => ipcRenderer.invoke('sys-notify-pick-image'),
+    sendSystemNotify: (payload) => ipcRenderer.invoke('sys-notify-send', payload || {}),
     onVpnStatus: (cb) => { const h = (e, d) => cb(d); ipcRenderer.on('vpn-status', h); return () => ipcRenderer.removeListener('vpn-status', h); },
     onVpnLog: (cb) => { const h = (e, d) => cb(d); ipcRenderer.on('vpn-log', h); return () => ipcRenderer.removeListener('vpn-log', h); },
     onVpnConnections: (cb) => { const h = (e, d) => cb(d); ipcRenderer.on('vpn-connections', h); return () => ipcRenderer.removeListener('vpn-connections', h); },
