@@ -170,14 +170,54 @@ body {
   font-variant-numeric: tabular-nums;
   font-family: 'Consolas', 'Courier New', monospace;
 }
-.experimental-notice {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.35);
-  text-align: center;
-  line-height: 1.6;
-  margin-top: 12px;
+.mic-dialog-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   -webkit-app-region: no-drag;
 }
+.mic-dialog {
+  width: 280px;
+  padding: 20px;
+  border-radius: 12px;
+  background: rgba(38, 44, 56, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  text-align: center;
+}
+.mic-dialog-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.mic-dialog-desc {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 1.6;
+  margin-bottom: 18px;
+}
+.mic-dialog-btns {
+  display: flex;
+  gap: 10px;
+}
+.mic-dialog-btn {
+  flex: 1;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
+  color: #fff;
+}
+.mic-dialog-btn.primary { background: rgba(34, 197, 94, 0.9); }
+.mic-dialog-btn.secondary { background: rgba(255, 255, 255, 0.12); }
 </style>
 </head>
 <body>
@@ -215,7 +255,16 @@ body {
       <div class="btn-label">挂断</div>
     </div>
   </div>
-  <div class="experimental-notice hidden" id="experimentalNotice">通话为实验性功能<br>不能与 Agora 建立连接，目前只能挂断或者关闭</div>
+</div>
+<div class="mic-dialog-overlay hidden" id="micDialog">
+  <div class="mic-dialog">
+    <div class="mic-dialog-title">麦克风未启用</div>
+    <div class="mic-dialog-desc">是否启用麦克风？<br>启用后请在 Windows 设置中允许应用访问麦克风</div>
+    <div class="mic-dialog-btns">
+      <button class="mic-dialog-btn secondary" id="btnMicCancel">暂不启用</button>
+      <button class="mic-dialog-btn primary" id="btnMicEnable">启用麦克风</button>
+    </div>
+  </div>
 </div>
 <audio id="ringAudio" loop preload="auto"></audio>
 <script>
@@ -235,6 +284,10 @@ body {
   var btnMute = document.getElementById('btnMute');
   var btnHangup = document.getElementById('btnHangup');
   var muteIcon = btnMute ? btnMute.querySelector('i') : null;
+  var micDialog = document.getElementById('micDialog');
+  var btnMicEnable = document.getElementById('btnMicEnable');
+  var btnMicCancel = document.getElementById('btnMicCancel');
+  var micDialogResolve = null;
   var isMuted = false;
   var timerInterval = null;
   var callStartTime = 0;
@@ -395,15 +448,89 @@ body {
       agoraClient.on('user-unpublished', function(user) {
         clog('远端用户离开: ' + user.uid);
       });
-      await agoraClient.join(agoraAppId, channelName, agoraToken || null, localUid || null);
-      clog('加入频道成功');
+      // 官方原生 SDK 在声网模式下 uid 为数字，Web 侧需传数字才能互通
+      var joinUid = /^\d+$/.test(String(localUid)) ? Number(localUid) : (localUid || null);
+      await agoraClient.join(agoraAppId, channelName, agoraToken || null, joinUid);
+      clog('加入频道成功, uid=' + joinUid);
+      await publishLocalAudio();
+    } catch(err) {
+      var errMsg = String(err && err.message || err);
+      clog('加入失败: ' + errMsg);
+      if (/PERMISSION_DENIED|NotAllowedError/i.test(errMsg)) {
+        statusText.textContent = '麦克风未启用';
+        askEnableMic().then(function(enable) {
+          if (enable) {
+            if (API && API.openMicSettings) API.openMicSettings();
+            publishLocalAudio().catch(function(e) {
+              statusText.textContent = '麦克风启用失败: ' + (e && e.message || e);
+            });
+          } else {
+            statusText.textContent = '已加入频道，麦克风未启用（仅收听）';
+          }
+        });
+      } else if (/UID_CONFLICT/i.test(errMsg)) {
+        statusText.textContent = '通话连接失败：频道内已有相同用户（同账号多端通话暂不支持）';
+      } else {
+        statusText.textContent = '通话连接失败: ' + errMsg;
+      }
+    }
+  }
+
+  function askEnableMic() {
+    return new Promise(function(resolve) {
+      micDialogResolve = resolve;
+      micDialog.classList.remove('hidden');
+    });
+  }
+
+  function closeMicDialog(result) {
+    micDialog.classList.add('hidden');
+    var resolve = micDialogResolve;
+    micDialogResolve = null;
+    if (resolve) resolve(result);
+  }
+
+  if (btnMicEnable) {
+    btnMicEnable.addEventListener('click', function() { closeMicDialog(true); });
+  }
+  if (btnMicCancel) {
+    btnMicCancel.addEventListener('click', function() { closeMicDialog(false); });
+  }
+
+  async function publishLocalAudio() {
+    try {
       localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
       await agoraClient.publish(localAudioTrack);
       clog('本地音频已发布');
       startCall();
-    } catch(err) {
-      clog('加入失败: ' + (err.message || err));
-      statusText.textContent = '通话为实验性功能，不能与 Agora 建立连接，目前只能挂断或者关闭';
+      return true;
+    } catch (err) {
+      var errMsg = String(err && err.message || err);
+      if (!/PERMISSION_DENIED|NotAllowedError|NotFoundError|DevicesNotFoundError/i.test(errMsg)) {
+        throw err;
+      }
+      clog('麦克风不可用: ' + errMsg);
+      statusText.textContent = '麦克风未启用';
+      var enable = await askEnableMic();
+      if (!enable) {
+        statusText.textContent = '已加入频道，麦克风未启用（仅收听）';
+        startCall();
+        return false;
+      }
+      if (API && API.openMicSettings) API.openMicSettings();
+      try {
+        var probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+        probe.getTracks().forEach(function(t) { t.stop(); });
+        localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+        await agoraClient.publish(localAudioTrack);
+        clog('本地音频已发布（启用后重试）');
+        startCall();
+        return true;
+      } catch (e2) {
+        clog('重试麦克风仍失败: ' + (e2 && e2.message || e2));
+        statusText.textContent = '麦克风仍未启用，请在 Windows 设置中开启后重试';
+        return await publishLocalAudio();
+      }
     }
   }
 

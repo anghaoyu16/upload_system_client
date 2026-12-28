@@ -1746,11 +1746,48 @@
     function mlaOpenAddInstance() {
       showCreatePage();
     }
+    function mlaVerKind(type) {
+      if (type === 'release') return 'release';
+      if (type === 'old_beta' || type === 'old_alpha') return 'old';
+      return 'snapshot';
+    }
+    function mlaVerKindLabel(type) {
+      var k = mlaVerKind(type);
+      return k === 'release' ? '正式版' : (k === 'old' ? '远古版' : '测试版');
+    }
+    function mlaActiveVerFilters() {
+      var box = $('mla-add-ver-filter');
+      var act = { release: true, snapshot: true, old: true };
+      if (box) {
+        var inps = box.querySelectorAll('input[type="checkbox"][data-kind]');
+        if (inps.length) {
+          act = { release: false, snapshot: false, old: false };
+          Array.prototype.forEach.call(inps, function (inp) {
+            var k = inp.getAttribute('data-kind');
+            if (k && Object.prototype.hasOwnProperty.call(act, k)) act[k] = !!inp.checked;
+          });
+        }
+      }
+      return act;
+    }
     function mlaRenderVersions(vl, ll, rows) {
+      rows = rows || [];
+      vl._mlaAllRows = rows;
+      var act = mlaActiveVerFilters();
+      var prevSel = vl.querySelector('.mla-add-ver.sel');
+      var prevId = prevSel ? prevSel.getAttribute('data-ver') : '';
       var html = '';
       for (var i = 0; i < rows.length; i++) {
         var v = rows[i];
-        html += '<div class="mla-add-ver" data-ver="' + v.id + '"><span>' + v.id + '</span><small>' + (v.type === 'release' ? '正式版' : '快照') + '</small></div>';
+        if (!act[mlaVerKind(v.type)]) continue;
+        html += '<div class="mla-add-ver" data-ver="' + v.id + '"><span>' + v.id + '</span><small>' + mlaVerKindLabel(v.type) + '</small></div>';
+      }
+      if (!html) {
+        vl.innerHTML = '<div class="mla-mod-empty">没有符合筛选条件的版本</div>';
+        ll.innerHTML = '<div class="mla-mod-empty">请先选择一个版本</div>';
+        var lvcE = $('mla-add-ldver-card');
+        if (lvcE) lvcE.style.display = 'none';
+        return;
       }
       vl.innerHTML = html;
       Array.prototype.forEach.call(vl.querySelectorAll('.mla-add-ver'), function (el) {
@@ -1800,8 +1837,27 @@
           }).catch(function () { mlaFetcingVer[ver] = false; if (typeof partOff === 'function') partOff(); ll.innerHTML = '<div class="mla-mod-empty">获取启动器失败</div>'; });
         });
       });
+      // 筛选后若原选中版本仍在列表中则保持选中，否则自动选中当前第一条可见版本
+      var keep = null;
+      if (prevId) {
+        Array.prototype.forEach.call(vl.querySelectorAll('.mla-add-ver'), function (x) {
+          if (!keep && x.getAttribute('data-ver') === prevId) keep = x;
+        });
+      }
+      if (keep) { keep.classList.add('sel'); return; }
       var fe = vl.querySelector('.mla-add-ver');
-      if (fe && !vl.querySelector('.mla-add-ver.sel')) { fe.classList.add('sel'); if (fe.click) fe.click(); }
+      if (fe) { fe.classList.add('sel'); if (fe.click) fe.click(); }
+    }
+    var mlaVerFilterBox = $('mla-add-ver-filter');
+    if (mlaVerFilterBox) {
+      mlaVerFilterBox.addEventListener('change', function (e) {
+        var inp = e.target && e.target.closest ? e.target.closest('input[type="checkbox"][data-kind]') : null;
+        if (!inp) return;
+        var vlF = $('mla-add-ver-list'), llF = $('mla-add-loader-list');
+        if (!vlF || !llF) return;
+        var rowsF = vlF._mlaAllRows || mlaMemVer || [];
+        if (rowsF && rowsF.length) mlaRenderVersions(vlF, llF, rowsF);
+      });
     }
     var mlaOrder = { fabric: 1, neoforge: 2, forge: 3, quilt: 4 };
     function mlaRenderLoaders(ll, lds) {

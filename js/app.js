@@ -11738,6 +11738,7 @@
         onConnected: function() {
           console.log('[Easemob] 连接成功');
           easemobReady = true;
+          if (xxtMyPuid) registerXxtClientInfo();
           if (isPassword && easemobConn && easemobConn.context && easemobConn.context.accessToken) {
             easemobToken = easemobConn.context.accessToken;
           }
@@ -11781,13 +11782,13 @@
             convId = 'cx-dev#cxstudy_' + convId + '@easemob.com';
           }
           console.log('[Easemob] 消息体:', JSON.stringify(msg).substring(0, 500), ', convId=' + convId);
+          xxtChatForwardIncoming(msg);
           // RTC 来电检测
           if (msg.ext && msg.ext.msgType === 'rtcCallWithAgora' && msg.ext.action === 'invite') {
             console.log('[Easemob] 收到RTC来电(完整):', JSON.stringify(msg));
             console.log('[Easemob] 收到RTC来电 ext:', JSON.stringify(msg.ext).substring(0, 500));
             if (disableCall) { console.log('[Easemob] 已禁用通话来电，忽略'); return; }
             var callerName = (msg.ext.em_apns_ext && msg.ext.em_apns_ext.em_push_title) || easemobNicknameMap[msg.from] || msg.from;
-            currentCallInfo = { callerId: msg.from, callId: msg.ext.callId, callerDevId: msg.ext.callerDevId, channelName: msg.ext.channelName };
             // 从 channelName 中提取对方 PUID
             if (msg.ext.channelName) {
               var chParts = msg.ext.channelName.split('_');
@@ -11809,11 +11810,7 @@
             saveEasemobMessages();
             if (convId === easemobActiveConvId) renderEasemobMessages(convId);
             loadEasemobConversations();
-            if (typeof API !== 'undefined' && API.showCallWindow) {
-              var incChannelName = msg.ext.channelName || '';
-              currentRtcToken = '006b2b0c8ac40c54858a043d7687ce75b54IAB/0UZ01OTzBSi8FI/5mbdwLe6Z/tHM5DeqOYv4dFKPvGSs8TjveDeAIgBaBYdQL6eUagQAAQAAAAAAAgAAAAAAAwAAAAAABAAAAAAA';
-              API.showCallWindow({ callerName: callerName, callerId: msg.from, callId: msg.ext.callId, channelName: incChannelName, localUid: xxtMyPuid, agoraToken: currentRtcToken, agoraAppId: currentRtcAppId });
-            }
+            handleIncomingRtcInvite(msg.from, msg.ext, callerName);
             return;
           }
           // 更新会话昵称 & 持久化昵称映射 / PUID映射
@@ -11880,6 +11877,7 @@
         },
         onImageMessage: function(msg) {
           console.log('[Easemob] 收到图片消息:', msg, 'chatType:', msg.chatType);
+          xxtChatForwardIncoming(msg);
           var convId = (msg.chatType === 'groupChat') ? msg.to : msg.from;
           if (convId && convId.indexOf('@easemob.com') < 0) {
             convId = 'cx-dev#cxstudy_' + convId + '@easemob.com';
@@ -11892,54 +11890,95 @@
         },
         onCmdMessage: function(msg) {
           console.log('[Easemob] 收到CMD消息:', JSON.stringify(msg).substring(0, 300));
-          // 我方发起的通话：对方已收到（alert），加入Agora开始通话
-          if (msg.ext && msg.ext.msgType === 'rtcCallWithAgora' && msg.ext.action === 'alert' && pendingOutgoingCall) {
-            var alertCallId = msg.ext.callId;
-            if (alertCallId === pendingOutgoingCall.callId) {
-              var toName = pendingOutgoingCall.toName || pendingOutgoingCall.toUserId || '对方';
-              console.log('[Easemob] 对方已收到通话邀请, 开始通话');
-              showToast(toName, '对方已接听，开始通话', 'success', 2000);
-              if (typeof API !== 'undefined' && API.showCallWindow) {
-                API.showCallWindow({
-                  callerName: toName,
-                  callerId: pendingOutgoingCall.toUserId,
-                  callId: alertCallId,
-                  channelName: pendingOutgoingCall.channelName || '',
-                  localUid: xxtMyPuid,
-                  isOutgoing: true,
-                  agoraToken: currentRtcToken,
-                  agoraAppId: currentRtcAppId
-                });
-              }
-              pendingOutgoingCall = null;
-            }
-            return;
-          }
-          // 对方取消通话
-          if (msg.ext && msg.ext.msgType === 'rtcCallWithAgora' && msg.ext.action === 'cancelCall') {
-            // 我方发起的通话被对方拒绝
-            if (pendingOutgoingCall && msg.ext.callId === pendingOutgoingCall.callId) {
-              var toName2 = pendingOutgoingCall.toName || pendingOutgoingCall.toUserId || '对方';
-              showToast('通话结束', toName2 + '已拒绝通话', 'info', 3000);
-              if (pendingOutgoingCall.cancelTimer) { clearTimeout(pendingOutgoingCall.cancelTimer); }
-              pendingOutgoingCall = null;
+          // 学习通官方通话信令（msgType: rtcCallWithAgora）
+          if (msg && msg.ext && msg.ext.msgType === 'rtcCallWithAgora') {
+            var ext = msg.ext;
+            // 对方响铃：回 confirmRing
+            if (ext.action === 'alert' && pendingOutgoingCall && ext.callId === pendingOutgoingCall.callId) {
+              pendingOutgoingCall.calleeDevId = ext.calleeDevId || '';
+              sendEasemobCallAction('confirmRing', pendingOutgoingCall, {
+                callerDevId: pendingOutgoingCall.callerDevId,
+                calleeDevId: pendingOutgoingCall.calleeDevId,
+                status: 1
+              });
+              console.log('[Easemob] 对方已响铃, 回 confirmRing');
               return;
             }
-            console.log('[Easemob] 对方取消通话, 关闭通话窗口');
-            if (typeof API !== 'undefined' && API.closeCallWindow) {
-              API.closeCallWindow();
+            // 对方接听/拒绝：accept 时回 confirmCallee 并取动态 token 入会
+            if (ext.action === 'answerCall' && pendingOutgoingCall && ext.callId === pendingOutgoingCall.callId) {
+              var outgoing = pendingOutgoingCall;
+              var toName = outgoing.toName || outgoing.toUserId || '对方';
+              if (ext.result === 'accept') {
+                sendEasemobCallAction('confirmCallee', outgoing, {
+                  callerDevId: outgoing.callerDevId,
+                  calleeDevId: ext.calleeDevId || ''
+                });
+                currentCallInfo = {
+                  callerId: outgoing.toUserId,
+                  toUserId: outgoing.toUserId,
+                  callId: ext.callId,
+                  callerDevId: outgoing.callerDevId,
+                  calleeDevId: ext.calleeDevId || '',
+                  channelName: outgoing.channelName || ''
+                };
+                applyRtcToken(outgoing.channelName).then(function(rtc) {
+                  if (typeof API !== 'undefined' && API.showCallWindow) {
+                    API.showCallWindow({
+                      callerName: toName,
+                      callerId: outgoing.toUserId,
+                      callId: ext.callId,
+                      channelName: outgoing.channelName || '',
+                      localUid: xxtMyPuid,
+                      isOutgoing: true,
+                      agoraToken: rtc.token,
+                      agoraAppId: rtc.appId
+                    });
+                  }
+                  if (pendingOutgoingCall === outgoing) pendingOutgoingCall = null;
+                }).catch(function(err) {
+                  console.error('[Easemob] 主叫获取RTC Token失败:', err);
+                  showToast('通话连接失败', err.message || '无法获取通话令牌', 'error', 3000);
+                  sendEasemobCallAction('cancelCall', outgoing);
+                  if (pendingOutgoingCall === outgoing) pendingOutgoingCall = null;
+                });
+              } else {
+                showToast('通话结束', toName + (ext.result === 'busy' ? '正忙' : '已拒绝通话'), 'info', 3000);
+                if (outgoing.cancelTimer) { clearTimeout(outgoing.cancelTimer); }
+                pendingOutgoingCall = null;
+              }
+              return;
             }
-            return;
-          }
-          // 收到通话邀请（CMD类型，兼容原版学习通）
-          if (msg.action === 'rtcCall' && msg.ext && msg.ext.action === 'invite') {
-            console.log('[Easemob] 收到CMD通话邀请:', JSON.stringify(msg.ext).substring(0, 300));
-            if (disableCall) { console.log('[Easemob] 已禁用通话来电，忽略'); return; }
-            var cmdCallerName = (msg.ext.em_apns_ext && msg.ext.em_apns_ext.em_push_title) || easemobNicknameMap[msg.from] || msg.from;
-            currentCallInfo = { callerId: msg.from, callId: msg.ext.callId, callerDevId: msg.ext.callerDevId, channelName: msg.ext.channelName };
-            if (typeof API !== 'undefined' && API.showCallWindow) {
-              API.showCallWindow({ callerName: cmdCallerName, callerId: msg.from, callId: msg.ext.callId, channelName: msg.ext.channelName, localUid: xxtMyPuid });
+            // 取消通话
+            if (ext.action === 'cancelCall') {
+              if (pendingOutgoingCall && ext.callId === pendingOutgoingCall.callId) {
+                var toName2 = pendingOutgoingCall.toName || pendingOutgoingCall.toUserId || '对方';
+                showToast('通话结束', toName2 + '已取消通话', 'info', 3000);
+                if (pendingOutgoingCall.cancelTimer) { clearTimeout(pendingOutgoingCall.cancelTimer); }
+                pendingOutgoingCall = null;
+                return;
+              }
+              console.log('[Easemob] 对方取消通话, 关闭通话窗口');
+              if (typeof API !== 'undefined' && API.closeCallWindow) {
+                API.closeCallWindow();
+              }
+              return;
             }
+            // 对方挂断
+            if (ext.action === 'endCall') {
+              console.log('[Easemob] 对方挂断通话, 关闭通话窗口');
+              showToast('通话结束', '对方已挂断', 'info', 2000);
+              if (typeof API !== 'undefined' && API.closeCallWindow) API.closeCallWindow();
+              return;
+            }
+            // 收到 CMD 类型来电邀请
+            if (msg.action === 'rtcCall' && ext.action === 'invite') {
+              console.log('[Easemob] 收到CMD通话邀请:', JSON.stringify(ext).substring(0, 300));
+              if (disableCall) { console.log('[Easemob] 已禁用通话来电，忽略'); return; }
+              var cmdCallerName = (ext.em_apns_ext && ext.em_apns_ext.em_push_title) || easemobNicknameMap[msg.from] || msg.from;
+              handleIncomingRtcInvite(msg.from, ext, cmdCallerName);
+              return;
+            }
+            // confirmRing / confirmCallee 为链路确认回执，无需处理
             return;
           }
           // 窗口抖动
@@ -12276,51 +12315,123 @@
     return h(a)+h(a>>8)+h(a>>16)+h(a>>24)+h(b)+h(b>>8)+h(b>>16)+h(b>>24)+h(c)+h(c>>8)+h(c>>16)+h(c>>24)+h(d)+h(d>>8)+h(d>>16)+h(d>>24);
   }
 
-  var currentRtcToken = '006b2b0c8ac40c54858a043d7687ce75b54IAB/0UZ01OTzBSi8FI/5mbdwLe6Z/tHM5DeqOYv4dFKPvGSs8TjveDeAIgBaBYdQL6eUagQAAQAAAAAAAgAAAAAAAwAAAAAABAAAAAAA';
-  var currentRtcAppId = 'b2b0c8ac40c54858a043d7687ce75b54';
+  // ==== 学习通官方 RTC 签名与接口（TokenUtil.getRequestParams） ====
+  var XXT_IM_DOMAIN = 'https://im.chaoxing.com';
+  var XXT_TOKEN = 'cxxxt1993';
+  var XXT_TOKEN_KEY = 'SVnjMTypYuMCO&X';
+  var XXT_SDK_TYPE = 0; // 0=声网 Agora，1=融科；与官方协商为 0 以使用 Agora
+  var currentRtcToken = '';
+  var currentRtcAppId = '';
+  var localClientDevId = '';
 
-  function fetchRtcToken(channelName, callback) {
-    if (!xxtMyPuid) { callback('未登录学习通'); return; }
-    var _time = Date.now();
-    var params = '_time=' + _time + '&channel=' + encodeURIComponent(channelName) + '&puid=' + xxtMyPuid + '&token=cxxxt1993';
-    var infEnc = md5(xxtMyPuid + 'cxxxt1993' + _time + 'fa89c21a');
-    var url = 'https://im.chaoxing.com/apis/meet/getTokens?' + params + '&inf_enc=' + infEnc;
-    var headers = {};
-    if (easemobToken) headers['Authorization'] = 'Bearer ' + easemobToken;
-    console.log('[Easemob] 获取RTC Token:', url.substring(0, 200));
-    fetch(url, { headers: headers })
+  function xxtSignedUrl(baseUrl, params) {
+    var p = Object.assign({}, params || {}, { token: XXT_TOKEN, _time: Date.now() });
+    // 官方 TokenUtil.getEncRequestUrl：query 按 key 字典序，inf_enc 必须追加在末尾
+    var parts = Object.keys(p).sort().map(function(k) { return k + '=' + encodeURI(p[k]); });
+    var infEnc = md5(parts.join('&') + '&_key=' + XXT_TOKEN_KEY);
+    return baseUrl + '?' + parts.join('&') + '&inf_enc=' + infEnc;
+  }
+
+  function xxtSignedGet(baseUrl, params) {
+    if (typeof API !== 'undefined' && API.xxtSignedGet) {
+      return API.xxtSignedGet(baseUrl, params).then(function(data) {
+        console.log('[Easemob] 签名GET响应:', baseUrl, JSON.stringify(data).substring(0, 300));
+        return data;
+      });
+    }
+    var url = xxtSignedUrl(baseUrl, params);
+    return fetch(url, { method: 'GET' })
       .then(function(r) { return r.json(); })
       .then(function(data) {
-        console.log('[Easemob] RTC Token响应:', JSON.stringify(data).substring(0, 500));
-        if (data && data.result === 1 && data.msg) {
-          callback(null, data.msg);
-        } else {
-          callback('Token响应无效: ' + JSON.stringify(data).substring(0, 200));
-        }
-      })
-      .catch(function(err) {
-        console.error('[Easemob] 获取RTC Token失败:', err);
-        callback(err);
+        console.log('[Easemob] 签名GET响应:', baseUrl, JSON.stringify(data).substring(0, 300));
+        return data;
       });
   }
 
-  function sendEasemobCallAction(action, callInfo) {
+  function fetchRtcToken(channelName) {
+    if (!xxtMyPuid) return Promise.reject(new Error('未登录学习通'));
+    return xxtSignedGet(XXT_IM_DOMAIN + '/apis/meet/getTokens', {
+      puid: xxtMyPuid,
+      channel: channelName
+    }).then(function(data) {
+      if (!data || data.result !== 1 || !data.msg) {
+        throw new Error('Token响应无效: ' + JSON.stringify(data).substring(0, 200));
+      }
+      return data.msg;
+    });
+  }
+
+  function applyRtcToken(channelName) {
+    return fetchRtcToken(channelName).then(function(msg) {
+      // 官方 sdkType=0 使用 rtc_video_token；回退 rongke_token 仅作兼容
+      var token = msg.rtc_video_token || msg.rongke_token || '';
+      var appId = msg.rtc_appid || '';
+      if (!token || !appId) throw new Error('Token 缺少 rtc_appid / rtc_video_token');
+      currentRtcToken = token;
+      currentRtcAppId = appId;
+      console.log('[Easemob] 已获取动态RTC Token, appId=' + appId + ', channel=' + channelName + ', token长度=' + token.length);
+      return { token: token, appId: appId };
+    });
+  }
+
+  function getLocalClientDevId() {
+    if (localClientDevId) return localClientDevId;
+    localClientDevId = Array.from({length: 64}, function() {
+      return '0123456789abcdef'[Math.floor(Math.random() * 16)];
+    }).join('');
+    return localClientDevId;
+  }
+
+  function registerXxtClientInfo() {
+    if (!xxtMyPuid) return Promise.resolve();
+    return xxtSignedGet(XXT_IM_DOMAIN + '/apis/message/addClientInfo', {
+      puid: xxtMyPuid,
+      device: 'windows',
+      clientVersion: '1.4.5',
+      apiVersion: 258
+    }).catch(function(err) {
+      console.warn('[Easemob] addClientInfo 失败:', err && err.message || err);
+    });
+  }
+
+  function checkXxtPeerClientInfo(peerPuid) {
+    if (!xxtMyPuid || !peerPuid) return Promise.resolve(true);
+    return xxtSignedGet(XXT_IM_DOMAIN + '/apis/message/getClientInfo', {
+      puid: peerPuid,
+      myPuid: xxtMyPuid
+    }).then(function(data) {
+      if (data && data.result === 1 && data.data && data.data.sdkType < 0) {
+        showToast('版本过低', '对方版本过低，需升级才能通话', 'warning', 3000);
+        return false;
+      }
+      return true;
+    }).catch(function(err) {
+      console.warn('[Easemob] getClientInfo 失败:', err && err.message || err);
+      return true;
+    });
+  }
+
+  function sendEasemobCallAction(action, callInfo, extraExt) {
     if (!easemobConn || !easemobReady || !callInfo) return;
-    var callerId = callInfo.callerId;
-    var to = callerId.replace(/@easemob\.com$/, '');
+    var to = String(callInfo.toUserId || callInfo.callerId || '').replace(/@easemob\.com$/, '');
+    if (!to) return;
     var id = easemobConn.getUniqueId();
+    var ext = Object.assign({
+      action: action,
+      callId: callInfo.callId,
+      callerDevId: callInfo.callerDevId || '',
+      calleeDevId: callInfo.calleeDevId || getLocalClientDevId(),
+      msgType: 'rtcCallWithAgora',
+      sdktype: XXT_SDK_TYPE,
+      ts: Date.now()
+    }, extraExt || {});
     var msgData = {
       type: 'cmd',
       to: to,
       chatType: 'singleChat',
       action: 'rtcCall',
       id: id,
-      ext: {
-        action: action,
-        callId: callInfo.callId,
-        callerDevId: callInfo.callerDevId || '',
-        msgType: 'rtcCallWithAgora'
-      }
+      ext: ext
     };
     var msg = WebIM.message.create(msgData);
     easemobConn.send(msg).then(function(res) {
@@ -12330,64 +12441,255 @@
     });
   }
 
-  function sendEasemobCallInvite() {
-    if (!easemobConn || !easemobReady || !easemobActiveConvId) {
-      showToast('提示', '请先选择一个会话', 'warning', 2000);
+  function handleIncomingRtcInvite(from, ext, callerName) {
+    currentCallInfo = {
+      callerId: from,
+      toUserId: from,
+      callId: ext.callId,
+      callerDevId: ext.callerDevId || '',
+      calleeDevId: getLocalClientDevId(),
+      channelName: ext.channelName || ''
+    };
+    // 官方被叫侧先回 alert，主叫收到后回 confirmRing
+    sendEasemobCallAction('alert', currentCallInfo, { sdkType: XXT_SDK_TYPE });
+    registerXxtClientInfo();
+    var incChannelName = ext.channelName || '';
+    applyRtcToken(incChannelName).then(function(rtc) {
+      if (typeof API !== 'undefined' && API.showCallWindow) {
+        API.showCallWindow({
+          callerName: callerName,
+          callerId: from,
+          callId: ext.callId,
+          channelName: incChannelName,
+          localUid: xxtMyPuid,
+          agoraToken: rtc.token,
+          agoraAppId: rtc.appId
+        });
+      }
+    }).catch(function(err) {
+      console.error('[Easemob] 来电获取RTC Token失败:', err);
+      showToast('通话连接失败', err.message || '无法获取通话令牌', 'error', 3000);
+      sendEasemobCallAction('answerCall', currentCallInfo, { result: 'refuse', sdktype: XXT_SDK_TYPE });
+    });
+  }
+
+  function xxtChatForwardIncoming(msg) {
+    try {
+      if (!msg || !API || !API.xxtChatIncoming) return;
+      if (msg.ext && msg.ext.msgType === 'rtcCallWithAgora') return;
+      const chatType = msg.chatType || 'singleChat';
+      const from = easemobNormId(msg.from || '');
+      const to = easemobNormId(msg.to || '');
+      const key = chatType === 'groupChat' ? to : from;
+      if (!key) return;
+      let text = msg.msg != null ? String(msg.msg) : (msg.data != null ? String(msg.data) : '');
+      if (!text && msg.type === 'img') text = '[图片]';
+      API.xxtChatIncoming({ conversationKey: key, chatType: chatType, id: String(msg.id || msg.msgId || msg.mid || ''), from: from, to: to, msg: text, type: msg.type || 'txt', time: Number(msg.time || msg.timestamp || 0) || Date.now(), ext: msg.ext || {}, fromName: (msg.ext && msg.ext.em_apns_ext && msg.ext.em_apns_ext.em_push_title) || '' });
+    } catch (e) {}
+  }
+  function easemobNormId(v) { return String(v == null ? '' : v).replace(/^(cx-dev#cxstudy_)+/, '').replace(/@easemob\.com$/, ''); }
+  function easemobRawList(res) {
+    if (!res) return [];
+    if (Array.isArray(res)) return res;
+    var c = [res.data && res.data.channel_infos, res.data && res.data.messages, res.data && res.data.msgs, res.channel_infos, res.messages, res.msgs, res.data];
+    for (var i = 0; i < c.length; i++) if (Array.isArray(c[i])) return c[i];
+    if (typeof res === 'object') {
+      var ks = Object.keys(res);
+      for (var j = 0; j < ks.length; j++) {
+        var v = res[ks[j]];
+        if (Array.isArray(v) && v.length && typeof v[0] === 'object') return v;
+        if (v && typeof v === 'object') {
+          var sk = Object.keys(v);
+          for (var k = 0; k < sk.length; k++) if (Array.isArray(v[sk[k]]) && v[sk[k]].length && typeof v[sk[k]][0] === 'object') return v[sk[k]];
+        }
+      }
+    }
+    return [];
+  }
+  function easemobParseExt(e) { if (!e) return {}; if (typeof e === 'string') { try { return JSON.parse(e); } catch (x) { return {}; } } return e; }
+  function xxtEasemobProxy(req) {
+    var action = req && req.action;
+    return (async function () {
+      if (!easemobConn || !easemobReady) return { ok: false, error: 'easemob not ready' };
+      if (action === 'conversations') {
+        var res = await easemobConn.getConversationlist();
+        var raw = easemobRawList(res), out = [];
+        raw.forEach(function (c) {
+          if (!c || typeof c !== 'object') return;
+          var chId = String(c.channel_id || c.conversationId || c.to || c.id || '');
+          var bare = easemobNormId(chId);
+          if (!bare) return;
+          var lm = c.lastMessage || c.last_message || {};
+          var lExt = easemobParseExt(lm.ext), cExt = easemobParseExt(c.ext);
+          var isGroup = (lm.chatType === 'groupChat') || (c.chatType === 'groupChat');
+          var name = (lExt.em_apns_ext && lExt.em_apns_ext.em_push_title) || (cExt.em_apns_ext && cExt.em_apns_ext.em_push_title) || (lm.ext && lm.ext.em_apns_ext && lm.ext.em_apns_ext.em_push_title) || '';
+          out.push({
+            channelId: chId, key: isGroup ? chId.replace(/@easemob\.com$/, '') : bare, bare: bare, isGroup: isGroup,
+            name: name, latestMessage: lm.msg != null ? String(lm.msg) : '', latestTime: Number(lm.time || c.last_time || c.lastMessageTime || 0) || 0,
+            latestType: lm.type || 'txt', unread: Number(c.unread_num || c.unreadCount || 0) || 0, ext: lExt,
+            puid: lExt.fromPuid && String(lExt.fromPuid) !== String(xxtMyPuid) ? String(lExt.fromPuid) : '',
+            lastFrom: easemobNormId(lm.from || ''), lastTo: easemobNormId(lm.to || '')
+          });
+        });
+        return { ok: true, data: out };
+      }
+      if (action === 'history') {
+        var p = (req.payload || {}), key = String(p.key || '');
+        if (!key) return { ok: true, data: [] };
+        var chatType = p.chatType || 'singleChat';
+        var targetId = p.targetId || '';
+        if (!targetId) {
+          for (var ci = 0; ci < (easemobConversations || []).length; ci++) {
+            if (easemobNormId(easemobConversations[ci].conversationId) === easemobNormId(key)) { targetId = easemobConversations[ci].conversationId; break; }
+          }
+          if (!targetId) targetId = chatType === 'groupChat' ? key : ('cx-dev#cxstudy_' + easemobNormId(key) + '@easemob.com');
+        }
+        var hres = await easemobConn.getHistoryMessages({ targetId: targetId, chatType: chatType, pageSize: 50, cursor: '' });
+        var arr = easemobRawList(hres), msgs = [];
+        arr.forEach(function (m) {
+          if (!m || typeof m !== 'object') return;
+          msgs.push({
+            id: String(m.id || m.msgId || m.mid || ('h_' + (m.time || m.timestamp || Date.now()))),
+            from: easemobNormId(m.from || ''), to: easemobNormId(m.to || ''),
+            msg: m.msg != null ? String(m.msg) : (m.data != null ? String(m.data) : ''),
+            time: Number(m.time || m.timestamp || 0) || Date.now(), type: m.type || 'txt',
+            chatType: m.chatType || chatType, ext: easemobParseExt(m.ext)
+          });
+        });
+        return { ok: true, data: msgs };
+      }
+      if (action === 'send') {
+        if (!easemobConn || !easemobReady) return { ok: false, error: '消息服务未连接' };
+        var sp = req.payload || {}, text = String(sp.text == null ? '' : sp.text).trim(), key = easemobNormId(sp.key || '');
+        if (!text || !key) return { ok: false, error: '内容为空' };
+        var chatType = sp.chatType || 'singleChat';
+        var to = key;
+        if (chatType === 'groupChat') to = key;
+        var ext = {};
+        if (xxtMyPuid) ext.fromPuid = xxtMyPuid;
+        if (xxtMyName) ext.em_apns_ext = { em_push_title: xxtMyName };
+        var mid = easemobConn.getUniqueId();
+        var msg = WebIM.message.create({ type: 'txt', msg: text, to: to, chatType: chatType, id: mid, ext: ext });
+        var res = await easemobConn.send(msg);
+        var myId = easemobNormId((easemobConn.context && easemobConn.context.userId) || easemobUserId || xxtMyUid || '');
+        return { ok: true, data: { id: msg.id || mid || (res && res.serverMsgId) || '', from: myId, to: to, msg: text, type: 'txt', chatType: chatType, time: Date.now(), ext: ext } };
+      }
+      if (action === 'sendShake') {
+        if (!easemobConn || !easemobReady) return { ok: false, error: '消息服务未连接' };
+        var kp = req.payload || {}, kkey = easemobNormId(kp.key || '');
+        if (!kkey) return { ok: false, error: '未选择会话' };
+        var kchatType = kp.chatType || 'singleChat';
+        var kext = { windowShake: true, time: String(Date.now()), groupMemberList: [] };
+        if (xxtMyPuid) kext.fromPuid = xxtMyPuid;
+        if (xxtMyName) kext.em_apns_ext = { em_push_title: xxtMyName };
+        var kid = easemobConn.getUniqueId();
+        var km = WebIM.message.create({ type: 'txt', msg: '[窗口抖动]', to: kkey, chatType: kchatType, id: kid, ext: kext });
+        await easemobConn.send(km);
+        var kmyId = easemobNormId((easemobConn.context && easemobConn.context.userId) || easemobUserId || xxtMyUid || '');
+        return { ok: true, data: { id: km.id || kid, from: kmyId, to: kkey, msg: '[窗口抖动]', type: 'txt', chatType: kchatType, time: Date.now(), ext: kext } };
+      }
+      return { ok: false, error: 'unknown action' };
+    })();
+  }
+  if (typeof API !== 'undefined' && API.onXxtOfficialEasemobReq) {
+    API.onXxtOfficialEasemobReq(function (req) {
+      xxtEasemobProxy(req).then(function (r) { API.sendXxtOfficialEasemobRes(req.id, r || { ok: false }); })
+        .catch(function (e) { API.sendXxtOfficialEasemobRes(req.id, { ok: false, error: e && e.message || String(e) }); });
+    });
+  }
+
+  function xxtOfficialAudioCallFromPage(info) {
+    var puid = info && typeof info === 'object' ? String(info.puid || '') : String(info || '');
+    var uid = info && typeof info === 'object' ? String(info.uid || '') : '';
+    var name = info && typeof info === 'object' ? (info.name || '') : '';
+    if (!uid) {
+      try {
+        var keys = Object.keys(easemobPuidMap || {});
+        for (var i = 0; i < keys.length; i++) {
+          if (String(easemobPuidMap[keys[i]]) === puid) { uid = keys[i]; break; }
+        }
+      } catch (e) {}
+    }
+    if (!uid) {
+      try {
+        for (var j = 0; j < (easemobConversations || []).length; j++) {
+          var c = easemobConversations[j];
+          if (String(c.puid || '') === puid || String((c.ext && c.ext.fromPuid) || '') === puid) {
+            uid = String(c.conversationId || '').replace(/^(cx-dev#cxstudy_)+/, '').replace(/@easemob\.com$/, '');
+            if (!name) name = c.nickname || '';
+            break;
+          }
+        }
+      } catch (e) {}
+    }
+    if (!uid) { showToast('呼叫失败', '未找到对方学习通账号信息', 'error', 2500); return; }
+    sendEasemobCallInvite({ toUid: uid, toPuid: puid, toName: name || uid });
+  }
+  if (typeof API !== 'undefined' && API.onXxtOfficialAudioCall) {
+    API.onXxtOfficialAudioCall(xxtOfficialAudioCallFromPage);
+  }
+
+  function sendEasemobCallInvite(override) {
+    if (!easemobConn || !easemobReady) {
+      showToast('提示', '学习通聊天尚未连接，请稍后再试', 'warning', 2000);
       return;
     }
     if (pendingOutgoingCall) {
       showToast('提示', '已有一个通话邀请等待中，请稍候', 'warning', 2000);
       return;
     }
-    var rawTo = easemobActiveConvId;
-    var to = rawTo.replace(/^(cx-dev#cxstudy_)+/, '').replace(/@easemob\.com$/, '');
-    var activeConv = null;
-    for (var i = 0; i < easemobConversations.length; i++) {
-      if (easemobConversations[i].conversationId === rawTo) { activeConv = easemobConversations[i]; break; }
+    var rawTo, to, activeConv = null, toPuid = '', toName = '';
+    if (override && override.toUid) {
+      to = String(override.toUid);
+      rawTo = to;
+      toPuid = String(override.toPuid || '');
+      toName = override.toName || toPuid || to;
+    } else {
+      if (!easemobActiveConvId) {
+        showToast('提示', '请先选择一个会话', 'warning', 2000);
+        return;
+      }
+      rawTo = easemobActiveConvId;
+      to = rawTo.replace(/^(cx-dev#cxstudy_)+/, '').replace(/@easemob\.com$/, '');
+      for (var ci = 0; ci < easemobConversations.length; ci++) {
+        if (easemobConversations[ci].conversationId === rawTo) { activeConv = easemobConversations[ci]; break; }
+      }
+      toPuid = easemobPuidMap[to] || '';
+      if (!toPuid && activeConv && activeConv.ext && activeConv.ext.fromPuid && activeConv.ext.fromPuid !== xxtMyPuid) {
+        toPuid = activeConv.ext.fromPuid;
+      }
+      toName = activeConv ? activeConv.nickname : to;
     }
-    var toPuid = easemobPuidMap[to] || '';
-    if (!toPuid && activeConv && activeConv.ext && activeConv.ext.fromPuid && activeConv.ext.fromPuid !== xxtMyPuid) {
-      toPuid = activeConv.ext.fromPuid;
-    }
-    var callId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-      return v.toString(16);
-    });
-    var devId = Array.from({length: 64}, function() {
-      return '0123456789abcdef'[Math.floor(Math.random() * 16)];
-    }).join('');
-    var channelName = (xxtMyPuid && toPuid) ? (xxtMyPuid + '_' + toPuid) : (xxtMyPuid + '_' + to);
-    var id = easemobConn.getUniqueId();
-    var toName = activeConv ? activeConv.nickname : to;
     showToast('正在呼叫', '正在向' + toName + '发起语音通话...', 'info', 3000);
-      currentRtcToken = '006b2b0c8ac40c54858a043d7687ce75b54IAB/0UZ01OTzBSi8FI/5mbdwLe6Z/tHM5DeqOYv4dFKPvGSs8TjveDeAIgBaBYdQL6eUagQAAQAAAAAAAgAAAAAAAwAAAAAABAAAAAAA';
-      console.log('[Easemob] 使用硬编码Token, appId=' + currentRtcAppId + ', token前20=' + currentRtcToken.substring(0, 20));
-      var extData = {
-        action: 'invite',
-        callId: callId,
-        callerDevId: devId,
-        callerInfo: {
-          devId: devId,
-          device: 'windows',
-          apiVersion: 230,
-          clientVersion: '1.4.5'
-        },
-        channelName: channelName,
-        msgType: 'rtcCallWithAgora'
-      };
-      extData.sdktype = 1;
-      extData.ts = Date.now();
-      extData.type = 0;
-      var msgData = {
-        type: 'txt',
-        msg: '来自' + (xxtMyName || '用户') + '的语音聊天邀请',
-        to: to,
-        chatType: 'singleChat',
-        id: id,
-        ext: extData
-      };
-      console.log('[Easemob] 发送通话邀请 ext:', JSON.stringify(extData));
-      pendingOutgoingCall = { callId: callId, toUserId: to, toName: toName, channelName: channelName };
+    var extData = {
+      action: 'invite',
+      callId: callId,
+      callerDevId: devId,
+      callerInfo: {
+        devId: devId,
+        device: 'windows',
+        apiVersion: 258,
+        clientVersion: '1.4.5'
+      },
+      channelName: channelName,
+      msgType: 'rtcCallWithAgora',
+      sdktype: XXT_SDK_TYPE,
+      ts: Date.now(),
+      type: 0
+    };
+    var msgData = {
+      type: 'txt',
+      msg: '来自' + (xxtMyName || '用户') + '的语音聊天邀请',
+      to: to,
+      chatType: 'singleChat',
+      id: id,
+      ext: extData
+    };
+    console.log('[Easemob] 发送通话邀请 ext:', JSON.stringify(extData));
+    pendingOutgoingCall = { callId: callId, toUserId: to, toName: toName, channelName: channelName, callerDevId: devId };
+    registerXxtClientInfo();
+    var sendInvite = function() {
+      if (!pendingOutgoingCall || pendingOutgoingCall.callId !== callId) return;
       var msg = WebIM.message.create(msgData);
       easemobConn.send(msg).then(function(res) {
         console.log('[Easemob] 通话邀请发送成功:', JSON.stringify(res).substring(0, 200));
@@ -12396,15 +12698,19 @@
         showToast('发送失败', '通话邀请发送失败', 'error', 2000);
         pendingOutgoingCall = null;
       });
-      setTimeout(function() {
-        if (pendingOutgoingCall && pendingOutgoingCall.callId === callId) {
-          console.log('[Easemob] 通话邀请超时未响应, 自动取消');
-          if (pendingOutgoingCall.cancelTimer) { clearTimeout(pendingOutgoingCall.cancelTimer); }
-          pendingOutgoingCall = null;
-          currentRtcToken = '006b2b0c8ac40c54858a043d7687ce75b54IAB/0UZ01OTzBSi8FI/5mbdwLe6Z/tHM5DeqOYv4dFKPvGSs8TjveDeAIgBaBYdQL6eUagQAAQAAAAAAAgAAAAAAAwAAAAAABAAAAAAA';
-          currentRtcAppId = 'b2b0c8ac40c54858a043d7687ce75b54';
-        }
-      }, 30000);
+    };
+    checkXxtPeerClientInfo(toPuid).then(function(ok) {
+      if (ok) sendInvite();
+      else pendingOutgoingCall = null;
+    });
+    setTimeout(function() {
+      if (pendingOutgoingCall && pendingOutgoingCall.callId === callId) {
+        console.log('[Easemob] 通话邀请超时未响应, 自动取消');
+        sendEasemobCallAction('cancelCall', pendingOutgoingCall);
+        if (pendingOutgoingCall.cancelTimer) { clearTimeout(pendingOutgoingCall.cancelTimer); }
+        pendingOutgoingCall = null;
+      }
+    }, 30000);
   }
 
   function sendEasemobShake() {
@@ -12691,12 +12997,17 @@
       }
       if (uid) {
         xxtChatUid = String(uid);
+        xxtMyUid = String(uid);
         var puid = (ssoResult && ssoResult.msg && ssoResult.msg.puid) ? String(ssoResult.msg.puid) : '';
-        var myName = (ssoResult && ssoResult.msg && ssoResult.msg.name) || '';
-        if (puid) { xxtMyPuid = puid; console.log('[Easemob] 我的 puid=' + puid); }
+        var myName = (ssoResult && ssoResult.msg && ssoResult.msg.name) || (ssoResult && ssoResult.msg && ssoResult.msg.uname) || '';
+        if (puid) { xxtMyPuid = puid; registerXxtClientInfo(); console.log('[Easemob] 我的 puid=' + puid); }
         if (myName) { xxtMyName = myName; console.log('[Easemob] 我的昵称=' + myName); }
+        syncXxtOfficialUser();
         var chatTab = xxtTabs.find(function(t) { return t.isChat; });
-        if (chatTab) tryLoadCxstudyChat(chatTab);
+        if (chatTab) {
+          if (chatTab.webview && !xxtOfficialFallback) tryLoadCxstudyChat(chatTab);
+          else if (!chatTab.webview) createXxtChatWebview(chatTab);
+        }
         // 优先用 imAccount 登录环信
         if (imAccount && imAccount.username && imAccount.password) {
           console.log('[Easemob] 用 imAccount 登录: user=' + imAccount.username + ', pwd=' + imAccount.password);
@@ -12822,10 +13133,12 @@
           var imAccount = ssoResult && (ssoResult.imAccount || (ssoResult.msg && (ssoResult.msg.imAccount || (ssoResult.msg.accountInfo && ssoResult.msg.accountInfo.imAccount))));
           if (uid) {
             xxtChatUid = String(uid);
+            xxtMyUid = String(uid);
             var puid2 = (ssoResult && ssoResult.msg && ssoResult.msg.puid) ? String(ssoResult.msg.puid) : '';
-            var myName2 = (ssoResult && ssoResult.msg && ssoResult.msg.name) || '';
+            var myName2 = (ssoResult && ssoResult.msg && (ssoResult.msg.name || ssoResult.msg.uname)) || '';
             if (puid2) xxtMyPuid = puid2;
             if (myName2) xxtMyName = myName2;
+            syncXxtOfficialUser();
             if (imAccount && imAccount.username && imAccount.password) {
               easemobConnect(imAccount.username, imAccount.password, true).then(function() {
                 loadEasemobConversations();
@@ -12862,9 +13175,19 @@
   function showXxtChatPanel() {
     $('xxt-webview-container').style.display = 'none';
     $('xxt-chat-panel').style.display = '';
+    var officialWv = $('xxt-official-webview');
+    if (officialWv) officialWv.style.display = xxtOfficialFallback ? 'none' : '';
     $('xxt-chat-placeholder').style.display = '';
     $('xxt-chat-messages').style.display = 'none';
     $('xxt-chat-input-area').style.display = 'none';
+  }
+
+  function fallbackToLegacyXxtChat(reason) {
+    xxtOfficialFallback = true;
+    console.warn('[XXT-Chat] 官方页面加载失败，回退旧消息面板:', reason || '');
+    var officialWv = $('xxt-official-webview');
+    if (officialWv) officialWv.style.display = 'none';
+    if ($('xxt-chat-panel')) $('xxt-chat-panel').style.display = '';
   }
 
   function hideXxtChatPanel() {
@@ -14533,7 +14856,11 @@
 
   var xxtChatUid = null;
   var xxtChatCxstudyPath = null;
+  var xxtOfficialUrl = '';
+  var xxtOfficialPreloadPath = '';
+  var xxtOfficialFallback = false;
   var xxtMyPuid = '';
+  var xxtMyUid = '';
   var xxtMyName = '';
   var easemobPuidMap = {};
   try { var savedPuidMap = localStorage.getItem('easemobPuidMap'); if (savedPuidMap) easemobPuidMap = JSON.parse(savedPuidMap); } catch(e) {}
@@ -14633,47 +14960,74 @@
   window.applySidebarVisibility = applySidebarVisibility;
 
   function createXxtChatWebview(tab) {
-    var container = $('xxt-webview-container');
-    if (!container) return;
-    var webview = document.createElement('webview');
-    webview.id = 'xxt-webview-' + tab.id;
-    webview.setAttribute('allowpopups', '');
-    webview.setAttribute('partition', 'persist:xxt');
-    webview.setAttribute('useragent', XxtUA);
-    webview.setAttribute('webpreferences', 'webSecurity=no');
-    webview.style.cssText = 'width:100%;height:100%;position:absolute;top:0;left:0;display:none;';
-    tab.webview = webview;
-    webview.addEventListener('dom-ready', function() {
-      try { webview.setUserAgent(XxtUA); } catch(e) {}
-      webview.insertCSS('::-webkit-scrollbar{width:6px;height:6px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:#888;border-radius:3px;}::-webkit-scrollbar-thumb:hover{background:#555;}');
-      updateXxtNavButtons();
-    });
-    container.appendChild(webview);
-    setupXxtWebviewEvents(webview, tab.id);
-    API.getCxstudyPath().then(function(p) {
-      xxtChatCxstudyPath = p;
-      console.log('[XXT-Chat] cxstudy path:', p);
-      tryLoadCxstudyChat(tab);
-    });
-    // 读取官方学习通客户端的环信配置
-    API.readCxstudyConfig().then(function(cfg) {
-      console.log('[XXT-Cfg] 官方客户端配置:', JSON.stringify(cfg, null, 2));
-      if (cfg && cfg.files) {
-        var fileNames = Object.keys(cfg.files);
-        for (var i = 0; i < fileNames.length; i++) {
-          console.log('[XXT-Cfg] 文件: ' + fileNames[i], cfg.files[fileNames[i]]);
+    var host = $('xxt-chat-panel');
+    if (!host) return;
+    Promise.all([
+      API.getXxtChatUrl ? API.getXxtChatUrl() : Promise.resolve(''),
+      API.getXxtChatPreloadPath ? API.getXxtChatPreloadPath() : Promise.resolve('')
+    ]).then(function(res) {
+      xxtOfficialUrl = res[0] || '';
+      xxtOfficialPreloadPath = res[1] || '';
+      var webview = $('xxt-official-webview');
+      if (!webview) {
+        webview = document.createElement('webview');
+        webview.id = 'xxt-official-webview';
+        webview.setAttribute('allowpopups', '');
+        webview.setAttribute('partition', 'persist:xxt');
+        webview.setAttribute('webpreferences', 'contextIsolation=no');
+        if (xxtOfficialPreloadPath) {
+          webview.setAttribute('preload', 'file:///' + xxtOfficialPreloadPath.replace(/\\/g, '/'));
         }
+        webview.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:10;background:#fff;';
+        webview.addEventListener('dom-ready', function() {
+          if (tab.webview === webview) tab.webviewOfficialReady = true;
+          xxtOfficialFallback = false;
+          webview.style.display = '';
+          try { webview.setUserAgent(XxtUA); } catch(e) {}
+          try { API.registerXxtWebview(webview.getWebContentsId()); } catch(e) {}
+          updateXxtNavButtons();
+        });
+        webview.addEventListener('did-fail-load', function(e) {
+          if (e && e.errorCode === -3) return; // ERR_ABORTED：正常取消导航
+          fallbackToLegacyXxtChat('did-fail-load ' + (e && e.errorCode) + ' ' + (e && e.errorDescription));
+        });
+        webview.addEventListener('console-message', function(e) {
+          if (e && e.level >= 2) console.log('[XXT-OfficialPage]', e.message);
+        });
+        host.insertBefore(webview, host.firstChild);
       }
-    }).catch(function(e) { console.error('[XXT-Cfg] 读取配置失败:', e); });
+      webview.style.display = xxtOfficialFallback ? 'none' : '';
+      tab.webview = webview;
+      console.log('[XXT-Chat] official page url:', xxtOfficialUrl, 'preload:', xxtOfficialPreloadPath);
+      tryLoadCxstudyChat(tab);
+    }).catch(function(err) {
+      console.error('[XXT-Chat] 官方页面服务启动失败:', err);
+      fallbackToLegacyXxtChat(err && err.message);
+    });
   }
 
   function tryLoadCxstudyChat(tab) {
-    if (!xxtChatCxstudyPath || !xxtChatUid) return;
-    var chatUrl = 'file:///' + xxtChatCxstudyPath.replace(/\\/g, '/') + '/resources/app.asar/dist/index.html#/message/conversation?id=' + xxtChatUid + '&chatType=singleChat';
+    if (!xxtOfficialUrl) {
+      fallbackToLegacyXxtChat('未获取到本地官方页服务地址');
+      return;
+    }
+    var hash = '#/message';
+    var chatUrl = xxtOfficialUrl + hash;
     console.log('[XXT-Chat] loading:', chatUrl);
     if (tab && tab.webview) {
-      tab.webview.src = chatUrl;
+      if (tab.webview.src !== chatUrl) tab.webview.src = chatUrl;
       tab.url = chatUrl;
+      tab.webviewOfficialReady = false;
+      var checkTimer = setTimeout(function() {
+        if (!tab.webviewOfficialReady) fallbackToLegacyXxtChat('官方页面加载超时');
+      }, 10000);
+      tab.webview.addEventListener('dom-ready', function() { clearTimeout(checkTimer); }, { once: true });
+    }
+  }
+
+  function syncXxtOfficialUser() {
+    if (API && API.setXxtOfficialUser) {
+      API.setXxtOfficialUser({ uid: xxtMyUid || '', puid: xxtMyPuid || '', name: xxtMyName || '', avatar: '' }).catch(function() {});
     }
   }
 
@@ -14799,6 +15153,7 @@
     const tab = { id, url: cleanUrl, title: '学习通' };
     xxtTabs.push(tab);
     xxtActiveTabId = id;
+    hideXxtChatPanel();
     createXxtWebview(tab, true);
     saveXxtTabs();
     renderXxtTabs();
@@ -14820,7 +15175,7 @@
     try { localStorage.removeItem('easemobMessages'); } catch(e) {}
     API.clearEasemobCredentials();
     await API.xxtLogout();
-    xxtTabs.forEach(t => { if (t.webview && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
+    xxtTabs.forEach(t => { if (t.webview && t.webview.id !== 'xxt-official-webview' && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
     xxtTabs = [];
     xxtActiveTabId = null;
     hideXxtChatPanel();
@@ -14843,7 +15198,9 @@
     if (tab.isDefault) return; // 默认选项卡不允许关闭
     if (tab.isChat) {
       hideXxtChatPanel();
-      if (tab.webview && tab.webview.parentNode) {
+      if (tab.webview && tab.webview.id === 'xxt-official-webview') {
+        tab.webview.src = 'about:blank';
+      } else if (tab.webview && tab.webview.parentNode) {
         tab.webview.parentNode.removeChild(tab.webview);
       }
       easemobActiveConvId = null;
@@ -14876,14 +15233,14 @@
     xxtActiveTabId = id;
     const tab = xxtTabs.find(t => t.id === id);
     if (tab && tab.isChat) {
-      hideXxtChatPanel();
-      if (tab.webview) {
+      showXxtChatPanel();
+      if (!tab.webview) {
+        createXxtChatWebview(tab);
+      } else if (!xxtOfficialFallback) {
         tab.webview.style.display = '';
         if (!tab.webview.src || tab.webview.src === 'about:blank') {
           tryLoadCxstudyChat(tab);
         }
-      } else {
-        showXxtChatPanel();
       }
     } else if (tab && tab.webview && tab.url) {
       hideXxtChatPanel();
@@ -14988,7 +15345,9 @@
             if (i === 0) xxtActiveTabId = id;
           });
           const chatId = Date.now() + 5;
-          xxtTabs.push({ id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true });
+          const chatTab = { id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true };
+          xxtTabs.push(chatTab);
+          createXxtChatWebview(chatTab);
           renderXxtTabs();
         } else {
           const xxtInfo = $('xxt-learning-info');
@@ -15015,7 +15374,10 @@
         try { localStorage.removeItem('easemobMessages'); } catch(e) {}
         API.clearEasemobCredentials();
         await API.xxtLogout();
-        xxtTabs.forEach(t => { if (t.webview && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
+        xxtTabs.forEach(t => { if (t.webview && t.webview.id !== 'xxt-official-webview' && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
+        xxtOfficialFallback = false;
+        var oldOfficialWv = $('xxt-official-webview');
+        if (oldOfficialWv) { try { oldOfficialWv.src = 'about:blank'; } catch(e) {} }
         xxtTabs = [];
         xxtActiveTabId = null;
         hideXxtChatPanel();
@@ -15153,7 +15515,7 @@
     $('xxt-placeholder').style.display = 'none';
     $('xxt-learning-info').style.display = 'none';
     $('xxt-browser-container').style.display = '';
-    xxtTabs.forEach(t => { if (t.webview && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
+    xxtTabs.forEach(t => { if (t.webview && t.webview.id !== 'xxt-official-webview' && t.webview.parentNode) t.webview.parentNode.removeChild(t.webview); });
     xxtTabs = [];
     xxtActiveTabId = null;
     const labels = ['课程', '首页', '空间'];
@@ -15173,7 +15535,9 @@
       createXxtWebview(tab, false);
     });
     const chatId = Date.now() + urls.length + 2;
-    xxtTabs.push({ id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true });
+    const chatTab = { id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true };
+    xxtTabs.push(chatTab);
+    createXxtChatWebview(chatTab);
     renderXxtTabs();
     xxtLoggedIn = true;
     tryConnectEasemobAfterLogin();
@@ -15773,14 +16137,23 @@
   API.onCallWindowAction(function(action) {
     console.log('[Call] 收到动作:', action);
     if (action === 'answer' && currentCallInfo) {
-      sendEasemobCallAction('answer', currentCallInfo);
+      sendEasemobCallAction('answerCall', currentCallInfo, {
+        result: 'accept',
+        sdktype: XXT_SDK_TYPE,
+        calleeInfo: {
+          devId: currentCallInfo.calleeDevId || getLocalClientDevId(),
+          device: 'windows',
+          apiVersion: 258,
+          clientVersion: '1.4.5'
+        }
+      });
     }
     if (action === 'reject') {
-      if (currentCallInfo) sendEasemobCallAction('cancelCall', currentCallInfo);
+      if (currentCallInfo) sendEasemobCallAction('answerCall', currentCallInfo, { result: 'refuse', sdktype: XXT_SDK_TYPE });
       API.stopCallRing(); API.closeCallWindow();
     }
     if (action === 'hangup') {
-      if (currentCallInfo) sendEasemobCallAction('cancelCall', currentCallInfo);
+      if (currentCallInfo) sendEasemobCallAction('endCall', currentCallInfo);
       API.stopCallRing(); API.closeCallWindow();
     }
   });
@@ -15846,6 +16219,119 @@
   document.addEventListener('click', closeIpMenus);
   setupIpCustomSelector('ip-selector-btn-settings', 'ip-selector-menu-settings', 'settings-ip-selector');
   setupIpCustomSelector('ip-selector-btn-error', 'ip-selector-menu-error', 'error-ip-selector');
+
+  /* ============ 开关支持拖动切换（.switch / .fg-switch / .vp-toggle-switch） ============ */
+  (function initSwitchDrag() {
+    if (window.__switchDragInited) return;
+    window.__switchDragInited = true;
+    var SEL = '.switch, .fg-switch, .vp-toggle-switch';
+    var drag = null;
+    var suppressUntil = 0;
+    var suppressEl = null;
+    function getInput(el) {
+      return el && el.querySelector ? el.querySelector('input[type="checkbox"]') : null;
+    }
+    function isDisabled(el) {
+      if (el.disabled) return true;
+      if (el.classList && (el.classList.contains('disabled') || el.classList.contains('is-disabled'))) return true;
+      var inp = getInput(el);
+      return !!(inp && inp.disabled);
+    }
+    function stateOf(el) {
+      if (el.classList && el.classList.contains('vp-toggle-switch')) return el.classList.contains('on');
+      var inp = getInput(el);
+      return !!(inp && inp.checked);
+    }
+    function setState(el, want) {
+      want = !!want;
+      if (stateOf(el) === want) return;
+      if (el.classList && el.classList.contains('vp-toggle-switch')) {
+        try { el.click(); } catch (e) {}
+        return;
+      }
+      var inp = getInput(el);
+      if (!inp) return;
+      inp.checked = want;
+      try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+      try { inp.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+    }
+    function clearDragVisual(d) {
+      try { d.el.classList.remove('is-dragging', 'is-drag-on'); } catch (e) {}
+      try { d.el.style.removeProperty('--sw-x'); } catch (e) {}
+    }
+    function finish(commit) {
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      var want = d.active ? (d.curX >= d.travel / 2) : d.init;
+      clearDragVisual(d);
+      try { if (d.el.hasPointerCapture && d.el.hasPointerCapture(d.id)) d.el.releasePointerCapture(d.id); } catch (e) {}
+      if (d.active) {
+        if (commit !== false && want !== d.init) setState(d.el, want);
+        suppressUntil = Date.now() + 260;
+        suppressEl = d.el;
+      }
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if (!el || isDisabled(el)) return;
+      var rect = el.getBoundingClientRect();
+      if (!rect || rect.width < 4) return;
+      var isVp = !!(el.classList && el.classList.contains('vp-toggle-switch'));
+      var slider = isVp ? null : (el.querySelector('.slider') || el.querySelector('.slider2') || el.querySelector('.fg-slider'));
+      var host = isVp ? el : slider;
+      var trackW = rect.width;
+      try { if (host) trackW = host.getBoundingClientRect().width || rect.width; } catch (e2) {}
+      var knobW = isVp ? 12 : 18;
+      var knobLeft = 3;
+      try {
+        var cs = host && window.getComputedStyle ? window.getComputedStyle(host, isVp ? '::after' : '::before') : null;
+        if (cs) {
+          var cw = parseFloat(cs.width);
+          var cl = parseFloat(cs.left);
+          if (isFinite(cw) && cw > 0) knobW = cw;
+          if (isFinite(cl) && cl >= 0) knobLeft = cl;
+        }
+      } catch (e3) {}
+      var travel = Math.max(0, trackW - knobW - knobLeft * 2);
+      var st = stateOf(el);
+      drag = { id: e.pointerId, el: el, x: e.clientX, y: e.clientY, init: st, rect: rect, travel: travel, curX: st ? travel : 0, active: false };
+      try { if (el.setPointerCapture) el.setPointerCapture(e.pointerId); } catch (e2) {}
+    }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x;
+      var dy = e.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
+        drag.active = true;
+        try { drag.el.classList.add('is-dragging'); } catch (e2) {}
+      }
+      try { e.preventDefault(); } catch (e2) {}
+      var base = drag.init ? drag.travel : 0;
+      var cur = Math.max(0, Math.min(drag.travel, base + dx));
+      drag.curX = cur;
+      try { drag.el.style.setProperty('--sw-x', cur.toFixed(1) + 'px'); } catch (e2) {}
+      try { drag.el.classList.toggle('is-drag-on', drag.travel > 0 ? cur >= drag.travel / 2 : !drag.init); } catch (e2) {}
+    }, true);
+    document.addEventListener('pointerup', function (e) {
+      if (drag && e.pointerId === drag.id) finish(true);
+    }, true);
+    document.addEventListener('pointercancel', function (e) {
+      if (drag && e.pointerId === drag.id) finish(false);
+    }, true);
+    window.addEventListener('blur', function () { finish(false); });
+    document.addEventListener('click', function (e) {
+      if (!suppressUntil || Date.now() > suppressUntil) { suppressUntil = 0; suppressEl = null; return; }
+      var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+      if (!el || el !== suppressEl) return;
+      suppressUntil = 0; suppressEl = null;
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.stopImmediatePropagation(); } catch (e2) {}
+    }, true);
+  })();
 
   window.__cx = {
     switchPage: switchPage,

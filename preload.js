@@ -176,6 +176,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onXxtLoginState: (callback) => ipcRenderer.on('xxt-login-state', (event, state) => callback(state)),
     onXxtLoginSuccess: (callback) => ipcRenderer.on('xxt-login-success', (event, urls) => callback(urls)),
     onXxtOpenNewTab: (callback) => ipcRenderer.on('xxt-open-new-tab', (event, url) => callback(url)),
+    onXxtOfficialAudioCall: (callback) => ipcRenderer.on('xxt-official-audio-call', (event, data) => callback(data)),
+    onXxtOfficialEasemobReq: (callback) => ipcRenderer.on('xxt-official-easemob-req', (event, req) => callback(req)),
+    sendXxtOfficialEasemobRes: (id, data) => ipcRenderer.send('xxt-official-easemob-res', id, data),
 
     getAcrylicEnabled: () => ipcRenderer.invoke('get-acrylic-enabled'),
     setAcrylicEnabled: (enabled) => ipcRenderer.invoke('set-acrylic-enabled', enabled),
@@ -404,10 +407,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     clearEasemobCredentials: () => ipcRenderer.invoke('clear-easemob-credentials'),
     xxtSsoLoginSync: (creds) => ipcRenderer.invoke('xxt-sso-login-sync', creds),
     xxtFetchChatToken: (params) => ipcRenderer.invoke('xxt-fetch-chat-token', params),
+    xxtSignedGet: (baseUrl, params) => ipcRenderer.invoke('xxt-signed-get', baseUrl, params),
     getXxtPreloadPath: () => ipcRenderer.invoke('get-xxt-preload-path'),
     getWebviewPreloadPath: () => ipcRenderer.invoke('get-webview-preload-path'),
     getCxstudyPath: () => ipcRenderer.invoke('get-cxstudy-path'),
     readCxstudyConfig: () => ipcRenderer.invoke('read-cxstudy-config'),
+    getXxtOfficialUrl: () => ipcRenderer.invoke('get-xxt-official-url'),
+    getXxtOfficialPreloadPath: () => ipcRenderer.invoke('get-xxt-official-preload-path'),
+    getXxtChatUrl: () => ipcRenderer.invoke('get-xxt-chat-url'),
+    getXxtChatPreloadPath: () => ipcRenderer.invoke('get-xxt-chat-preload-path'),
+    xxtChatIncoming: (payload) => ipcRenderer.invoke('xxt-chat-incoming', payload),
+    setXxtOfficialUser: (u) => ipcRenderer.invoke('set-xxt-official-user', u),
+    getXxtOfficialUser: () => ipcRenderer.invoke('get-xxt-official-user'),
 
     // 来电窗口
     showCallWindow: (callInfo) => ipcRenderer.invoke('show-call-window', callInfo),

@@ -26,12 +26,15 @@ body{font-family:'Microsoft YaHei','微软雅黑','Segoe UI',sans-serif;color:#e
 .opacity-val{font-size:12px;color:#e2e8f0;min-width:30px;text-align:right}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:transparent}
 .toggle-label{font-size:12px;color:#e2e8f0}
-.switch{position:relative;display:inline-block;width:36px;height:20px}
+.switch{position:relative;display:inline-block;width:36px;height:20px;touch-action:pan-y;}
 .switch input{opacity:0;width:0;height:0}
 .switch .slider2{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:rgba(255,255,255,0.15);border-radius:10px;transition:0.2s}
 .switch .slider2:before{position:absolute;content:"";height:14px;width:14px;left:3px;bottom:3px;background:#94a3b8;border-radius:50%;transition:0.2s}
 .switch input:checked+.slider2{background:rgba(59,130,246,0.6)}
 .switch input:checked+.slider2:before{background:#fff;transform:translateX(16px)}
+.switch.is-dragging .slider2{cursor:grabbing;background:rgba(255,255,255,0.15)}
+.switch.is-dragging .slider2:before{transition:none!important;transform:translateX(var(--sw-x,0px))!important}
+.switch.is-dragging.is-drag-on .slider2{background:rgba(59,130,246,0.6)}
 .panel-btn{display:block;width:100%;padding:7px 12px;margin-top:6px;border:none;border-radius:999px;font-size:12px;cursor:pointer;font-family:inherit;color:#94a3b8;background:rgba(255,255,255,0.08);transition:background 0.15s;text-align:center}
 .panel-btn:hover{background:rgba(255,255,255,0.15);color:#e2e8f0}
 </style>
@@ -151,6 +154,78 @@ btnRefocusMain.addEventListener('click', function(e) {
   e.stopPropagation();
   if (API.refocusMainWindow) API.refocusMainWindow();
 });
+// 开关支持横向拖动切换（拖动时圆钮跟随鼠标，松手后判断状态）
+(function() {
+  var drag = null, suppressUntil = 0, suppressEl = null;
+  function inpOf(el) { return el && el.querySelector ? el.querySelector('input[type=checkbox]') : null; }
+  function stateOf(el) { var i = inpOf(el); return !!(i && i.checked); }
+  function clearVisual(d) {
+    try { d.el.classList.remove('is-dragging', 'is-drag-on'); } catch (e) {}
+    try { d.el.style.removeProperty('--sw-x'); } catch (e) {}
+  }
+  function finish(commit) {
+    if (!drag) return;
+    var d = drag; drag = null;
+    var want = d.active ? (d.curX >= d.travel / 2) : d.init;
+    clearVisual(d);
+    if (d.active) {
+      if (commit !== false && want !== d.init) {
+        var inp = inpOf(d.el);
+        if (inp) {
+          inp.checked = want;
+          try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e2) {}
+          try { inp.dispatchEvent(new Event('change', { bubbles: true })); } catch (e2) {}
+        }
+      }
+      suppressUntil = Date.now() + 260; suppressEl = d.el;
+    }
+  }
+  document.addEventListener('pointerdown', function(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var el = e.target && e.target.closest ? e.target.closest('.switch') : null;
+    if (!el) return;
+    var inp = inpOf(el); if (inp && inp.disabled) return;
+    var rect = el.getBoundingClientRect(); if (!rect || rect.width < 4) return;
+    var slider = el.querySelector('.slider2') || el.querySelector('.slider');
+    var trackW = rect.width;
+    try { if (slider) trackW = slider.getBoundingClientRect().width || rect.width; } catch (e2) {}
+    var knobW = 14, knobLeft = 3;
+    try {
+      var cs = slider && window.getComputedStyle ? window.getComputedStyle(slider, '::before') : null;
+      if (cs) { var cw = parseFloat(cs.width), cl = parseFloat(cs.left); if (isFinite(cw) && cw > 0) knobW = cw; if (isFinite(cl) && cl >= 0) knobLeft = cl; }
+    } catch (e3) {}
+    var travel = Math.max(0, trackW - knobW - knobLeft * 2);
+    var st = stateOf(el);
+    drag = { id: e.pointerId, el: el, x: e.clientX, y: e.clientY, init: st, travel: travel, curX: st ? travel : 0, active: false };
+    try { if (el.setPointerCapture) el.setPointerCapture(e.pointerId); } catch (e2) {}
+  }, true);
+  document.addEventListener('pointermove', function(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.active) {
+      if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
+      drag.active = true;
+      try { drag.el.classList.add('is-dragging'); } catch (e2) {}
+    }
+    try { e.preventDefault(); } catch (e2) {}
+    var base = drag.init ? drag.travel : 0;
+    var cur = Math.max(0, Math.min(drag.travel, base + dx));
+    drag.curX = cur;
+    try { drag.el.style.setProperty('--sw-x', cur.toFixed(1) + 'px'); } catch (e2) {}
+    try { drag.el.classList.toggle('is-drag-on', drag.travel > 0 ? cur >= drag.travel / 2 : !drag.init); } catch (e2) {}
+  }, true);
+  document.addEventListener('pointerup', function(e) { if (drag && e.pointerId === drag.id) finish(true); }, true);
+  document.addEventListener('pointercancel', function(e) { if (drag && e.pointerId === drag.id) finish(false); }, true);
+  window.addEventListener('blur', function() { finish(false); });
+  document.addEventListener('click', function(e) {
+    if (!suppressUntil || Date.now() > suppressUntil) { suppressUntil = 0; suppressEl = null; return; }
+    var el = e.target && e.target.closest ? e.target.closest('.switch') : null;
+    if (!el || el !== suppressEl) return;
+    suppressUntil = 0; suppressEl = null;
+    e.preventDefault(); e.stopPropagation();
+    try { e.stopImmediatePropagation(); } catch (e2) {}
+  }, true);
+})();
 </script>
 </body>
 </html>

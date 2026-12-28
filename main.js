@@ -7,6 +7,7 @@ process.on('uncaughtException', function (e) {
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const { startXxtOfficialServer } = require('./js/xxt_official_server');
 const https = require('https');
 const { exec, spawn, execFile } = require('child_process');
 const pty = require('@homebridge/node-pty-prebuilt-multiarch');
@@ -4855,6 +4856,34 @@ ipcMain.handle('mc-read-instances', async (event, folderPath) => {
     return list;
 });
 
+/* 旧版（pre-1.6）资源索引带 map_to_resources / virtual：把资源对象按原相对路径映射到实例 gameDir/resources，旧版客户端与 launchwrapper 注入器都从该目录读取图标与声音 */
+function mcMapLegacyResources(assetsRoot, idxObj, resDir) {
+    try {
+        if (!idxObj || !idxObj.objects || !(idxObj.map_to_resources || idxObj.virtual)) return 0;
+        const objDir = path.join(assetsRoot, 'objects');
+        const base = path.resolve(resDir);
+        const keys = Object.keys(idxObj.objects);
+        let copied = 0;
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const o = idxObj.objects[key];
+            if (!o || !o.hash) continue;
+            const src = path.join(objDir, String(o.hash).slice(0, 2), String(o.hash));
+            const dest = path.resolve(resDir, key);
+            if (dest.indexOf(base + path.sep) !== 0) continue;
+            try {
+                if (!fs.existsSync(src)) continue;
+                let need = true;
+                try { if (fs.existsSync(dest) && fs.statSync(dest).size === fs.statSync(src).size) need = false; } catch (e) {}
+                if (!need) continue;
+                fs.mkdirSync(path.dirname(dest), { recursive: true });
+                fs.copyFileSync(src, dest);
+                copied++;
+            } catch (e) {}
+        }
+        return copied;
+    } catch (e) { return 0; }
+}
 function mlaRaceFetch(urls, timeoutMs) {
     var fail = 0;
     var total = urls.length;
@@ -4927,7 +4956,7 @@ ipcMain.handle('mc-fetch-game-versions', async () => {
         const data = await mlaFetchManifest();
         const rows = [];
         ((data && data.versions) || []).forEach((v) => {
-            if (v.type === 'release' || v.type === 'snapshot') rows.push({ id: v.id, type: v.type, time: v.releaseTime || '' });
+            if (v.type === 'release' || v.type === 'snapshot' || v.type === 'old_beta' || v.type === 'old_alpha') rows.push({ id: v.id, type: v.type, time: v.releaseTime || '' });
         });
         return { ok: true, rows: rows };
     } catch (e) {
@@ -6026,10 +6055,19 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                 if (!aObj) {
                     try {
                         prog.file('assets/indexes/' + aStream + '.json', 0);
-                        const ires = await mlaRaceFetch([
-                            'https://bmclapi2.bangbang93.com/assets/indexes/' + aStream + '.json',
-                            (aIdx && aIdx.url) || ('https://piston-meta.mojang.com/mc/assets/' + aStream + '.json')
-                        ].filter(Boolean), 0, abortSignal);
+                        const idxUrls = [];
+                        const rawIdxUrl = (aIdx && aIdx.url) ? String(aIdx.url) : '';
+                        if (rawIdxUrl) {
+                            const mu = rawIdxUrl.replace(/^https?:\/\/(launchermeta|piston-meta)\.mojang\.com\//, 'https://bmclapi2.bangbang93.com/');
+                            if (mu !== rawIdxUrl) idxUrls.push(mu);
+                            idxUrls.push(rawIdxUrl);
+                            const pm = rawIdxUrl.replace(/^https?:\/\/launchermeta\.mojang\.com\//, 'https://piston-meta.mojang.com/');
+                            if (pm !== rawIdxUrl) idxUrls.push(pm);
+                        }
+                        idxUrls.push('https://bmclapi2.bangbang93.com/assets/indexes/' + aStream + '.json');
+                        idxUrls.push('https://piston-meta.mojang.com/mc/assets/' + aStream + '.json');
+                        const uniqIdxUrls = idxUrls.filter(function (u, i, arr) { return u && arr.indexOf(u) === i; });
+                        const ires = await mlaRaceFetch(uniqIdxUrls, 15000);
                         if (ires && typeof ires === 'object' && ires.objects) { fs.writeFileSync(idxFile, JSON.stringify(ires)); aObj = ires; }
                     } catch (e) { console.warn('[assets] 索引下载失败:', aStream, e && e.message); }
                 }
@@ -6087,6 +6125,12 @@ ipcMain.handle('mc-create-instance', async (event, payload) => {
                         await Promise.all(new Array(W).fill(0).map(() => runner()));
                     } else {
                         prog.module(100, '资源已完整');
+                    }
+                    if (aObj.map_to_resources || aObj.virtual) {
+                        const resDir = path.join(versionsRoot, 'resources');
+                        let nCopy = 0;
+                        try { nCopy = mcMapLegacyResources(assetsRoot, aObj, resDir); } catch (e) {}
+                        console.log('[assets] 旧版资源已映射到实例 resources:', nCopy, '个文件 ->', resDir);
                     }
                 }
             } else {
@@ -6309,6 +6353,28 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 console.log('[mc-launch] 实例隔离布局, gameDir =', gameDir);
             }
         } catch (e) {}
+        // 旧版（b1.x/a1.x/old_beta/old_alpha）：资源需按 pre-1.6 索引映射到 gameDir/resources，
+        // 否则 launchwrapper 注入器读取 icons 失败、旧版客户端找不到 resources；--assetsDir 也指向该目录
+        const isLegacyVer = String(cfg.type || '').toLowerCase() === 'old_beta' || String(cfg.type || '').toLowerCase() === 'old_alpha';
+        const legacyResDir = path.join(gameDir, 'resources');
+        let legacyReady = false;
+        try { legacyReady = fs.existsSync(path.join(legacyResDir, 'icons', 'icon_16x16.png')); } catch (e) {}
+        if (isLegacyVer && !legacyReady) {
+            try {
+                const idxId = (cfg.assetIndex && cfg.assetIndex.id) ? String(cfg.assetIndex.id) : (cfg.assets ? String(cfg.assets) : '');
+                if (idxId) {
+                    const idxPath = path.join(assetsDir, 'indexes', idxId + '.json');
+                    if (fs.existsSync(idxPath)) {
+                        const idxObj = JSON.parse(fs.readFileSync(idxPath, 'utf-8'));
+                        const nMap = mcMapLegacyResources(assetsDir, idxObj, legacyResDir);
+                        if (nMap > 0) console.log('[mc-launch] 旧版资源已映射:', nMap, '->', legacyResDir);
+                    }
+                }
+            } catch (e) { console.warn('[mc-launch] 旧版资源映射失败:', e && e.message); }
+            try { legacyReady = fs.existsSync(path.join(legacyResDir, 'icons', 'icon_16x16.png')); } catch (e) {}
+        }
+        if (isLegacyVer && !legacyReady) return { ok: false, msg: '旧版资源文件不完整（缺少 resources 映射），请删除该实例后重新创建' };
+        const gameAssetsDir = (isLegacyVer && legacyReady) ? legacyResDir : assetsDir;
         // classpath 去重（版本 JSON 里库可能重复列出，重复 jar 会让 NeoForge 的 UnionFileSystem 报 Duplicate key）
         const _cpParts = [];
         const _cpSeen = new Set();
@@ -6338,6 +6404,21 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
                 if (!dl || typeof dl !== 'object' || typeof dl.name !== 'string') continue;
                 const dp = dl.name.split(':');
                 if (dp.length < 3) continue;
+                // 先按 rules 过滤再参与版本去重：避免仅适用于 osx 的高版本库（如 lwjgl 2.9.1-nightly）把当前平台要用的 2.9.0 挤掉
+                if (Array.isArray(dl.rules)) {
+                    let allow = false;
+                    for (let j = 0; j < dl.rules.length; j++) {
+                        const r = dl.rules[j];
+                        if (!r || typeof r !== 'object') continue;
+                        let ok = true;
+                        if (r.os) {
+                            if (r.os.name && r.os.name !== 'windows') ok = false;
+                            if (r.os.version && /windows 10/i.test(r.os.version)) ok = true;
+                        }
+                        if (ok) allow = r.action !== 'disallow';
+                    }
+                    if (!allow) continue;
+                }
                 const dk = dp[0] + ':' + dp[1] + ':' + (dp[3] || '');
                 const prev = _libPick.get(dk);
                 if (!prev) { _libPick.set(dk, dl); continue; }
@@ -6460,6 +6541,7 @@ ipcMain.handle('mc-launch-instance', async (event, payload) => {
             const map = {
                 'library_directory': path.join(folderPath, 'libraries'),
                 'game_directory': gameDir,
+                'game_assets': gameAssetsDir,
                 'assets_root': assetsDir,
                 'assets_index_name': assetIndex,
                 'version_name': versionId,
@@ -6906,11 +6988,8 @@ ipcMain.handle('register-image-file-viewer', async () => {
 
     try {
         const regCmds = [];
-        // Explorer 缩略图/预览窗格依赖 ProgID 的 PerceivedType 与系统图片处理器，缺了会导致资源管理器预览无法加载
-        const thumbGuid = '{e357fccd-a995-4576-b01f-234630154e96}';
-        const thumbClsid = '{C7657C4A-9F68-40fa-A4DF-96BC08EB3551}';
-        const extractGuid = '{BB2E617C-0920-11d1-9A0B-00C04FC2D6C1}';
-        const extractClsid = '{3F30C968-480A-4C6C-862D-EFC0897BB84B}';
+        // 只补 PerceivedType=image，让系统继续用 SystemFileAssociations\image 的默认缩略图/预览处理器；
+        // 不要直接往 ProgID/.ext 写 ShellEx（会导致资源管理器缩略图随机失败、地址栏一直转圈）
         regCmds.push(`reg add "HKCU\\Software\\RegisteredApplications" /v "${appName}" /d "${capPath}" /f`);
         regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationName" /d "${appName}" /f`);
         regCmds.push(`reg add "HKCU\\${capPath}" /v "ApplicationIcon" /d "${exePath}" /f`);
@@ -6919,14 +6998,10 @@ ipcMain.handle('register-image-file-viewer', async () => {
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /ve /d "${progId}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}" /v "PerceivedType" /d "image" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\OpenWithProgids" /v "${progId}" /t REG_NONE /d "" /f`);
-            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\ShellEx\\${thumbGuid}" /ve /d "${thumbClsid}" /f`);
-            regCmds.push(`reg add "HKCU\\Software\\Classes\\.${ext}\\ShellEx\\${extractGuid}" /ve /d "${extractClsid}" /f`);
             regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe\\SupportedTypes" /v ".${ext}" /d "" /f`);
         }
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /ve /d "${appName} 图片查看器" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}" /v "PerceivedType" /d "image" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\ShellEx\\${thumbGuid}" /ve /d "${thumbClsid}" /f`);
-        regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\ShellEx\\${extractGuid}" /ve /d "${extractClsid}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\DefaultIcon" /ve /d "${viewerIcon}" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\${progId}\\shell\\open\\command" /ve /d "\"${exePath}\" \"%1\"" /f`);
         regCmds.push(`reg add "HKCU\\Software\\Classes\\Applications\\${exeName}.exe" /ve /d "${appName} 图片查看器" /f`);
@@ -7320,7 +7395,9 @@ if (process.argv.includes('--hidden')) {
         { scheme: 'jsbridge', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
         { scheme: 'cxstudy', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
         { scheme: 'bitbrowser', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
-        { scheme: 'bytedance', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+        { scheme: 'bytedance', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+        { scheme: 'headerimg', privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+        { scheme: 'cximg', privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
     ]);
 
     app.whenReady().then(() => {
@@ -7335,6 +7412,20 @@ if (process.argv.includes('--hidden')) {
         xxtSession.protocol.handle('cxstudy', emptyResponse);
         xxtSession.protocol.handle('bitbrowser', emptyResponse);
         xxtSession.protocol.handle('bytedance', emptyResponse);
+        const xxtImageProto = async (request) => {
+            try {
+                let target = String((request && request.url) || '').replace(/^(headerimg|cximg):\/\//i, '');
+                target = target.replace(/^(https?):?\/+/i, '$1://');
+                if (!/^https?:\/\//i.test(target)) return new Response('', { status: 404 });
+                const resp = await xxtSession.fetch(target, { headers: { 'Referer': 'https://learn.chaoxing.com/' } });
+                if (!resp.ok) return new Response('', { status: resp.status || 404 });
+                const buf = await resp.arrayBuffer();
+                const ct = resp.headers.get('content-type') || 'image/jpeg';
+                return new Response(buf, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400' } });
+            } catch (e) { return new Response('', { status: 404 }); }
+        };
+        xxtSession.protocol.handle('headerimg', xxtImageProto);
+        xxtSession.protocol.handle('cximg', xxtImageProto);
         const browserSession = session.fromPartition('persist:browser');
         browserSession.protocol.handle('jsbridge', emptyResponse);
         browserSession.protocol.handle('cxstudy', emptyResponse);
@@ -7987,6 +8078,8 @@ if (process.argv.includes('--hidden')) {
             try {
                 await xxtSession.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] });
             } catch (e) {}
+            try { xxtImInfoCache.data = null; } catch (e) {}
+            try { fs.unlinkSync(path.join(app.getPath('userData'), 'xxt-official-chat-db.json')); } catch (e) {}
         });
 
         // 环信凭据存储
@@ -8010,6 +8103,57 @@ if (process.argv.includes('--hidden')) {
         function clearEasemobCredentials() {
             try { fs.unlinkSync(CREDENTIALS_PATH); console.log('[Main] 环信凭据已清除'); } catch (e) {}
         }
+
+        // 学习通通话接口签名 GET（主进程发起，绕开渲染进程 CORS）
+        ipcMain.handle('xxt-signed-get', async (event, baseUrl, params) => {
+            try {
+                if (!baseUrl || !/^https:\/\/im\.chaoxing\.com\/apis\//.test(baseUrl)) {
+                    return { result: -1, error: '非法地址' };
+                }
+                var p = Object.assign({}, params || {}, { token: 'cxxxt1993', _time: Date.now() });
+                // 与官方 TokenUtil.getEncRequestUrl 一致：参数按 key 字典序，inf_enc 追加在末尾
+                var queryParts = Object.keys(p).sort().map(function(k) { return k + '=' + encodeURI(p[k]); });
+                var infEnc = crypto.createHash('md5').update(queryParts.join('&') + '&_key=SVnjMTypYuMCO&X').digest('hex');
+                var url = baseUrl + '?' + queryParts.join('&') + '&inf_enc=' + infEnc;
+                var xxtUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) cxstudy/1.4.5 Chrome/150.0.7871.224 Electron/43.4.0 Safari/537.36 osVersion_10.0.26300 osArch_0 (schild:7204d6e5f16219ffd702bf20b1ac393a) (device:x64) Language/zh_CN com.chaoxing.cxstudy/ChaoXingStudy_1000371_1.4.5_windows_pc_202611041930_258 (@Kalimdor)_441cf2e6072446a690668944fdd0a90e668c6c307f2c0605af5278a91e35b771';
+                var cookieHeader = '';
+                if (xxtSession) {
+                    try {
+                        var cookies = await xxtSession.cookies.get({});
+                        cookieHeader = cookies.filter(function(c) {
+                            return !c.domain || /\.?chaoxing\.com$/i.test(c.domain);
+                        }).map(function(c) { return c.name + '=' + c.value; }).join('; ');
+                    } catch (e) {}
+                }
+                var headers = {
+                    'User-Agent': xxtUA,
+                    'Accept': 'application/json, text/plain, */*',
+                    'accept-language': 'zh-CN',
+                    'X-Requested-With': 'com.chaoxing.cxstudy'
+                };
+                if (cookieHeader) headers['Cookie'] = cookieHeader;
+                console.log('[Main] xxt-signed-get', url, 'cookies=' + (cookieHeader ? cookieHeader.split('; ').length : 0));
+                return await new Promise(function(resolve, reject) {
+                    var req = https.request(url, {
+                        method: 'GET',
+                        headers: headers
+                    }, function(res) {
+                        var body = '';
+                        res.setEncoding('utf8');
+                        res.on('data', function(chunk) { body += chunk; });
+                        res.on('end', function() {
+                            try { resolve(JSON.parse(body)); }
+                            catch (e) { resolve({ result: -1, error: '响应非JSON: ' + body.substring(0, 200) }); }
+                        });
+                    });
+                    req.on('error', reject);
+                    req.setTimeout(10000, function() { req.destroy(new Error('请求超时')); });
+                    req.end();
+                });
+            } catch (e) {
+                return { result: -1, error: e.message || String(e) };
+            }
+        });
 
         ipcMain.on('xxt-debug-log', (event, msg) => { console.log('[xxt-preload]', msg); });
 
@@ -8122,6 +8266,7 @@ if (process.argv.includes('--hidden')) {
                         console.log('[Main] delayedSso: HTTP ' + res.statusCode + ', body=' + data.substring(0, 800));
                         try {
                             var json = JSON.parse(data);
+                            if (json && json.result === 1 && json.msg) xxtSsoUser = json.msg;
                             var imAccount = (json.msg && json.msg.imAccount) || (json.msg && json.msg.accountInfo && json.msg.accountInfo.imAccount) || null;
                             if (json.result === 1 && json.msg && json.msg.huanxinId && json.msg.hxToken) {
                                 resolve({ huanxinId: json.msg.huanxinId, hxToken: json.msg.hxToken });
@@ -8145,6 +8290,689 @@ if (process.argv.includes('--hidden')) {
 
         ipcMain.handle('get-xxt-preload-path', () => path.join(__dirname, 'xxt-preload.js'));
         ipcMain.handle('get-webview-preload-path', () => path.join(__dirname, 'webview-preload.js'));
+
+        // 内嵌官方学习通聊天页：本地静态服务 + 原生桥接（令牌/用户/设备/请求代理）
+        const XXT_OFFICIAL_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) cxstudy/1.4.5 Chrome/150.0.7871.224 Electron/43.4.0 Safari/537.36 osVersion_10.0.26300 osArch_0 (schild:7204d6e5f16219ffd702bf20b1ac393a) (device:x64) Language/zh_CN com.chaoxing.cxstudy/ChaoXingStudy_1000371_1.4.5_windows_pc_202611041930_258 (@Kalimdor)_441cf2e6072446a690668944fdd0a90e668c6c307f2c0605af5278a91e35b771';
+        const XXT_SIGN_TOKEN = 'cxxxt1993';
+        const XXT_SIGN_KEY = 'SVnjMTypYuMCO&X';
+        const XXT_URL_KEYS = {
+            '/classSpace/getSyncClass': { key: 'uhZxJkJmck', signFormat: '{chatId}{_key_}' },
+            '/classSpace/addSpaceUser': { key: 'uhZxJkJmck', signFormat: '{chatId}{userIds}{role}{_key_}' },
+            '/classSpace/delSpaceUser': { key: 'uhZxJkJmck', signFormat: '{chatId}{userIds}{_key_}' },
+            '/mycourse/toquery_basisclient': { key: 'F0hZ~/@-4]Pv', signFormat: '{userid}&{type}{_key_}' }
+        };
+        let xxtOfficialUser = { uid: '', puid: '', name: '', avatar: '' };
+        let xxtSsoUser = null;
+        let xxtImInfoCache = { data: null, at: 0 };
+
+        function xxtOfficialSession() {
+            if (!xxtSession) {
+                try { xxtSession = session.fromPartition('persist:xxt'); } catch (e) {}
+            }
+            return xxtSession;
+        }
+
+        async function xxtOfficialCookieHeader(targetUrl) {
+            const ses = xxtOfficialSession();
+            if (!ses) return '';
+            try {
+                const cookies = await ses.cookies.get({ url: targetUrl });
+                return (cookies || []).map(function (c) { return c.name + '=' + c.value; }).join('; ');
+            } catch (e) { return ''; }
+        }
+
+        function xxtOfficialHttp(method, urlStr, headers, body, timeoutMs) {
+            return new Promise(function (resolve, reject) {
+                let parsed;
+                try { parsed = new URL(urlStr); } catch (e) { reject(e); return; }
+                const mod = parsed.protocol === 'http:' ? http : https;
+                const opts = { method: method, headers: headers || {} };
+                if (body != null) opts.headers['Content-Length'] = Buffer.byteLength(body);
+                const req = mod.request(parsed, opts, function (res) {
+                    const chunks = [];
+                    res.on('data', function (c) { chunks.push(c); });
+                    res.on('end', function () {
+                        resolve({ statusCode: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+                    });
+                });
+                req.setTimeout(timeoutMs || 15000, function () { try { req.destroy(new Error('timeout')); } catch (e) {} });
+                req.on('error', reject);
+                if (body != null) req.write(body);
+                req.end();
+            });
+        }
+
+        async function xxtFetchImInfo(force) {
+            if (!force && xxtImInfoCache.data && (Date.now() - xxtImInfoCache.at) < 60000) return xxtImInfoCache.data;
+            const apiUrl = 'https://learn.chaoxing.com/apis/user/getUserImToken';
+            try {
+                const cookie = await xxtOfficialCookieHeader(apiUrl);
+                if (!cookie) { console.log('[XXT-Official] getUserImToken: 无学习通 cookies'); return null; }
+                const resp = await xxtOfficialHttp('GET', apiUrl, {
+                    'User-Agent': XXT_OFFICIAL_UA,
+                    'Accept': 'application/json, text/plain, */*',
+                    'Cookie': cookie
+                }, null, 12000);
+                let json = null;
+                try { json = JSON.parse(resp.body || ''); } catch (e) {}
+                if (!json) { console.log('[XXT-Official] getUserImToken: HTTP ' + resp.statusCode + ' 非 JSON'); return null; }
+                if (json.result === 1 && json.msg) {
+                    const m = json.msg;
+                    const info = {
+                        fid: m.fid != null ? String(m.fid) : '',
+                        pic: m.pic || '',
+                        dept: m.dept != null ? String(m.dept) : '',
+                        schoolname: m.schoolname || '',
+                        tuid: m.uid != null ? String(m.uid) : '',
+                        puid: m.puid != null ? String(m.puid) : '',
+                        hxToken: m.hxToken || '',
+                        name: m.name || m.uname || m.nick || ''
+                    };
+                    if (info.tuid && info.puid && info.hxToken) {
+                        xxtImInfoCache.data = info;
+                        xxtImInfoCache.at = Date.now();
+                        console.log('[XXT-Official] getUserImToken 成功: uid=' + info.tuid + ', puid=' + info.puid + ', tokenLen=' + info.hxToken.length);
+                        return info;
+                    }
+                }
+                console.log('[XXT-Official] getUserImToken 失败: ' + String(resp.body || '').substring(0, 200));
+                return null;
+            } catch (e) {
+                console.log('[XXT-Official] getUserImToken 异常: ' + (e && e.message ? e.message : e));
+                return null;
+            }
+        }
+
+        async function xxtOfficialGetImInfo() {
+            let info = await xxtFetchImInfo();
+            if (!info) {
+                try {
+                    const creds = getEasemobCredentials();
+                    if (creds && creds.huanxinId && creds.hxToken && xxtOfficialUser && xxtOfficialUser.uid && xxtOfficialUser.puid) {
+                        info = {
+                            fid: '', pic: '', dept: '', schoolname: '',
+                            tuid: String(xxtOfficialUser.uid),
+                            puid: String(xxtOfficialUser.puid),
+                            hxToken: creds.hxToken
+                        };
+                        console.log('[XXT-Official] getImInfo 使用缓存凭据兜底: uid=' + info.tuid);
+                    }
+                } catch (e) {}
+            }
+            return info || null;
+        }
+
+        async function xxtOfficialGetUser() {
+            const info = await xxtFetchImInfo();
+            const u = xxtOfficialUser || {};
+            const sso = xxtSsoUser || {};
+            const uid = String((info && info.tuid) || u.uid || sso.uid || '');
+            const puid = String((info && info.puid) || u.puid || sso.puid || '');
+            if (!uid || !puid) return null;
+            const fid = String((info && info.fid) || sso.fid || '');
+            const schoolname = (info && info.schoolname) || sso.schoolname || '';
+            const pic = (info && info.pic) || sso.pic || u.avatar || ('https://photo.chaoxing.com/p/' + puid + '_80');
+            let unitConfigInfos = Array.isArray(sso.unitConfigInfos) ? sso.unitConfigInfos : [];
+            if (!unitConfigInfos.length) unitConfigInfos = [{ fid: fid || '', schoolname: schoolname, uname: sso.uname || u.name || '', status: '0' }];
+            return {
+                uid: uid,
+                puid: puid,
+                name: u.name || (info && info.name) || sso.name || sso.uname || sso.nick || '',
+                uname: sso.uname || '',
+                nick: sso.nick || '',
+                pic: pic,
+                avatar: pic,
+                fid: fid,
+                dept: (info && info.dept) || sso.dept || '',
+                schoolname: schoolname,
+                fullpinyin: sso.fullpinyin || '',
+                unitConfigInfos: unitConfigInfos
+            };
+        }
+
+        function xxtOfficialPcDeviceInfo() {
+            let deviceId = '';
+            const idFile = path.join(app.getPath('userData'), 'xxt-official-device.json');
+            try {
+                const saved = JSON.parse(fs.readFileSync(idFile, 'utf8'));
+                if (saved && saved.deviceId) deviceId = String(saved.deviceId);
+            } catch (e) {}
+            if (!deviceId) {
+                deviceId = (typeof crypto.randomUUID === 'function') ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
+                try { fs.writeFileSync(idFile, JSON.stringify({ deviceId: deviceId })); } catch (e) {}
+            }
+            const osName = process.platform === 'win32' ? 'windows' : (process.platform === 'darwin' ? 'mac' : 'linux');
+            return {
+                productId: 1000371,
+                clientType: 'xxt',
+                deviceId: deviceId,
+                appName: '学习通',
+                deviceName: os.hostname() || 'PC',
+                os: osName,
+                autoLoginStatus: false,
+                nextLoginNoConfirm: false
+            };
+        }
+
+        function xxtMd5(str) {
+            return crypto.createHash('md5').update(String(str), 'utf8').digest('hex');
+        }
+
+        function xxtBuildRequestParams(p) {
+            if (!p) return '';
+            const gp = p.getParams;
+            const pp = p.postParams;
+            const hasGet = gp && JSON.stringify(gp) !== '{}';
+            const hasPost = pp && JSON.stringify(pp) !== '{}';
+            if (!hasGet && !hasPost) return '';
+            const g = {};
+            if (gp) { for (const k in gp) { if (Object.prototype.hasOwnProperty.call(gp, k)) g[k] = gp[k]; } }
+            if (p.allParamSign === true) {
+                const arrAll = [];
+                if (p.tokenSign) { g.token = XXT_SIGN_TOKEN; g._time = Date.now(); }
+                const ignore = String(p.ignoreParamSign || '').split(',').filter(Boolean);
+                const mapAll = {};
+                for (const k in g) {
+                    if (!Object.prototype.hasOwnProperty.call(g, k)) continue;
+                    arrAll.push(k + '=' + (g[k] == null ? '' : g[k]));
+                    if (ignore.indexOf(k) < 0) mapAll[k] = g[k] == null ? '' : g[k];
+                }
+                if (hasPost) {
+                    for (const k in pp) {
+                        if (!Object.prototype.hasOwnProperty.call(pp, k)) continue;
+                        if (ignore.indexOf(k) < 0) mapAll[k] = pp[k] == null ? '' : pp[k];
+                    }
+                }
+                if (p.tokenSign && p.allParamSign) {
+                    const keysAll = Object.keys(mapAll).sort();
+                    const partsAll = keysAll.map(function (k) { return k + '=' + mapAll[k]; });
+                    arrAll.push('inf_enc=' + xxtMd5(partsAll.join('&') + '&_key=' + XXT_SIGN_KEY));
+                }
+                return '?' + arrAll.join('&');
+            }
+            const arr = [];
+            if (p.tokenSign && gp) { g.token = XXT_SIGN_TOKEN; g._time = Date.now(); }
+            if (p.genSign) {
+                const sv = XXT_URL_KEYS[p.url || ''];
+                if (sv && sv.key && sv.signFormat) {
+                    const ext = p.genSignMoreParmas || {};
+                    const fmt = sv.signFormat.replace(/\{(.+?)\}/g, function (m, key) {
+                        let val;
+                        if (key === '_key_') val = sv.key || '';
+                        else {
+                            if (typeof val === 'undefined' && gp && Object.prototype.hasOwnProperty.call(gp, key)) val = gp[key];
+                            if (typeof val === 'undefined' && hasPost && pp && Object.prototype.hasOwnProperty.call(pp, key)) val = pp[key];
+                            if (typeof val === 'undefined' && ext && Object.prototype.hasOwnProperty.call(ext, key)) val = ext[key];
+                        }
+                        return typeof val === 'undefined' ? '' : String(val);
+                    });
+                    arr.push('enc=' + xxtMd5(fmt));
+                }
+            }
+            const map = {};
+            for (const k in g) { if (Object.prototype.hasOwnProperty.call(g, k)) map[k] = g[k] == null ? '' : g[k]; }
+            const keys = Object.keys(map).sort();
+            for (let i = 0; i < keys.length; i++) arr.push(keys[i] + '=' + map[keys[i]]);
+            if (p.tokenSign) arr.push('inf_enc=' + xxtMd5(arr.join('&') + '&_key=' + XXT_SIGN_KEY));
+            return arr.length ? '?' + arr.join('&') : '';
+        }
+
+        function xxtBuildPostPayload(pp) {
+            if (pp == null) return { body: '', contentType: 'application/x-www-form-urlencoded' };
+            if (typeof pp === 'string') return { body: pp, contentType: 'application/x-www-form-urlencoded' };
+            const boundary = '----WebKitFormBoundary' + crypto.randomBytes(12).toString('hex');
+            let s = '';
+            for (const k in pp) { if (Object.prototype.hasOwnProperty.call(pp, k)) s += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + (pp[k] == null ? '' : String(pp[k])) + '\r\n'; }
+            s += '--' + boundary + '--\r\n';
+            return { body: s, contentType: 'multipart/form-data; boundary=' + boundary };
+        }
+
+        function xxtOfficialEncUrl(url, postParams) {
+            const u = new URL(url);
+            const g = {};
+            u.searchParams.forEach(function (value, key) { g[key] = encodeURI(value); });
+            const base = u.origin + u.pathname;
+            const q = xxtBuildRequestParams({ url: base, tokenSign: true, getParams: g, postParams: postParams });
+            return base + q;
+        }
+
+        async function xxtOfficialDoRequest(method, url, body, contentType) {
+            const cookie = await xxtOfficialCookieHeader(url);
+            const headers = {
+                'User-Agent': XXT_OFFICIAL_UA,
+                'Accept': 'application/json, text/plain, */*'
+            };
+            if (cookie) headers['Cookie'] = cookie;
+            if (method === 'POST') headers['Content-Type'] = contentType || 'application/x-www-form-urlencoded';
+            return await xxtOfficialHttp(method, url, headers, method === 'POST' ? (body || '') : null, 15000);
+        }
+
+        async function xxtOfficialGenRequest(opts) {
+            if (!opts || !opts.url) return { result: 0, msg: '请检请求配置' };
+            let full = String(opts.url);
+            if (!/^https?:\/\//i.test(full)) {
+                let base = opts.baseUrl || '';
+                if (!base) { try { base = new URL(full).origin; } catch (e) { base = ''; } }
+                if (!base) return { result: 0, msg: 'net interface return error' };
+                full = base.replace(/\/+$/, '') + (full.charAt(0) === '/' ? '' : '/') + full;
+            }
+            let q = '';
+            try { q = xxtBuildRequestParams(opts); } catch (e) {}
+            const method = String(opts.method || 'post').toLowerCase() === 'get' ? 'GET' : 'POST';
+            const payload = method === 'POST' ? xxtBuildPostPayload(opts.postParams) : { body: null, contentType: null };
+            const finalUrl = full + q;
+            console.log('[XXT-Official] genRequest ' + method + ' ' + finalUrl.substring(0, 180));
+            try {
+                const resp = await xxtOfficialDoRequest(method, finalUrl, payload.body, payload.contentType);
+                if (resp.statusCode < 200 || resp.statusCode >= 300) {
+                    console.log('[XXT-Official] genRequest HTTP ' + resp.statusCode + ': ' + String(resp.body || '').substring(0, 160));
+                    return { result: 0, msg: 'net interface return error' };
+                }
+                try { return JSON.parse(resp.body); } catch (e) { return { result: 0, msg: 'net interface return error' }; }
+            } catch (e) {
+                console.log('[XXT-Official] genRequest 异常: ' + (e && e.message ? e.message : e));
+                return { result: 0, msg: 'net interface return error' };
+            }
+        }
+
+        async function xxtOfficialNetRequest(opts) {
+            if (!opts || !opts.url) return { result: -1 };
+            const method = String(opts.method || 'get').toLowerCase() === 'post' ? 'POST' : 'GET';
+            let finalUrl = String(opts.url);
+            if (opts.tokenSign) finalUrl = xxtOfficialEncUrl(finalUrl, method === 'POST' ? opts.postParams : undefined);
+            const payload = method === 'POST' ? xxtBuildPostPayload(opts.postParams) : { body: null, contentType: null };
+            try {
+                const resp = await xxtOfficialDoRequest(method, finalUrl, payload.body, payload.contentType);
+                if (resp.statusCode < 200 || resp.statusCode >= 300) return { result: -1 };
+                try { return JSON.parse(resp.body); } catch (e) { return { result: -1 }; }
+            } catch (e) { return { result: -1 }; }
+        }
+
+        ipcMain.handle('get-xxt-official-url', async () => {
+            const base = await startXxtOfficialServer(path.join(__dirname, 'xxt-official'));
+            return base + '/index.html';
+        });
+        ipcMain.handle('get-xxt-official-preload-path', () => path.join(__dirname, 'xxt-official-preload.js'));
+        ipcMain.handle('set-xxt-official-user', (event, u) => {
+            u = u || {};
+            xxtOfficialUser = {
+                uid: u.uid != null ? String(u.uid) : '',
+                puid: u.puid != null ? String(u.puid) : '',
+                name: u.name || '',
+                avatar: u.avatar || ''
+            };
+            try { xxtImInfoCache.data = null; } catch (e) {}
+            return true;
+        });
+        ipcMain.handle('get-xxt-official-user', () => xxtOfficialUser);
+        ipcMain.handle('xxt-official-get-users', async (event, opts) => {
+            opts = opts || {};
+            try {
+                let myPuid = (xxtOfficialUser && xxtOfficialUser.puid) ? String(xxtOfficialUser.puid) : '';
+                if (!myPuid) {
+                    const info = await xxtOfficialGetImInfo();
+                    if (info && info.puid) myPuid = String(info.puid);
+                }
+                if (!myPuid) return [];
+                const post = {};
+                if (Array.isArray(opts.tuids) && opts.tuids.length) post.tuids = opts.tuids.map(String).join(',');
+                else if (opts.tuids) post.tuids = String(opts.tuids);
+                if (Array.isArray(opts.puids) && opts.puids.length) post.puids = opts.puids.map(String).join(',');
+                else if (opts.puids) post.puids = String(opts.puids);
+                if (!post.tuids && !post.puids) return [];
+                const r = await xxtOfficialGenRequest({
+                    baseUrl: 'https://useryd.chaoxing.com',
+                    url: '/apis/user/getUsers4C',
+                    getParams: { puid: myPuid },
+                    postParams: post,
+                    tokenSign: true,
+                    method: 'post'
+                });
+                if (r && r.result === 1 && Array.isArray(r.data)) return r.data;
+                return [];
+            } catch (e) {
+                return [];
+            }
+        });
+        ipcMain.handle('xxt-official-get-im-info', async () => await xxtOfficialGetImInfo());
+        ipcMain.handle('xxt-official-get-user', async () => await xxtOfficialGetUser());
+        ipcMain.handle('xxt-official-pc-device-info', () => xxtOfficialPcDeviceInfo());
+        ipcMain.handle('xxt-official-net-request', async (event, opts) => await xxtOfficialNetRequest(opts));
+        ipcMain.handle('xxt-official-gen-request', async (event, opts) => await xxtOfficialGenRequest(opts));
+        const xxtEasemobPending = new Map();
+        ipcMain.on('xxt-official-easemob-res', (event, id, data) => {
+            const p = xxtEasemobPending.get(String(id));
+            if (!p) return;
+            xxtEasemobPending.delete(String(id));
+            clearTimeout(p.timer);
+            try { p.resolve(data); } catch (e) {}
+        });
+        function xxtProxyRequest(action, payload) {
+            return new Promise((resolve) => {
+                if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) { resolve({ ok: false, error: 'no window' }); return; }
+                const id = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+                const timer = setTimeout(() => { xxtEasemobPending.delete(id); resolve({ ok: false, error: 'timeout' }); }, 12000);
+                xxtEasemobPending.set(id, { resolve, timer });
+                try { mainWindow.webContents.send('xxt-official-easemob-req', { id, action, payload: payload || {} }); }
+                catch (e) { clearTimeout(timer); xxtEasemobPending.delete(id); resolve({ ok: false, error: String(e) }); }
+            });
+        }
+        ipcMain.handle('xxt-official-easemob-proxy', async (event, action, payload) => await xxtProxyRequest(action, payload));
+        ipcMain.handle('__xxt_official_invoke__', async (event, channel) => {
+            if (channel === '_getLanguage') return 'zh_CN';
+            if (channel === '_countDeptPeople') return 0;
+            return null;
+        });
+        ipcMain.handle('xxt-official-audio-call', async (event, puid) => {
+            puid = String(puid == null ? '' : puid);
+            if (!puid) return false;
+            let uid = '', name = '';
+            try {
+                const info = await xxtOfficialGetImInfo();
+                const myPuid = (info && info.puid) || (xxtOfficialUser && xxtOfficialUser.puid) || '';
+                const r1 = await xxtOfficialGenRequest({ baseUrl: 'https://useryd.chaoxing.com', url: '/apis/user/getUsers4C', getParams: { puid: myPuid }, postParams: { puids: puid }, tokenSign: true, method: 'post' });
+                const u1 = (r1 && r1.result === 1 && Array.isArray(r1.data)) ? r1.data[0] : null;
+                if (u1) { uid = u1.uid != null ? String(u1.uid) : (u1.tuid != null ? String(u1.tuid) : ''); name = u1.name || u1.uname || u1.nick || ''; }
+                if (!uid) {
+                    const r2 = await xxtOfficialGenRequest({ baseUrl: 'https://useryd.chaoxing.com', url: '/apis/user/getUser', getParams: { puid: puid, myPuid: myPuid }, postParams: {}, tokenSign: true, method: 'post' });
+                    const d = (r2 && (r2.data || r2.msg)) || {};
+                    uid = d.uid != null ? String(d.uid) : (d.tuid != null ? String(d.tuid) : '');
+                    name = d.name || d.uname || d.nick || '';
+                }
+            } catch (e) {}
+            if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+                if (mainWindow.isMinimized()) { try { mainWindow.restore(); } catch (e) {} }
+                mainWindow.webContents.send('xxt-official-audio-call', { puid: puid, uid: uid, name: name });
+                return true;
+            }
+            return false;
+        });
+        ipcMain.on('xxt-official-db-load-sync', (event) => {
+            try { event.returnValue = fs.readFileSync(path.join(app.getPath('userData'), 'xxt-official-chat-db.json'), 'utf8'); }
+            catch (e) { event.returnValue = ''; }
+        });
+        ipcMain.on('xxt-official-db-save', (event, json) => {
+            try { if (typeof json === 'string' && json.length < 30 * 1024 * 1024) fs.writeFileSync(path.join(app.getPath('userData'), 'xxt-official-chat-db.json'), json); } catch (e) {}
+        });
+
+        // ===== 自建学习通聊天页（xxt-chat.html）数据与事件 =====
+        let xxtChatWcId = 0;
+        let xxtChatDb = null;
+        function xxtChatDbPath() { return path.join(app.getPath('userData'), 'xxt-official-chat-db.json'); }
+        function xxtChatDbInit() {
+            if (xxtChatDb) return xxtChatDb;
+            let s = null;
+            try { s = JSON.parse(fs.readFileSync(xxtChatDbPath(), 'utf8')); } catch (e) {}
+            xxtChatDb = { conversations: {}, messages: {}, msgContacts: {}, seq: (s && Number(s.seq)) || 1 };
+            if (s && Array.isArray(s.conversations)) s.conversations.forEach(function(c) {
+                if (!c || c.conversationKey == null) return;
+                if (Array.isArray(c.avatarUrl)) c.avatarUrl = c.avatarUrl.join(',');
+                xxtChatDb.conversations[String(c.conversationKey)] = c;
+                if ((Number(c.id) || 0) >= xxtChatDb.seq) xxtChatDb.seq = (Number(c.id) || 0) + 1;
+            });
+            if (s && Array.isArray(s.messages)) s.messages.forEach(function(m) { if (m && m.msgid != null) xxtChatDb.messages[String(m.msgid)] = m; });
+            if (s && Array.isArray(s.msgContacts)) s.msgContacts.forEach(function(c) { if (c && c.uid != null) xxtChatDb.msgContacts[String(c.uid)] = c; });
+            return xxtChatDb;
+        }
+        function xxtChatDbWrite() {
+            try {
+                const d = xxtChatDbInit();
+                const msgs = Object.values(d.messages);
+                if (msgs.length > 1500) { msgs.sort(function(a,b){return (Number(a.time)||0)-(Number(b.time)||0);}); msgs.splice(0, msgs.length - 1500); d.messages = {}; msgs.forEach(function(m){ d.messages[m.msgid] = m; }); }
+                fs.writeFileSync(xxtChatDbPath(), JSON.stringify({ conversations: Object.values(d.conversations), messages: Object.values(d.messages), msgContacts: Object.values(d.msgContacts), groups: [], groupMembers: [], seq: d.seq }));
+            } catch (e) {}
+        }
+        function xxtChatConvUpsert(key, patch) {
+            const d = xxtChatDbInit();
+            key = String(key);
+            const old = d.conversations[key] || { id: d.seq++, conversationKey: key, avatarUrl: '', name: key, conversationType: 'singleChat', fromId: key, fromName: '', latestMessage: '', latestMessageType: 'txt', latestMessageSendType: 'success', latestMessageId: '', latestSendTime: 0, unreadMessageNum: 0, puid: '', targetId: key, ext: '{}' };
+            const row = Object.assign({}, old, patch || {});
+            row.conversationKey = key;
+            if (Array.isArray(row.avatarUrl)) row.avatarUrl = row.avatarUrl.join(',');
+            d.conversations[key] = row;
+            return row;
+        }
+        function xxtChatMergeConvs(list) {
+            const d = xxtChatDbInit();
+            (list || []).forEach(function(c) {
+                if (!c || !c.key) return;
+                const key = String(c.key);
+                const old = d.conversations[key];
+                if (!old || (Number(c.latestTime) || 0) >= (Number(old.latestSendTime) || 0)) {
+                    xxtChatConvUpsert(key, {
+                        name: c.name || (old && old.name) || key,
+                        conversationType: c.isGroup ? 'groupChat' : 'singleChat',
+                        latestMessage: c.latestMessage || (old && old.latestMessage) || '',
+                        latestMessageType: c.latestType || 'txt',
+                        latestSendTime: Number(c.latestTime) || (old && old.latestSendTime) || Date.now(),
+                        unreadMessageNum: Number(c.unread) || 0,
+                        puid: c.puid || (old && old.puid) || '',
+                        fromId: c.isGroup ? '' : key,
+                        ext: JSON.stringify(c.ext || {})
+                    });
+                }
+                if (!c.isGroup) d.msgContacts[key] = Object.assign({ uid: key, name: c.name || key, nick: c.name || '', puid: c.puid || '' }, d.msgContacts[key] || {});
+            });
+            xxtChatDbWrite();
+        }
+        function xxtChatMsgToRow(raw, key) {
+            const d = xxtChatDbInit();
+            const id = String(raw.id || ('local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)));
+            if (d.messages[id]) return d.messages[id];
+            const mb = { id: id, type: raw.type || 'txt', chatType: raw.chatType || 'singleChat', msg: raw.msg != null ? String(raw.msg) : '', from: String(raw.from != null ? raw.from : ''), to: String(raw.to != null ? raw.to : ''), time: Number(raw.time) || Date.now(), ext: raw.ext || {} };
+            const row = { msgid: id, time: mb.time, conversationKey: String(key), isread: raw.isread != null ? raw.isread : 1, unreadCount: raw.unreadCount || 0, msg: mb.msg, msgtype: mb.type, customtype: '', msgbody: JSON.stringify(mb), senduid: mb.from, isplay: 0, checkMsgReadTime: 0, isRecall: 0, isRichMessage: 0, attachmentType: '', attachmentTitle: '' };
+            d.messages[id] = row;
+            return row;
+        }
+        function xxtChatRowToMsg(row) {
+            if (!row) return null;
+            let mb = {};
+            try { mb = JSON.parse(row.msgbody || '{}') || {}; } catch (e) {}
+            return { id: row.msgid, conversationKey: row.conversationKey, msg: mb.msg != null ? mb.msg : row.msg, from: mb.from != null ? String(mb.from) : String(row.senduid || ''), to: mb.to != null ? String(mb.to) : '', time: Number(mb.time || row.time) || 0, type: mb.type || row.msgtype || 'txt', chatType: mb.chatType || 'singleChat', ext: mb.ext || {} };
+        }
+        function xxtChatConvsOut() {
+            const d = xxtChatDbInit();
+            return Object.values(d.conversations).slice().sort(function(a, b) { return (Number(b.latestSendTime) || 0) - (Number(a.latestSendTime) || 0); });
+        }
+        function xxtChatSendEvent(ev) {
+            try {
+                if (!xxtChatWcId) return;
+                const wc = require('electron').webContents.fromId(xxtChatWcId);
+                if (wc && !wc.isDestroyed()) wc.send('xxt-chat-event', ev);
+            } catch (e) {}
+        }
+        ipcMain.handle('get-xxt-chat-url', () => 'file:///' + path.join(__dirname, 'xxt-chat.html').replace(/\\/g, '/'));
+        ipcMain.handle('get-xxt-chat-preload-path', () => path.join(__dirname, 'xxt-chat-preload.js'));
+        ipcMain.handle('xxt-chat-register', (event) => { try { xxtChatWcId = event.sender.id; } catch (e) {} return true; });
+        ipcMain.handle('xxt-chat-load', async () => {
+            xxtChatDbInit();
+            let me = null;
+            try { me = await xxtOfficialGetUser(); } catch (e) {}
+            try { const r = await xxtProxyRequest('conversations', {}); if (r && r.ok && Array.isArray(r.data)) xxtChatMergeConvs(r.data); } catch (e) {}
+            return { me: me || {}, conversations: xxtChatConvsOut(), contacts: Object.values(xxtChatDbInit().msgContacts) };
+        });
+        ipcMain.handle('xxt-chat-sync', async () => {
+            xxtChatDbInit();
+            try { const r = await xxtProxyRequest('conversations', {}); if (r && r.ok && Array.isArray(r.data)) xxtChatMergeConvs(r.data); } catch (e) {}
+            return { conversations: xxtChatConvsOut(), contacts: Object.values(xxtChatDbInit().msgContacts) };
+        });
+        ipcMain.handle('xxt-chat-history', async (event, key) => {
+            key = String(key || '');
+            const d = xxtChatDbInit();
+            let rows = Object.values(d.messages).filter(function(m) { return String(m.conversationKey) === key && m.msgtype !== 'tips'; });
+            if (!rows.length) {
+                const conv = d.conversations[key];
+                const chatType = conv && conv.conversationType === 'groupChat' ? 'groupChat' : 'singleChat';
+                try {
+                    const r = await xxtProxyRequest('history', { key: key, chatType: chatType });
+                    if (r && r.ok && Array.isArray(r.data)) {
+                        r.data.forEach(function(m) { if (m && m.id) xxtChatMsgToRow(m, key); });
+                        xxtChatDbWrite();
+                        rows = Object.values(d.messages).filter(function(m) { return String(m.conversationKey) === key && m.msgtype !== 'tips'; });
+                    }
+                } catch (e) {}
+            }
+            rows.sort(function(a, b) { return (Number(a.time) || 0) - (Number(b.time) || 0); });
+            return rows.slice(-200).map(xxtChatRowToMsg);
+        });
+        ipcMain.handle('xxt-chat-send', async (event, payload) => {
+            payload = payload || {};
+            const key = String(payload.key || '');
+            const text = String(payload.text == null ? '' : payload.text).trim();
+            if (!key || !text) return { ok: false, error: '内容为空' };
+            const conv = xxtChatDbInit().conversations[key];
+            const chatType = payload.chatType || (conv && conv.conversationType) || 'singleChat';
+            const r = await xxtProxyRequest('send', { key: key, text: text, chatType: chatType });
+            if (!r || !r.ok || !r.data) return { ok: false, error: (r && r.error) || '发送失败' };
+            const raw = r.data;
+            const row = xxtChatMsgToRow(raw, key);
+            xxtChatConvUpsert(key, { latestMessage: text, latestMessageType: 'txt', latestMessageSendType: 'success', latestMessageId: row.msgid, latestSendTime: row.time, unreadMessageNum: 0 });
+            xxtChatDbWrite();
+            return { ok: true, message: xxtChatRowToMsg(row), conversation: xxtChatDbInit().conversations[key] };
+        });
+        ipcMain.handle('xxt-chat-shake', async (event, key) => {
+            key = String(key || '');
+            if (!key) return { ok: false, error: '未选择会话' };
+            const conv = xxtChatDbInit().conversations[key];
+            const chatType = (conv && conv.conversationType) || 'singleChat';
+            const r = await xxtProxyRequest('sendShake', { key: key, chatType: chatType });
+            if (!r || !r.ok || !r.data) return { ok: false, error: (r && r.error) || '发送失败' };
+            const row = xxtChatMsgToRow(r.data, key);
+            xxtChatConvUpsert(key, { latestMessage: '[窗口抖动]', latestMessageType: 'txt', latestMessageSendType: 'success', latestMessageId: row.msgid, latestSendTime: row.time, unreadMessageNum: 0 });
+            xxtChatDbWrite();
+            return { ok: true, message: xxtChatRowToMsg(row) };
+        });
+        ipcMain.handle('xxt-chat-read', (event, key) => {
+            key = String(key || '');
+            const conv = xxtChatDbInit().conversations[key];
+            if (conv) { conv.unreadMessageNum = 0; xxtChatDbWrite(); }
+            return true;
+        });
+        ipcMain.handle('xxt-chat-incoming', (event, raw) => {
+            raw = raw || {};
+            const key = String(raw.conversationKey || '');
+            if (!key) return false;
+            const d = xxtChatDbInit();
+            const row = xxtChatMsgToRow(raw, key);
+            const conv = d.conversations[key];
+            const msgText = raw.type === 'img' ? '[图片]' : String(raw.msg != null ? raw.msg : '');
+            xxtChatConvUpsert(key, { latestMessage: msgText, latestMessageType: raw.type || 'txt', latestMessageSendType: 'success', latestMessageId: row.msgid, latestSendTime: row.time, name: raw.fromName || (conv && conv.name) || key, unreadMessageNum: (conv && key !== xxtChatActiveKey ? ((Number(conv.unreadMessageNum) || 0) + 1) : 0), puid: raw.fromPuid || (conv && conv.puid) || '' });
+            xxtChatDbWrite();
+            const msg = xxtChatRowToMsg(row);
+            const ev = { type: 'message', conversationKey: key, message: msg, conversation: d.conversations[key], windowShake: !!(raw.ext && raw.ext.windowShake) };
+            xxtChatSendEvent(ev);
+            return true;
+        });
+        ipcMain.handle('xxt-chat-active', (event, key) => { xxtChatActiveKey = String(key || ''); return true; });
+        ipcMain.handle('xxt-chat-open-conv', (event, payload) => {
+            payload = payload || {};
+            const key = String(payload.key || '');
+            if (!key) return null;
+            return xxtChatConvUpsert(key, { name: payload.name || key, puid: payload.puid || '' });
+        });
+
+        function xxtExtractList(r) {
+            const out = [];
+            (function walk(v, d) {
+                if (!v || d > 5 || typeof v !== 'object' || out.length) return;
+                if (Array.isArray(v)) {
+                    if (v.length && typeof v[0] === 'object') { v.forEach(function(x) { out.push(x); }); return; }
+                    return;
+                }
+                for (const k of ['list', 'rows', 'data', 'msg', 'items', 'records', 'resultList']) {
+                    if (Object.prototype.hasOwnProperty.call(v, k)) { walk(v[k], d + 1); if (out.length) return; }
+                }
+            })(r, 0);
+            return out;
+        }
+        ipcMain.handle('xxt-chat-special', async (event, type) => {
+            type = String(type || '');
+            try {
+                const me = await xxtOfficialGetUser();
+                const puid = me && me.puid ? String(me.puid) : '';
+                const uid = me && me.uid ? String(me.uid) : '';
+                if (!puid) return { ok: false, error: '未登录学习通', items: [] };
+                if (type === 'contacts') {
+                    const map = new Map();
+                    const selfUid = String(uid || '');
+                    function addUser(u, dept) {
+                        if (!u || typeof u !== 'object') return;
+                        const k = String(u.uid != null ? u.uid : (u.tuid != null ? u.tuid : (u.id != null ? u.id : (u.puid != null ? u.puid : ''))));
+                        if (!k || k === selfUid) return;
+                        const old = map.get(k) || {};
+                        const name = u.name || u.nick || u.uname || u.fullname || u.realName || old.name || k;
+                        map.set(k, {
+                            uid: k,
+                            puid: String(u.puid != null ? u.puid : (old.puid || '')),
+                            name: name,
+                            fullpinyin: u.fullpinyin || u.pinyin || old.fullpinyin || '',
+                            simplepinyin: u.simplepinyin || old.simplepinyin || '',
+                            dept: dept || old.dept || ''
+                        });
+                    }
+                    const d = xxtChatDbInit();
+                    Object.values(d.msgContacts).forEach(function(c) { if (c && c.uid != null) addUser({ uid: c.uid, name: c.name || c.nick || c.uid, puid: c.puid || '', fullpinyin: c.fullpinyin || '', simplepinyin: c.simplepinyin || '' }); });
+                    const [rUnits, rFollow, rFans, rGroups] = await Promise.all([
+                        xxtOfficialGenRequest({ baseUrl: 'https://contactsyd.chaoxing.com', url: '/apis/roster/getUserUnitList', getParams: { puid: puid, from: 'contacts' }, tokenSign: true, method: 'get' }).catch(function() { return null; }),
+                        xxtOfficialGenRequest({ baseUrl: 'https://learn.chaoxing.com', url: '/v2apis/friend/getFollowers', getParams: { puid: puid, isfollower: '1', topsign: '-1', page: '1', pageSize: '9999' }, tokenSign: true, method: 'get' }).catch(function() { return null; }),
+                        xxtOfficialGenRequest({ baseUrl: 'https://im.chaoxing.com', url: '/apis/fans/getFansList', getParams: { tuid: uid, lastValue: '' }, postParams: {}, tokenSign: true, method: 'post' }).catch(function() { return null; }),
+                        xxtOfficialGenRequest({ baseUrl: 'https://learn.chaoxing.com', url: '/apis/im/getJoinedChatgroups', getParams: { puid: puid, size: 40, vs: 1, page: 1 }, postParams: {}, tokenSign: true, method: 'post' }).catch(function() { return null; })
+                    ]);
+                    xxtExtractList(rFollow).forEach(function(u) { addUser(u); });
+                    xxtExtractList(rFans).forEach(function(u) { addUser(u); });
+                    const units = [];
+                    const unitSeen = new Set();
+                    xxtExtractList(rUnits).forEach(function(u) {
+                        if (!u) return;
+                        const fid = String(u.fid != null ? u.fid : '');
+                        if (!fid || fid === '-1' || unitSeen.has(fid)) return;
+                        unitSeen.add(fid);
+                        units.push({ fid: fid, name: u.name || u.schoolname || ('单位 ' + fid) });
+                    });
+                    if (!units.length && me && Array.isArray(me.unitConfigInfos)) {
+                        me.unitConfigInfos.forEach(function(u) {
+                            if (!u || u.fid == null) return;
+                            const fid = String(u.fid);
+                            if (!fid || unitSeen.has(fid)) return;
+                            unitSeen.add(fid);
+                            units.push({ fid: fid, name: u.schoolname || u.name || ('单位 ' + fid) });
+                        });
+                    }
+                    for (const unit of units) {
+                        try {
+                            const ru = await xxtOfficialGenRequest({ baseUrl: 'https://contactsyd.chaoxing.com', url: '/apis/roster/getUsers', getParams: { puid: puid, fid: unit.fid, pageSize: '1000', type: 'byunit' }, tokenSign: true, method: 'get' });
+                            xxtExtractList(ru).forEach(function(u) { addUser(u, unit.name); });
+                        } catch (e) {}
+                    }
+                    try {
+                        const rt = await xxtOfficialGenRequest({ baseUrl: 'https://contactsyd.chaoxing.com', url: '/apis/roster/getUsers', getParams: { puid: puid, fid: '-1', pageSize: '1000', type: 'bycustom' }, tokenSign: true, method: 'get' });
+                        xxtExtractList(rt).forEach(function(u) { addUser(u, '团队'); });
+                    } catch (e) {}
+                    const groups = xxtExtractList(rGroups).map(function(g) {
+                        return { id: String(g.id != null ? g.id : (g.chatgroupid != null ? g.chatgroupid : (g.groupId != null ? g.groupId : (g.chatId != null ? g.chatId : '')))), name: g.name || g.groupName || g.title || g.chatgroupname || '群聊' };
+                    }).filter(function(g) { return g.id || g.name; });
+                    return { ok: true, units: units, groups: groups, contacts: Array.from(map.values()) };
+                }
+                if (type === 'inbox' || type === 'verify') {
+                    const cataids = type === 'inbox' ? '2' : '3,4,5,6';
+                    const r = await xxtOfficialGenRequest({ baseUrl: 'https://learn.chaoxing.com', url: '/apis/user/getUserValidateMsgs', getParams: { puid: puid, cataids: cataids, clearMsgByCataid: '1', cpage: '1', pageSize: '30', status: '0,-1,1,2,-2,3,4' }, postParams: {}, tokenSign: true, method: 'post' });
+                    const items = xxtExtractList(r).slice(0, 50).map(function(x) {
+                        return { id: String(x.id || x.msgId || x.uuid || ''), title: x.title || x.sendername || x.senderName || x.fromName || x.name || '系统消息', content: x.content || x.msg || x.text || x.description || x.cataname || '', time: Number(x.time || x.createTime || x.sendTime || x.timestamp || 0) || 0, from: x.sendername || x.senderName || x.fromName || x.name || '' };
+                    });
+                    return { ok: true, items: items };
+                }
+                if (type === 'official') {
+                    const r = await xxtOfficialGenRequest({ baseUrl: 'https://specie.chaoxing.com', url: '/apis/message/getMsgNewsListWithPoff', getParams: { puid: puid, lastValue: '', pageSize: '20', type: '6' }, postParams: {}, tokenSign: true, method: 'post' });
+                    const items = xxtExtractList(r).slice(0, 50).map(function(x) {
+                        return { id: String(x.id || x.msgId || x.uuid || ''), title: x.title || x.name || x.sendername || '官方学习通', content: x.content || x.msg || x.text || x.description || '', time: Number(x.time || x.createTime || x.sendTime || x.timestamp || 0) || 0, from: x.sendername || x.name || '官方学习通' };
+                    });
+                    return { ok: true, items: items };
+                }
+                return { ok: false, error: 'unknown type', items: [] };
+            } catch (e) {
+                return { ok: false, error: e && e.message ? e.message : String(e), items: [] };
+            }
+        });
 
         // 查找学习通 PC 客户端安装路径
         function findCXStudyByRegistry() {
@@ -8270,6 +9098,7 @@ if (process.argv.includes('--hidden')) {
                         console.log('[Main] SSO-sync: HTTP ' + res.statusCode + ', body=' + data.substring(0, 2000));
                         try {
                             var json = JSON.parse(data);
+                            if (json && json.result === 1 && json.msg) xxtSsoUser = json.msg;
                             if (json.msg) {
                                 console.log('[Main] SSO-sync: msg keys=' + Object.keys(json.msg).join(','));
                                 console.log('[Main] SSO-sync: hasHxId=' + !!json.msg.huanxinId + ', hasHxToken=' + !!json.msg.hxToken);
@@ -8286,12 +9115,12 @@ if (process.argv.includes('--hidden')) {
                             if (json.result === 1 && json.msg && json.msg.huanxinId && json.msg.hxToken) {
                                 console.log('[Main] SSO-sync: 凭据获取成功!');
                                 saveEasemobCredentials(json.msg.huanxinId, json.msg.hxToken);
-                                resolve({ huanxinId: json.msg.huanxinId, hxToken: json.msg.hxToken, imAccount: imAccount || null });
+                                resolve({ huanxinId: json.msg.huanxinId, hxToken: json.msg.hxToken, imAccount: imAccount || null, result: json.result, msg: json.msg, uid: json.msg.uid, fid: json.msg.fid, puid: json.msg.puid });
                             } else if (imAccount && imAccount.username && imAccount.password) {
                                 console.log('[Main] SSO-sync: 找到 imAccount, username=' + imAccount.username + ', pwd=' + imAccount.password);
-                                resolve({ result: json.result, msg: json.msg, uid: json.msg && json.msg.uid, fid: json.msg && json.msg.fid, imAccount: imAccount });
+                                resolve({ result: json.result, msg: json.msg, uid: json.msg && json.msg.uid, fid: json.msg && json.msg.fid, puid: json.msg && json.msg.puid, imAccount: imAccount });
                             } else {
-                                resolve({ error: '无环信凭据', result: json.result, msg: json.msg, uid: json.msg && json.msg.uid, fid: json.msg && json.msg.fid });
+                                resolve({ error: '无环信凭据', result: json.result, msg: json.msg, uid: json.msg && json.msg.uid, fid: json.msg && json.msg.fid, puid: json.msg && json.msg.puid });
                             }
                         } catch(e) {
                             resolve({ error: 'JSON解析失败: ' + e.message });
@@ -8901,6 +9730,16 @@ if (process.argv.includes('--hidden')) {
         // ========== 来电窗口 ==========
         var callRingProc = null;
 
+        ipcMain.handle('open-microphone-settings', async () => {
+            try { await shell.openExternal('ms-settings:privacy-microphone'); return true; }
+            catch (e) { return false; }
+        });
+
+        var callSession = session.fromPartition('persist:call');
+        callSession.setPermissionRequestHandler((wc, permission, callback) => {
+            callback(permission === 'media');
+        });
+
         ipcMain.handle('show-call-window', async (event, callInfo) => {
             if (callWindow && !callWindow.isDestroyed()) { callWindow.close(); callWindow = null; }
             var win = new BrowserWindow({
@@ -8915,6 +9754,7 @@ if (process.argv.includes('--hidden')) {
                 icon: path.join(__dirname, 'icon.ico'),
                 webPreferences: {
                     preload: path.join(__dirname, 'call-preload.js'),
+                    session: callSession,
                     nodeIntegration: true,
                     contextIsolation: false,
                     autoplayPolicy: 'no-user-gesture-required'

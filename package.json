@@ -33,7 +33,25 @@
       "!UploadContextMenu.dll",
       "!UploadContextMenu.ini",
       "!7za.exe",
-      "!file_icon.ico"
+      "!file_icon.ico",
+      "!_arc_test/**",
+      "!**/*.log",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!**/*.d.mts",
+      "!**/*.d.cts",
+      "!**/.git/**",
+      "!**/.github/**",
+      "!**/.vscode/**",
+      "!**/.idea/**",
+      "!node_modules/.bin/**",
+      "!node_modules/**/{test,tests,__tests__,example,examples,docs,doc}/**",
+      "!node_modules/**/{README,readme,CHANGELOG,changelog,HISTORY,LICENSE,LICENCE,NOTICE}*",
+      "!node_modules/pdfjs-dist/build/**",
+      "!node_modules/pdfjs-dist/types/**",
+      "!node_modules/pdfjs-dist/web/**",
+      "!node_modules/docx/dist/*.iife.js",
+      "!node_modules/docx/dist/*.mjs"
     ],
     "extraFiles": [
       {

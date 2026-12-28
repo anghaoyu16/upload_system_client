@@ -552,6 +552,65 @@ body.with-bg .mla-create-col {
   color: var(--text-secondary, #888);
   flex-shrink: 0;
 }
+.mla-ver-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 10px;
+  border: 1px solid var(--border, rgba(128,128,128,.2));
+  border-radius: 10px;
+  background: var(--bg-secondary, rgba(128,128,128,.06));
+  flex-shrink: 0;
+  user-select: none;
+}
+.mla-ver-chk {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text, #ddd);
+}
+.mla-ver-chk input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.mla-ver-chk-box {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(128,128,128,.55);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.mla-ver-chk-box i {
+  font-size: 9px;
+  color: #fff;
+  opacity: 0;
+  transform: scale(.6);
+  transition: opacity .12s, transform .12s;
+}
+.mla-ver-chk:hover .mla-ver-chk-box { border-color: var(--theme, #2a5298); }
+.mla-ver-chk input:checked + .mla-ver-chk-box {
+  background: var(--theme, #2a5298);
+  border-color: var(--theme, #2a5298);
+}
+.mla-ver-chk input:checked + .mla-ver-chk-box i { opacity: 1; transform: scale(1); }
+.mla-ver-chk input:focus-visible + .mla-ver-chk-box {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme, #2a5298) 30%, transparent);
+}
 .mla-create-verlist {
   flex: 1;
   min-height: 0;

@@ -2221,7 +2221,21 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
   height: 24px;
   margin: 0 8px;
   vertical-align: middle;
+  touch-action: pan-y;
 }
+.switch.is-dragging .slider,
+.vp-toggle-switch.is-dragging,
+.fg-switch.is-dragging .fg-slider { cursor: grabbing; }
+/* 拖动时圆钮跟随鼠标，松手后再决定状态 */
+.switch.is-dragging .slider:before,
+.fg-switch.is-dragging .fg-slider:before {
+  transition: none !important;
+  transform: translateX(var(--sw-x, 0px)) !important;
+}
+.switch.is-dragging .slider { background-color: var(--border); }
+.switch.is-dragging.is-drag-on .slider { background-color: var(--theme); }
+.fg-switch.is-dragging .fg-slider { background: #cbd5e1 !important; }
+.fg-switch.is-dragging.is-drag-on .fg-slider { background: #2563eb !important; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .slider {
   position: absolute;
@@ -4927,6 +4941,7 @@ body.with-bg .rdp-container {
   width: 30px;
   height: 16px;
   flex-shrink: 0;
+  touch-action: pan-y;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 8px;
@@ -4964,6 +4979,14 @@ body.with-bg .rdp-container {
 .vp-toggle-switch.on::after {
   transform: translateX(14px);
 }
+.vp-toggle-switch.is-dragging::after {
+  transition: none !important;
+  transform: translateX(var(--sw-x, 0px)) !important;
+}
+.vp-toggle-switch.is-dragging { border-color: rgba(255, 255, 255, 0.35); }
+.vp-toggle-switch.is-dragging::before { opacity: 0 !important; }
+.vp-toggle-switch.is-dragging.is-drag-on { border-color: var(--theme, #409eff); }
+.vp-toggle-switch.is-dragging.is-drag-on::before { opacity: 0.5 !important; }
 .video-player-container.hide {
   cursor: none;
 }

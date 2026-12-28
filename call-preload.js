@@ -14,6 +14,7 @@ window.electronAPI = {
     callWindowMinimize: () => ipcRenderer.invoke('call-window-minimize'),
     sendCallAction: (action) => ipcRenderer.send('call-window-action', action),
     getRingPath: () => ipcRenderer.invoke('get-ring-path'),
+    openMicSettings: () => ipcRenderer.invoke('open-microphone-settings'),
     callWindowLog: (msg) => ipcRenderer.send('call-window-log', msg),
     onCallInfo: (callback) => {
         ipcRenderer.on('call-info', (event, info) => callback(info));

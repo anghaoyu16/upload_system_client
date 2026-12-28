@@ -76,7 +76,7 @@
   .fg-toggle-item:hover{border-color:#bfdbfe;background:#eff6ff;}
   .fg-toggle-item>span{font-size:12.5px;color:#334155;font-weight:600;display:flex;align-items:center;gap:7px;}
   .fg-toggle-item>span i{color:#2563eb;width:16px;text-align:center;}
-  .fg-switch{position:relative;width:38px;height:21px;flex:0 0 auto;}
+  .fg-switch{position:relative;width:38px;height:21px;flex:0 0 auto;touch-action:pan-y;}
   .fg-switch input{opacity:0;width:0;height:0;}
   .fg-slider{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.25s;cursor:pointer;}
   .fg-slider::before{content:'';position:absolute;width:15px;height:15px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.25s;box-shadow:0 1px 3px rgba(0,0,0,.25);}

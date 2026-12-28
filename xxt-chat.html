@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>学习通聊天</title>
+<link rel="stylesheet" href="static/css/fontawesome-all.min.css">
+<link rel="stylesheet" href="css/xxt-chat.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="search">
+      <input id="search" placeholder="搜索会话">
+      <button id="btn-sync" class="icon-btn" title="刷新会话"><i class="fa-solid fa-rotate-right"></i></button>
+    </div>
+    <div class="conv-title">消息</div>
+    <div id="conv-list" class="conv-list"></div>
+  </aside>
+  <main class="chat">
+    <div id="chat-empty" class="chat-empty">选择一个会话开始聊天</div>
+    <div id="panel-view" class="panel-view" style="display:none">
+      <header class="chat-header"><div class="peer"><b id="panel-title"></b></div></header>
+      <div id="panel-body" class="panel-body"></div>
+    </div>
+    <div id="chat-main" class="chat-main" style="display:none">
+      <header class="chat-header">
+        <div class="peer">
+          <span id="peer-avatar" class="peer-avatar"></span>
+          <div><b id="peer-name"></b><small id="peer-sub"></small></div>
+        </div>
+      </header>
+      <div id="messages" class="messages"></div>
+      <div class="composer">
+        <div class="composer-tools">
+          <button id="btn-emoji" class="pill-btn"><i class="fa-regular fa-face-smile"></i><span>表情</span></button>
+          <button id="btn-shake" class="pill-btn"><i class="fa-solid fa-arrows-left-right"></i><span>抖一抖</span></button>
+          <button id="btn-call" class="pill-btn"><i class="fa-solid fa-phone"></i><span>语音通话</span></button>
+          <span id="send-tip"></span>
+        </div>
+        <div id="emoji-panel" class="emoji-panel"></div>
+        <div id="input-resizer" class="input-resizer" title="拖动调整输入框高度"></div>
+        <div id="input" class="chat-input" contenteditable="true" data-placeholder="输入消息，Enter 发送，Shift+Enter 换行"></div>
+        <div class="composer-bar">
+          <span class="composer-hint">Enter 发送</span>
+          <button id="btn-send" class="primary-btn">发送</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="js/xxt-emoji.js"></script>
+<script src="js/xxt-chat.js"></script>
+</body>
+</html>
