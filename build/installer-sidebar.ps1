@@ -59,18 +59,13 @@ if (Test-Path $iconPath) {
 $fmt = New-Object System.Drawing.StringFormat
 $fmt.Alignment = [System.Drawing.StringAlignment]::Center
 $fontTitle = New-Object System.Drawing.Font("Microsoft YaHei UI", 11, [System.Drawing.FontStyle]::Bold)
-$fontSub = New-Object System.Drawing.Font("Microsoft YaHei UI", 9, [System.Drawing.FontStyle]::Regular)
 $brushText = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
 $rectTitle = New-Object System.Drawing.RectangleF(0, 172, 164, 24)
-$rectSub = New-Object System.Drawing.RectangleF(0, 196, 164, 20)
 # 中文文本用码点构造，脚本保持纯 ASCII，不受 .ps1 文件编码影响
 $titleText = -join ([char]0x4F5C,[char]0x4E1A,[char]0x4E0A,[char]0x4F20,[char]0x7CFB,[char]0x7EDF)  # 作业上传系统
-$subText = -join ([char]0x5B89,[char]0x88C5,[char]0x7A0B,[char]0x5E8F)  # 安装程序
 $g.DrawString($titleText, $fontTitle, $brushText, $rectTitle, $fmt)
-$g.DrawString("$subText v$version", $fontSub, $brushText, $rectSub, $fmt)
 $fmt.Dispose()
 $fontTitle.Dispose()
-$fontSub.Dispose()
 $brushText.Dispose()
 
 $g.Dispose()

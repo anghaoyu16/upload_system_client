@@ -8,6 +8,9 @@
     <a href="https://github.com/anghaoyu16/upload_system_client/releases">
       <img src="https://img.shields.io/badge/Download-Releases-1abc9c?style=for-the-badge&logo=github&logoColor=white" alt="Download">
     </a>
+    <a href="https://afdian.com/a/anghaoyu16">
+      <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-946ce6?style=for-the-badge&logo=heart&logoColor=white" alt="爱发电">
+    </a>
   </p>
 
   <p>
@@ -577,6 +580,16 @@ pip install flask openpyxl werkzeug
 - Python 服务端用 `app.py` 中的 `_server_cfg.get('key', default)` 读取配置
 - Electron 客户端通过 `preload.js` 的 `getClientConfig()` 读取根目录 `config.json`
 - 修改后端端口：改 `app.py` / `admin_app.py` 末尾的 `port=`，再同步修改两个 `config.json` 中的地址
+
+---
+
+## 支持作者
+
+如果这个项目对你有帮助，欢迎在 [爱发电](https://afdian.com/a/anghaoyu16) 支持作者，也欢迎给项目点个 Star。
+
+<a href="https://afdian.com/a/anghaoyu16">
+  <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-946ce6?style=for-the-badge&logo=heart&logoColor=white" alt="爱发电">
+</a>
 
 ---
 

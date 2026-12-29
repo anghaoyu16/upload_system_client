@@ -3435,7 +3435,12 @@ ipcMain.handle('games-resolve-lnk', async (event, filePath) => {
     if (typeof filePath !== 'string' || !filePath) return null;
     if (/\.lnk$/i.test(filePath)) {
         const target = await resolveLnkTarget(filePath);
-        if (target && /\.exe$/i.test(target)) return target;
+        if (!target) return null;
+        try {
+            if (/\.exe$/i.test(target)) return { path: target, isDir: false };
+            // 文件夹快捷方式：目标为目录时返回该目录路径（点击时打开资源管理器）
+            if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return { path: target, isDir: true };
+        } catch (e) {}
         return null;
     }
     return null;
@@ -3461,6 +3466,16 @@ ipcMain.handle('games-launch', async (event, cfg) => {
         }
         if (!filePath && !runCmd) return { ok: false, msg: '路径无效' };
         if (filePath && !fs.existsSync(filePath)) return { ok: false, msg: '文件不存在' };
+        // 目标为文件夹（如文件夹快捷方式解析结果）：直接用资源管理器打开该目录
+        if (filePath) {
+            try {
+                if (fs.statSync(filePath).isDirectory()) {
+                    const derr = await shell.openPath(filePath);
+                    if (derr) return { ok: false, msg: derr };
+                    return { ok: true };
+                }
+            } catch (e) {}
+        }
         let proc;
         if (runAsAdmin) {
             const esc = (s) => String(s).replace(/"/g, '""');
@@ -3573,6 +3588,7 @@ ipcMain.handle('games-get-icon', async (event, filePath) => {
             if (t) realPath = t;
         }
         if (!fs.existsSync(realPath)) return null;
+        try { if (fs.statSync(realPath).isDirectory()) return '__folder__'; } catch (e) {}
         const cFile = iconCachePath(realPath);
         if (fs.existsSync(cFile)) {
             try {
@@ -3612,6 +3628,7 @@ ipcMain.handle('games-get-icons', async (event, filePath) => {
             if (t) realPath = t;
         }
         if (!fs.existsSync(realPath)) return [];
+        try { if (fs.statSync(realPath).isDirectory()) return []; } catch (e) {}
         if (/\.(url|website)$/i.test(realPath)) {
             const u = await getUrlIcon(realPath);
             if (u) return [{ dataUrl: u, label: '快捷方式图标' }];

@@ -10,8 +10,8 @@
   "author": "anghaoyu16",
   "license": "MIT",
   "devDependencies": {
-    "electron": "28.0.0",
-    "electron-builder": "24.6.4"
+    "electron": "^28.0.0",
+    "electron-builder": "^24.6.4"
   },
   "build": {
     "appId": "com.anghaoyu16.uploadsystem",
@@ -107,11 +107,16 @@
     "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0",
     "agora-rtc-sdk-ng": "^4.24.7",
     "auto-launch": "^5.0.6",
+    "docx": "^9.21.0",
     "easemob-websdk": "^4.15.1",
     "iconv-lite": "^0.7.2",
     "js-yaml": "^4.1.1",
+    "node-rdpjs": "^0.3.0",
+    "node-unrar-js": "^2.0.2",
+    "pdfjs-dist": "^3.11.174",
     "three": "^0.160.0",
     "wawoff2": "^2.0.1",
+    "xlsx": "^0.18.5",
     "zstd-codec": "^0.1.5"
   },
   "allowScripts": {

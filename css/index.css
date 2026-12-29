@@ -776,6 +776,21 @@ body.with-bg .mc-account-tab.active { background: color-mix(in srgb, var(--theme
 .mc-ms-name { grid-column: 2; justify-self: center; text-align: center; font-size: 15px; font-weight: 700; color: var(--text, #333); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games-library {
   padding: 16px 24px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; min-height: 100px;
+  position: relative;
+}
+.games-library.dragover {
+  background: rgba(128,128,128,.18);
+  border-radius: 12px;
+  outline: 2px dashed rgba(128,128,128,.5);
+  outline-offset: -4px;
+}
+.games-library.dragover::after {
+  content: "松开以添加快捷启动方式";
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 12px;
+  font-size: 16px; font-weight: 700; color: var(--text);
+  background: rgba(128,128,128,.22);
+  border-radius: 12px; pointer-events: none; z-index: 20;
 }
 .games-library-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -842,6 +857,13 @@ body.with-bg .games-library-empty {
 .games-library-item-icon img {
   width: 100%; height: 100%; object-fit: contain; display: block;
 }
+.games-library-item-icon.folder-icon i { font-size: 48px; color: #f0b429; }
+.games-library-insert-line {
+  position: absolute; width: 3px; border-radius: 2px; background: var(--theme);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme) 22%, transparent);
+  pointer-events: none; z-index: 30; transition: left .08s ease, top .08s ease, height .08s ease;
+}
+.ch-quik-ico .fa-folder { color: #f0b429; }
 .games-library-item-icon:hover::after {
   content: "点击启动"; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
   background: rgba(0,0,0,.82); color: #fff; font-size: 12px; line-height: 1;
@@ -901,6 +923,14 @@ body.with-bg .games-config-right .games-app-preview {
   background: rgba(0,0,0,.12); overflow: hidden;
 }
 .games-app-preview-icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.games-app-preview-icon img[data-folder] { display: none; }
+.games-app-preview-icon:has(img[data-folder])::after {
+  content: "\f07b";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-size: 48px;
+  color: #f0b429;
+}
 .games-app-preview-name {
   font-size: 15px; font-weight: 700; color: var(--text); text-align: center; max-width: 100%;
   overflow-wrap: anywhere; word-break: break-all; line-height: 1.4;

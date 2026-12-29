@@ -1636,6 +1636,7 @@
   function chQuickIcon(it) {
     var cfg = (it.config && it.config.icon) || '';
     if (cfg) return '<img src="' + cfg + '" alt="">';
+    if (it.folder) return '<i class="fa-solid fa-folder"></i>';
     var fb = (it.type || 'exe') === 'url' ? 'fa-globe' : ((it.type || 'exe') === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
     return '<i class="fa-solid ' + fb + '"></i>';
   }
@@ -3893,7 +3894,7 @@
     if (!uname) uname = localStorage.getItem('mcOfflineName') || '';
     if (!uname) { toast('提示', '请先设置离线玩家名或登录正版账户', 'warning', 4000, true); return; }
     if (!API.mcLaunchInstance) return;
-    toast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
+    toast('启动中', '正在启动 ' + vid + ' ...', 'info', 3000, false);
     API.mcLaunchInstance({ folderPath: folder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function (res) {
       if (res && res.ok) {
         var nr = { folder: folder, version: vid, time: Date.now() };
@@ -5314,7 +5315,8 @@
     var gamesLibIconQueue = [];
     var gamesLibIconLoading = 0;
     var gamesLibIconConcurrency = 3;
-    initGamesLibrary();
+    // 该模块与 js/app.js 中的游戏/外部应用模块重复，取消这里的初始化，避免事件重复绑定（点击启动两次等问题），统一由 app.js 初始化
+    // initGamesLibrary();
 
     function gamesLibIconNext() {
       while (gamesLibIconLoading < gamesLibIconConcurrency && gamesLibIconQueue.length) {
@@ -5904,7 +5906,7 @@
                 } catch(e){}
                 if (!uname) { showToast('提示', '请先设置离线玩家名或登录正版账户', 'warning', 4000, true); return; }
                 if (window.electronAPI && window.electronAPI.mcLaunchInstance) {
-                  showToast('启动中', '正在通过 Windows Terminal 启动 ' + vid + ' ...', 'info', 3000, false);
+                  showToast('启动中', '正在启动 ' + vid + ' ...', 'info', 3000, false);
                   window.electronAPI.mcLaunchInstance({ folderPath: mcActiveFolder, versionId: vid, username: uname, isOnline: isOnline, profileId: pid, accessToken: atk }).then(function(res){
                     if (res && res.ok) {
                       try {

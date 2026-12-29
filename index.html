@@ -1040,7 +1040,7 @@
                 <button class="learning-toggle-btn" id="xxt-learning-toggle" title="显示敏感信息"><i class="fa-solid fa-eye"></i> <span id="xxt-learning-toggle-text">显示</span></button>
               </td>
               <td style="padding: 0 12px 0 0; white-space: nowrap;"><strong>姓名:</strong> <span class="learning-sensitive" id="xxt-learning-name"></span></td>
-              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="xxt-learning-unit">浙江东方职业技术学院</span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
+              <td style="padding: 0 12px; white-space: nowrap;"><strong>单位名称:</strong> <span class="learning-sensitive" id="xxt-learning-unit">正在读取配置文件</span> <button class="copy-btn learning-sensitive" data-copy="unit">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>账号:</strong> <span class="learning-sensitive" id="xxt-learning-account"></span> <button class="copy-btn learning-sensitive" data-copy="account">复制</button></td>
               <td style="padding: 0 12px; white-space: nowrap;"><strong>密码:</strong> <span class="learning-sensitive" id="xxt-learning-password"></span> <button class="copy-btn learning-sensitive" data-copy="password">复制</button></td>
             </tr>
@@ -1788,14 +1788,22 @@
             </div>
             <div class="settings-item">
               <div>
-                <div class="settings-label"><i class="fa-brands fa-java"></i> Java版本</div>
-                <div class="settings-desc">选择启动 Minecraft 使用的 Java，列表来自本地注册表与常见安装目录</div>
+                <div class="settings-label"><i class="fa-brands fa-java"></i> 实例 Java</div>
+                <div class="settings-desc">每个实例默认自动匹配 Java 版本，也可单独指定；手动配置只对该实例生效</div>
               </div>
-              <div class="ip-selector-w" id="mc-java-select-w" style="width:260px;">
-                <button type="button" class="ip-selector-btn" id="mc-java-select-btn"><span class="ip-selector-val">自动选择</span><i class="fa-solid fa-chevron-down"></i></button>
-                <div class="ip-selector-menu" id="mc-java-select-menu" style="display:none;"></div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+                <div class="ip-selector-w" id="mc-java-inst-select-w" style="width:170px;">
+                  <button type="button" class="ip-selector-btn" id="mc-java-inst-select-btn"><span class="ip-selector-val">选择实例</span><i class="fa-solid fa-chevron-down"></i></button>
+                  <div class="ip-selector-menu" id="mc-java-inst-select-menu" style="display:none;"></div>
+                </div>
+                <select id="mc-java-inst-select" class="ip-selector" style="display:none;"></select>
+                <div class="ip-selector-w" id="mc-java-select-w" style="width:260px;">
+                  <button type="button" class="ip-selector-btn" id="mc-java-select-btn"><span class="ip-selector-val">自动选择</span><i class="fa-solid fa-chevron-down"></i></button>
+                  <div class="ip-selector-menu" id="mc-java-select-menu" style="display:none;"></div>
+                </div>
+                <select id="mc-java-select" class="ip-selector" style="display:none;"></select>
+                <button type="button" id="mc-java-pick-btn" style="padding:7px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;cursor:pointer;">选择目录…</button>
               </div>
-              <select id="mc-java-select" class="ip-selector" style="display:none;"></select>
             </div>
             </div>
             <div class="settings-panel" id="panel-storage">
