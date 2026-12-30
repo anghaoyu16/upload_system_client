@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var STORE_KEY = 'appLang';
-  var LANGS = [{ code: 'zh-CN', label: '简体中文' }, { code: 'en-US', label: 'English' }];
+  var LANGS = [{ code: 'zh-CN', label: '简体中文' }, { code: 'en-US', label: 'English' }, { code: 'lzh', label: '文言（華夏）' }, { code: 'zh-CN-neko', label: '中文(小猫娘)' }];
   var lang = 'zh-CN';
   try { lang = localStorage.getItem(STORE_KEY) || 'zh-CN'; } catch (e) {}
   if (!LANGS.some(function (x) { return x.code === lang; })) lang = 'zh-CN';
@@ -136,7 +136,7 @@
     if (!LANGS.some(function (x) { return x.code === code; })) code = 'zh-CN';
     lang = code;
     try { localStorage.setItem(STORE_KEY, code); } catch (e) {}
-    try { document.documentElement.setAttribute('lang', code === 'en-US' ? 'en' : 'zh-CN'); } catch (e) {}
+    try { document.documentElement.setAttribute('lang', code === 'en-US' ? 'en' : code === 'lzh' ? 'lzh' : 'zh-CN'); } catch (e) {}
     try { walk(document.head); } catch (e) {}
     try { walk(document.body); } catch (e) {}
     updateSelector();
@@ -169,7 +169,7 @@
   }
   function boot() {
     bindSelector();
-    try { document.documentElement.setAttribute('lang', lang === 'en-US' ? 'en' : 'zh-CN'); } catch (e) {}
+    try { document.documentElement.setAttribute('lang', lang === 'en-US' ? 'en' : lang === 'lzh' ? 'lzh' : 'zh-CN'); } catch (e) {}
     if (lang !== 'zh-CN') {
       try { walk(document.head); } catch (e) {}
       try { walk(document.body); } catch (e) {}
