@@ -428,6 +428,10 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-users"></i></div>' +
           '<div class="widget-entry-name">用户列表</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-devices" data-w="devices" style="display:none;">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-network-wired"></i></div>' +
+          '<div class="widget-entry-name">查看其他设备状态</div>' +
+        '</div>' +
       '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
     var wss = page.querySelector('#w-entry-screenshot');
@@ -449,6 +453,8 @@
     if (wsv) wsv.addEventListener('click', function () { if (window.openSurveyAdmin) window.openSurveyAdmin(); });
     var wlu = page.querySelector('#w-entry-userlist');
     if (wlu) wlu.addEventListener('click', function () { if (window.openUserList) window.openUserList(); });
+    var wdv = page.querySelector('#w-entry-devices');
+    if (wdv) wdv.addEventListener('click', function () { if (window.openDevicesStatus) window.openDevicesStatus(); });
     window.__widgetsBuildGrid = buildGrid;
   }
 

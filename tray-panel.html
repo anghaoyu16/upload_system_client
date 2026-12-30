@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>托盘面板</title>
+<link rel="stylesheet" href="static/css/fontawesome-all.min.css">
+<link rel="stylesheet" href="static/css/fontawesome.css">
+<style>
+  :root {
+    --tp-bg: #1f2430; --tp-bg2: #262c3a; --tp-text: #f3f5f9; --tp-sub: #9aa4b6;
+    --tp-border: rgba(255,255,255,.10); --tp-hover: rgba(255,255,255,.08); --tp-theme: #2f7cf6; --tp-danger: #e5484d;
+    --tp-track: rgba(255,255,255,.14);
+  }
+  body.tp-light {
+    --tp-bg: #ffffff; --tp-bg2: #f3f5f9; --tp-text: #1f2329; --tp-sub: #667085;
+    --tp-border: rgba(0,0,0,.10); --tp-hover: rgba(0,0,0,.06);
+    --tp-track: rgba(0,0,0,.12);
+  }
+  html, body { margin: 0; height: 100%; background: transparent; font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; color: var(--tp-text); overflow: hidden; user-select: none; }
+  .tp-card { height: 100%; box-sizing: border-box; background: var(--tp-bg); border: 1px solid var(--tp-border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .tp-card.tp-in { animation: tpIn .16s cubic-bezier(.2,.8,.3,1) both; }
+  @keyframes tpIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+  .tp-head { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+  .tp-logo { width: 32px; height: 32px; border-radius: 9px; }
+  .tp-title { font-size: 13px; font-weight: 700; }
+  .tp-ver { font-size: 11px; color: var(--tp-sub); margin-top: 2px; }
+  .tp-main-btn { display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: 10px; border: 1px solid var(--tp-theme); background: var(--tp-theme); color: #fff; font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; transition: filter .12s; flex: 0 0 auto; }
+  .tp-main-btn:hover { filter: brightness(1.08); }
+  .tp-section { background: var(--tp-bg2); border: 1px solid var(--tp-border); border-radius: 11px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; flex: 0 0 auto; }
+  .tp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto; }
+  .tp-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+  .tp-label i { color: var(--tp-theme); }
+  .tp-switch { position: relative; width: 40px; height: 22px; flex: 0 0 auto; cursor: pointer; }
+  .tp-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .tp-switch span { position: absolute; inset: 0; background: var(--tp-track); border-radius: 999px; transition: background .15s; }
+  .tp-switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .tp-switch input:checked + span { background: var(--tp-theme); }
+  .tp-switch input:checked + span::after { transform: translateX(18px); }
+  .tp-theme-switch { position: relative; width: 92px; height: 26px; border-radius: 999px; background: var(--tp-track); display: inline-flex; align-items: center; padding: 3px; box-sizing: border-box; cursor: pointer; flex: 0 0 auto; }
+  .tp-theme-thumb { position: absolute; top: 3px; left: 3px; width: calc(50% - 3px); height: 20px; border-radius: 999px; background: var(--tp-theme); transition: left .18s ease; }
+  .tp-theme-switch.dark .tp-theme-thumb { left: 50%; }
+  .tp-theme-opt { position: relative; z-index: 1; flex: 1; text-align: center; font-size: 11px; font-weight: 600; color: var(--tp-sub); transition: color .18s; line-height: 20px; }
+  .tp-theme-switch:not(.dark) .tp-theme-light { color: #fff; font-weight: 700; }
+  .tp-theme-switch.dark .tp-theme-dark { color: #fff; font-weight: 700; }
+  .tp-vpn-state { font-size: 11px; color: var(--tp-sub); flex: 0 0 auto; line-height: 1.4; }
+  .tp-collapse-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; color: var(--tp-text); font-family: inherit; font-size: 12px; cursor: pointer; flex: 0 0 auto; }
+  .tp-collapse-head:hover { background: var(--tp-hover); }
+  .tp-collapse-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+  .tp-collapse-title i { color: var(--tp-theme); }
+  .tp-collapse-right { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .tp-nodes-cur { font-size: 11px; color: var(--tp-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 108px; }
+  #tp-nodes-chev { font-size: 10px; color: var(--tp-sub); transition: transform .16s; }
+  #tp-nodes-chev.open { transform: rotate(180deg); }
+  .tp-vpn-groups { display: none; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding-right: 2px; }
+  .tp-vpn-groups.open { display: flex; max-height: 190px; }
+  .tp-group-title { font-size: 11px; font-weight: 700; color: var(--tp-sub); padding: 2px 2px 0; flex: 0 0 auto; }
+  .tp-node-list { display: flex; flex-direction: column; gap: 3px; }
+  .tp-node { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--tp-text); font-size: 12px; font-family: inherit; text-align: left; cursor: pointer; transition: background .12s, border-color .12s; }
+  .tp-node:hover { background: var(--tp-hover); }
+  .tp-node.active { border-color: var(--tp-theme); color: var(--tp-theme); font-weight: 700; background: color-mix(in srgb, var(--tp-theme) 10%, transparent); }
+  .tp-node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tp-node i { font-size: 10px; flex: 0 0 auto; }
+  .tp-empty { font-size: 12px; color: var(--tp-sub); text-align: center; padding: 14px 0; }
+  .tp-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+  .tp-quit { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--tp-border); background: transparent; color: var(--tp-sub); font-size: 12px; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .tp-quit:hover { border-color: var(--tp-danger); color: var(--tp-danger); }
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: rgba(128,128,128,.4); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="tp-card" id="tp-card">
+  <div class="tp-head"><img class="tp-logo" src="icon.ico" alt=""><div><div class="tp-title">作业上传系统</div><div class="tp-ver" id="tp-ver">v--</div></div></div>
+  <button type="button" class="tp-main-btn" id="tp-open-main"><i class="fa-solid fa-window-maximize"></i> 打开主窗口</button>
+  <div class="tp-section tp-nodes-section" id="tp-nodes-section">
+    <div class="tp-row"><span class="tp-label"><i class="fa-solid fa-shield"></i> 系统代理</span>
+      <label class="tp-switch"><input type="checkbox" id="tp-sysproxy-toggle"><span></span></label></div>
+    <div class="tp-vpn-state" id="tp-vpn-state">正在读取状态…</div>
+    <button type="button" class="tp-collapse-head" id="tp-nodes-toggle">
+      <span class="tp-collapse-title"><i class="fa-solid fa-list"></i> <span id="tp-nodes-label">节点列表</span></span>
+      <span class="tp-collapse-right"><span class="tp-nodes-cur" id="tp-nodes-cur"></span><i class="fa-solid fa-chevron-down" id="tp-nodes-chev"></i></span>
+    </button>
+    <div class="tp-vpn-groups" id="tp-vpn-groups"></div>
+  </div>
+  <div class="tp-section">
+    <div class="tp-row"><span class="tp-label"><i class="fa-solid fa-thumbtack"></i> 启用窗口置顶</span>
+      <label class="tp-switch"><input type="checkbox" id="tp-top-toggle"><span></span></label></div>
+    <div class="tp-row"><span class="tp-label"><i class="fa-solid fa-arrow-pointer"></i> 启用窗口穿透点击</span>
+      <label class="tp-switch"><input type="checkbox" id="tp-click-toggle"><span></span></label></div>
+    <div class="tp-row"><span class="tp-label"><i class="fa-solid fa-palette"></i> 主题颜色</span>
+      <div class="tp-theme-switch" id="tp-theme-switch" role="switch" tabindex="0">
+        <span class="tp-theme-thumb"></span>
+        <span class="tp-theme-opt tp-theme-light">浅色</span>
+        <span class="tp-theme-opt tp-theme-dark">深色</span>
+      </div></div>
+  </div>
+  <div class="tp-foot"><button type="button" class="tp-quit" id="tp-quit"><i class="fa-solid fa-power-off"></i> 退出程序</button></div>
+</div>
+<script src="lang/zh-CN.js"></script>
+<script src="lang/en-US.js"></script>
+<script src="js/i18n.js"></script>
+<script src="tray-panel.js"></script>
+</body>
+</html>

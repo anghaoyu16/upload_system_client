@@ -224,15 +224,35 @@ body.with-bg .mla-skin3d {
   animation: mlaAccIn .32s cubic-bezier(.34,1.56,.64,1) both;
 }
 .mla-account-tabs {
+  position: relative;
   display: flex;
-  gap: 4px;
-  padding: 5px;
+  --mla-tab-pad: 5px;
+  --mla-tab-gap: 4px;
+  gap: var(--mla-tab-gap);
+  padding: var(--mla-tab-pad);
   margin: 10px 10px 0;
   border-radius: 999px;
-  background: transparent;
+  background: rgba(128,128,128,.16);
   box-sizing: border-box;
 }
+.mla-account-thumb {
+  position: absolute;
+  z-index: 0;
+  top: var(--mla-tab-pad);
+  left: var(--mla-tab-pad);
+  width: calc(50% - var(--mla-tab-pad) - var(--mla-tab-gap) / 2);
+  height: calc(100% - var(--mla-tab-pad) * 2);
+  border-radius: 999px;
+  background: var(--theme, #2a5298);
+  transition: transform .24s cubic-bezier(.3,.9,.3,1);
+  pointer-events: none;
+}
+.mla-account-tabs:has(.mla-account-tab.active[data-id="microsoft"]) .mla-account-thumb {
+  transform: translateX(calc(100% + var(--mla-tab-gap)));
+}
 .mla-account-tab {
+  position: relative;
+  z-index: 1;
   flex: 1;
   padding: 5px 0;
   background: transparent;
@@ -241,12 +261,12 @@ body.with-bg .mla-skin3d {
   color: var(--text-secondary, #888);
   cursor: pointer;
   font-size: 12px;
-  transition: color .15s, background .15s;
+  transition: color .2s;
 }
 .mla-account-tab:hover { color: var(--text, #ddd); }
-.mla-account-tab.active {
+.mla-account-tab.active,
+.mla-account-tab.active:hover {
   color: #fff;
-  background: var(--theme, #2a5298);
   font-weight: 700;
 }
 .mla-account-body {

@@ -857,13 +857,12 @@ body.with-bg .games-library-empty {
 .games-library-item-icon img {
   width: 100%; height: 100%; object-fit: contain; display: block;
 }
-.games-library-item-icon.folder-icon i { font-size: 48px; color: #f0b429; }
+.games-library-item-icon.folder-icon i { font-size: 48px; }
 .games-library-insert-line {
   position: absolute; width: 3px; border-radius: 2px; background: var(--theme);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme) 22%, transparent);
   pointer-events: none; z-index: 30; transition: left .08s ease, top .08s ease, height .08s ease;
 }
-.ch-quik-ico .fa-folder { color: #f0b429; }
 .games-library-item-icon:hover::after {
   content: "点击启动"; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
   background: rgba(0,0,0,.82); color: #fff; font-size: 12px; line-height: 1;
@@ -929,7 +928,6 @@ body.with-bg .games-config-right .games-app-preview {
   font-family: "Font Awesome 6 Free";
   font-weight: 900;
   font-size: 48px;
-  color: #f0b429;
 }
 .games-app-preview-name {
   font-size: 15px; font-weight: 700; color: var(--text); text-align: center; max-width: 100%;
@@ -1394,46 +1392,74 @@ body.dark .game-ms-custom-row input {
 
 .storage-visual {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  align-items: center;
+  align-items: flex-start;
+  gap: 30px;
   padding: 4px 0 18px;
 }
+.storage-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.storage-chart-title { font-size: 13px; font-weight: 700; color: var(--text); }
+.storage-chart-sub { font-size: 11.5px; color: var(--text-secondary); min-height: 16px; text-align: center; }
 .storage-donut {
   width: 230px;
   height: 230px;
   overflow: visible;
 }
-.storage-donut .donut-track {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 15;
-}
+.storage-donut .donut-track { fill: none; stroke: var(--border); stroke-width: 16; }
 .storage-donut .donut-arc {
   fill: none;
   stroke: var(--theme);
-  stroke-width: 15;
-  stroke-linecap: round;
+  stroke-width: 16;
   stroke-dasharray: 0 999;
-  transition: stroke-dasharray 0.6s ease;
+  transition: stroke-dasharray .5s ease;
 }
-.storage-donut .donut-app {
-  stroke: #ffb020;
+.storage-donut .donut-app-arc { stroke: #ffb020; }
+.storage-donut .donut-loading-ring { fill: none; stroke: var(--border); stroke-width: 26; }
+.storage-donut .donut-slice {
+  transform-box: view-box;
+  transform-origin: 80px 80px;
+  transition: transform .22s ease, opacity .22s ease, filter .22s ease;
+  cursor: pointer;
+  stroke: none;
 }
+.storage-donut .donut-slice.hovered {
+  transform: scale(1.1);
+  filter: drop-shadow(0 3px 6px rgba(0,0,0,.28));
+}
+.storage-donut.pie-hover .donut-slice:not(.hovered) { opacity: .4; }
 .storage-donut .donut-center-size {
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 800;
   fill: var(--text);
+  pointer-events: none;
 }
 .storage-donut .donut-center-txt {
-  font-size: 6px;
+  font-size: 6.4px;
   font-weight: 600;
   fill: var(--text-secondary);
+  pointer-events: none;
 }
+
 .storage-cards {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
+@media (max-width: 860px) {
+  .storage-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.storage-card-pct {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.dev-none { color: var(--text-secondary); }
 .storage-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
@@ -1443,6 +1469,19 @@ body.dark .game-ms-custom-row input {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.storage-card[data-slice] { cursor: default; }
+.storage-card[data-slice]:hover {
+  border-color: var(--theme);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--theme) 18%, transparent);
+}
+.storage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  display: inline-block;
 }
 body.with-bg .storage-card {
   background: var(--glass-bg);
@@ -1458,6 +1497,9 @@ body.with-bg .storage-card {
 .storage-card-label {
   font-size: 12px;
   color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .storage-card-value {
   font-size: 19px;
@@ -1467,8 +1509,8 @@ body.with-bg .storage-card {
 }
 .storage-clear-btn {
   flex-shrink: 0;
-  padding: 8px 18px;
-  font-size: 14px;
+  padding: 5px 14px;
+  font-size: 12px;
   color: #fff;
   background: var(--theme);
   border: 1px solid var(--theme);
@@ -7298,3 +7340,36 @@ body.dark .mmd-ai-cfg-field select {
 .tb-ico-restore { display: none !important; }
 #btn-maximize.is-maximized .tb-ico-max { display: none !important; }
 #btn-maximize.is-maximized .tb-ico-restore { display: block !important; }
+
+/* ===== 长文本电子横幅循环滚动 ===== */
+.mq-wrap {
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  position: relative;
+}
+.mq-wrap.mq-active {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
+}
+.mq-wrap .mq-inner {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  width: max-content;
+  max-width: none;
+  will-change: transform;
+}
+.mq-wrap .mq-copy {
+  display: inline-block;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding-right: var(--mq-gap, 48px);
+  box-sizing: content-box;
+}
+.mq-wrap.mq-active .mq-inner {
+  animation: mqScroll var(--mq-dur, 10s) linear infinite;
+}
+@keyframes mqScroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}

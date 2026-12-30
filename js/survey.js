@@ -318,7 +318,7 @@
   /* ==================== 轮询与状态同步 ==================== */
   function syncAdminEntry() {
     var dev = isDev();
-    var ids = ['w-entry-survey', 'w-entry-userlist'];
+    var ids = ['w-entry-survey', 'w-entry-userlist', 'w-entry-devices'];
     for (var i = 0; i < ids.length; i++) {
       var e = byId(ids[i]);
       if (e) e.style.display = dev ? '' : 'none';
@@ -714,6 +714,71 @@
     if (!au) return '';
     if (/^https?:\/\//i.test(au) || au.indexOf('data:') === 0) return au;
     return apiBaseUrl() + (au.charAt(0) === '/' ? '' : '/') + au;
+  }
+
+  window.openDevicesStatus = function () {
+    if (!isDev()) { toast('无权限', '仅开发者可查看其他设备状态', 'warning'); return; }
+    fx('dialogIn');
+    var page = byId('page-widgets');
+    if (!page) return;
+    page.innerHTML =
+      '<div class="widget-view open">' +
+        '<div class="widget-view-head"><span class="back" id="devices-back"><i class="fa-solid fa-arrow-left"></i></span>' +
+        '<span class="title"><i class="fa-solid fa-network-wired"></i> 查看其他设备状态</span></div>' +
+        '<div class="widget-view-body user-list-body" id="devices-body"><div class="survey-loading">加载中...</div></div>' +
+      '</div>';
+    byId('devices-back').onclick = function () { fx('dialogOut'); backToWidgets(); };
+    loadDevicesStatus();
+  };
+
+  var DEVICES_CACHE_KEY = 'devicesStatusCache_v1';
+  function loadCachedDevices() {
+    try {
+      var raw = localStorage.getItem(DEVICES_CACHE_KEY);
+      if (!raw) return null;
+      var obj = JSON.parse(raw);
+      return (obj && Array.isArray(obj.list)) ? obj.list : null;
+    } catch (e) { return null; }
+  }
+  function saveCachedDevices(list) {
+    try { localStorage.setItem(DEVICES_CACHE_KEY, JSON.stringify({ t: Date.now(), list: list || [] })); } catch (e) {}
+  }
+  function loadDevicesStatus() {
+    var box = byId('devices-body');
+    if (!box) return;
+    var cached = loadCachedDevices();
+    if (cached && cached.length) renderDevicesStatus(box, cached);
+    else box.innerHTML = '<div class="survey-loading">加载中...</div>';
+    api('/api/devices/status').then(function (res) {
+      var list = (res && res.list) || [];
+      renderDevicesStatus(box, list);
+      saveCachedDevices(list);
+    }).catch(function (e) {
+      if (cached && cached.length) return;
+      box.innerHTML = '<div class="survey-empty">加载失败：' + esc((e && e.message) || '') + '</div>';
+    });
+  }
+
+  function renderDevicesStatus(box, list) {
+    if (!list.length) { box.innerHTML = '<div class="survey-empty">暂无用户</div>'; return; }
+    function cell(v) {
+      v = String(v == null ? '' : v).trim();
+      return v ? esc(v) : '<span class="dev-none">无法获取</span>';
+    }
+    var html = '<div class="user-list-count">共 ' + list.length + ' 个用户</div>' +
+      '<div class="user-list-wrap"><table class="user-list-table"><thead><tr>' +
+      '<th>真实姓名</th><th>昵称</th><th>APP版本</th><th>计算机名称</th></tr></thead><tbody>';
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i] || {};
+      html += '<tr>' +
+        '<td>' + cell(d.real_name) + '</td>' +
+        '<td>' + cell(d.nickname) + '</td>' +
+        '<td>' + cell(d.app_version) + '</td>' +
+        '<td>' + cell(d.computer_name) + '</td>' +
+      '</tr>';
+    }
+    html += '</tbody></table></div>';
+    box.innerHTML = html;
   }
 
   window.openUserList = function () {

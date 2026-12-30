@@ -1740,12 +1740,29 @@
     }
   }
 
+  var __clientReported = false;
+  function reportClientDevice() {
+    if (__clientReported || !token) return;
+    if (!window.electronAPI || !electronAPI.getRuntimeInfo) { __clientReported = true; return; }
+    __clientReported = true;
+    electronAPI.getRuntimeInfo().then(function (info) {
+      if (!info) return;
+      apiFetch('/api/client/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app_version: info.version || '', computer_name: info.hostname || '' }),
+        silent: true
+      }).catch(function () { __clientReported = false; });
+    }).catch(function () { __clientReported = false; });
+  }
+
   async function loadUserInfo() {
     if (!token) return;
     try {
       const data = await apiFetch('/api/user/info');
       userInfo = data;
       nickname = data.nickname || data.username || '';
+      reportClientDevice();
       if (API && API.setDeveloper) {
         API.setDeveloper(!!data.is_developer || forceDeveloper);
       }
@@ -7340,9 +7357,6 @@
           API.clearStorageCache().then(function(cleared) {
             clearBtn.disabled = false;
             clearBtn.textContent = '已清理 ' + formatBytes(cleared);
-            $('storage-app-text').textContent = '正在计算';
-            $('storage-cache-text').textContent = '正在计算';
-            $('storage-other-text').textContent = '正在计算';
             var szEl = $('donut-center-size');
             var txtEl = $('donut-center-txt');
             if (szEl) szEl.textContent = '正在计算...';
@@ -7356,44 +7370,160 @@
       });
     }
     function loadStoragePanel() {
-      var usedArc = $('donut-used-arc');
-      var appArc = $('donut-app-arc');
-      var centerSize = $('donut-center-size');
-      var centerTxt = $('donut-center-txt');
+      var pie = $('storage-pie');
+      var donut = $('app-donut');
+      var sysUsedArc = $('sys-used-arc');
+      var sysAppArc = $('sys-app-arc');
+      var sysDetail = $('sys-disk-detail');
+      var diskPctEl = $('donut-disk-pct');
+      var diskFreeEl = $('donut-disk-free');
+      var appSizeEl = $('donut-center-size');
+      var appPctEl = $('donut-center-txt');
+      var appSub = $('app-chart-sub');
       var diskText = $('storage-disk-text');
-      var appText = $('storage-app-text');
-      var cacheText = $('storage-cache-text');
-      var otherText = $('storage-other-text');
       var disk = null;
-      var C_USED = 2 * Math.PI * 46;
-      var C_APP = 2 * Math.PI * 46;
       var clearBtn = $('storage-clear-btn');
+      var detailKeys = ['appfiles', 'cache', 'vpn', 'java', 'config', 'mmd', 'ai', 'bg', 'cookies'];
+      var sliceMeta = [
+        { key: 'appfiles', name: 'APP数据文件', color: '#4e8df5' },
+        { key: 'cache', name: 'APP缓存', color: '#f5a623' },
+        { key: 'vpn', name: 'VPN (Clash)', color: '#3ccb7f' },
+        { key: 'java', name: 'Java', color: '#e86a6a' },
+        { key: 'config', name: '配置文件', color: '#9b7bf7' },
+        { key: 'mmd', name: 'MMD', color: '#2bb6c9' },
+        { key: 'ai', name: 'AI对话', color: '#f27ba8' },
+        { key: 'bg', name: '背景文件', color: '#c9a227' },
+        { key: 'cookies', name: 'Cookies', color: '#7c8fa6' }
+      ];
+      var baseSize = '--', basePct = '--', baseSub = '--';
+      var sliceInfo = {};
+      var C = 2 * Math.PI * 52;
       if (clearBtn) clearBtn.disabled = true;
+      function setItem(key, bytes, total) {
+        var v = $('storage-' + key + '-text');
+        var p = $('storage-' + key + '-pct');
+        if (v) v.textContent = formatBytes(bytes || 0);
+        if (p) p.textContent = (total > 0 ? ((bytes || 0) / total * 100).toFixed(1) : '0.0') + '%';
+      }
+      function setPieHover(key) {
+        if (pie) {
+          var slices = pie.querySelectorAll('.donut-slice');
+          for (var i = 0; i < slices.length; i++) {
+            slices[i].classList.toggle('hovered', slices[i].getAttribute('data-key') === key);
+          }
+        }
+        if (donut) donut.classList.toggle('pie-hover', !!key && !!sliceInfo[key]);
+        var info = key ? sliceInfo[key] : null;
+        if (info) {
+          if (appSizeEl) appSizeEl.textContent = info.pct + '%';
+          if (appPctEl) appPctEl.textContent = info.name;
+          if (appSub) appSub.textContent = formatBytes(info.bytes);
+        } else {
+          if (appSizeEl) appSizeEl.textContent = baseSize;
+          if (appPctEl) appPctEl.textContent = basePct;
+          if (appSub) appSub.textContent = baseSub;
+        }
+      }
+      function renderPie(u) {
+        if (!pie) return;
+        var vals = sliceMeta.map(function(m) { return { key: m.key, name: m.name, color: m.color, bytes: Math.max(0, (u && u[m.key]) || 0) }; });
+        var sum = vals.reduce(function(a, b) { return a + b.bytes; }, 0);
+        var cx = 80, cy = 80, R = 64, r = 38;
+        sliceInfo = {};
+        if (sum <= 0) {
+          pie.innerHTML = '<circle class="donut-loading-ring" cx="80" cy="80" r="51"></circle>';
+          return;
+        }
+        var html = '';
+        var gapAng = 0.04;
+        var start = -Math.PI / 2;
+        var usable = Math.PI * 2 - gapAng * vals.length;
+        vals.forEach(function(v) {
+          if (v.bytes <= 0) return;
+          var ang = v.bytes / sum * usable;
+          if (ang <= 0.0002) return;
+          var a0 = start + gapAng / 2, a1 = a0 + ang;
+          var ox0 = cx + R * Math.cos(a0), oy0 = cy + R * Math.sin(a0);
+          var ox1 = cx + R * Math.cos(a1), oy1 = cy + R * Math.sin(a1);
+          var ix0 = cx + r * Math.cos(a0), iy0 = cy + r * Math.sin(a0);
+          var ix1 = cx + r * Math.cos(a1), iy1 = cy + r * Math.sin(a1);
+          var large = ang > Math.PI ? 1 : 0;
+          var d = 'M' + ox0.toFixed(2) + ' ' + oy0.toFixed(2) +
+            ' A' + R + ' ' + R + ' 0 ' + large + ' 1 ' + ox1.toFixed(2) + ' ' + oy1.toFixed(2) +
+            ' L' + ix1.toFixed(2) + ' ' + iy1.toFixed(2) +
+            ' A' + r + ' ' + r + ' 0 ' + large + ' 0 ' + ix0.toFixed(2) + ' ' + iy0.toFixed(2) + ' Z';
+          var pct = (v.bytes / sum * 100).toFixed(1);
+          sliceInfo[v.key] = { name: v.name, bytes: v.bytes, pct: pct };
+          html += '<path class="donut-slice" data-key="' + v.key + '" d="' + d + '" fill="' + v.color + '"></path>';
+          start = a1;
+        });
+        pie.innerHTML = html;
+        var slices = pie.querySelectorAll('.donut-slice');
+        for (var i = 0; i < slices.length; i++) {
+          (function(sl) {
+            var k = sl.getAttribute('data-key');
+            sl.addEventListener('mouseenter', function() { setPieHover(k); });
+            sl.addEventListener('mouseleave', function() { setPieHover(''); });
+          })(slices[i]);
+        }
+      }
+      var cardsWrap = document.querySelector('.storage-cards');
+      if (cardsWrap) {
+        cardsWrap.onmouseover = function(e) {
+          var c = e.target && e.target.closest ? e.target.closest('[data-slice]') : null;
+          if (c) setPieHover(c.getAttribute('data-slice'));
+        };
+        cardsWrap.onmouseout = function(e) {
+          var c = e.target && e.target.closest ? e.target.closest('[data-slice]') : null;
+          if (!c) return;
+          var to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-slice]') : null;
+          if (!to) setPieHover('');
+        };
+      }
       API.getStorageDiskInfo().then(function(d) {
         disk = d || null;
         if (disk && disk.total > 0) {
           var usedPct = (disk.used / disk.total) * 100;
           if (diskText) diskText.textContent = usedPct.toFixed(2) + '%';
-          if (usedArc) usedArc.style.strokeDasharray = (usedPct / 100 * C_USED).toFixed(2) + ' ' + C_USED.toFixed(2);
-        } else if (diskText) {
-          diskText.textContent = '无法读取磁盘信息';
+          if (sysUsedArc) sysUsedArc.style.strokeDasharray = (usedPct / 100 * C).toFixed(2) + ' ' + C.toFixed(2);
+          if (diskPctEl) diskPctEl.textContent = '磁盘占用 ' + usedPct.toFixed(1) + '%';
+          var freeB = disk.free != null ? disk.free : Math.max(0, disk.total - disk.used);
+          if (diskFreeEl) diskFreeEl.textContent = '可用 ' + formatBytes(freeB);
+          if (sysDetail) sysDetail.textContent = '已用 ' + formatBytes(disk.used) + ' / 共 ' + formatBytes(disk.total);
+        } else {
+          if (diskText) diskText.textContent = '无法读取磁盘信息';
+          if (diskPctEl) diskPctEl.textContent = '磁盘占用 --';
+          if (diskFreeEl) diskFreeEl.textContent = '可用空间 --';
+          if (sysDetail) sysDetail.textContent = '已用 -- / 共 --';
         }
-        return API.getStorageUsage();
+        return API.getStorageDetail();
       }).then(function(u) {
-        var total = u ? u.total : 0;
-        var cache = u ? u.cache : 0;
-        var other = total - cache;
+        u = u || {};
+        var total = u.total || 0;
+        setItem('appfiles', u.appFiles, total);
+        setItem('cache', u.cache, total);
+        setItem('vpn', u.vpn, total);
+        setItem('java', u.java, total);
+        setItem('config', u.config, total);
+        setItem('mmd', u.mmd, total);
+        setItem('ai', u.ai, total);
+        setItem('bg', u.bg, total);
+        setItem('cookies', u.cookies, total);
         var appPct = (disk && disk.total > 0) ? (total / disk.total) * 100 : 0;
-        if (appText) appText.textContent = appPct.toFixed(2) + '%';
-        if (cacheText) cacheText.textContent = formatBytes(cache);
-        if (otherText) otherText.textContent = formatBytes(other);
-        if (centerSize) centerSize.textContent = formatBytes(total);
-        if (centerTxt) centerTxt.textContent = '作业上传系统占储存' + appPct.toFixed(2) + '%';
-        if (appArc && disk && disk.total > 0) appArc.style.strokeDasharray = (appPct / 100 * C_APP).toFixed(2) + ' ' + C_APP.toFixed(2);
+        if (sysAppArc && disk && disk.total > 0) sysAppArc.style.strokeDasharray = (appPct / 100 * C).toFixed(2) + ' ' + C.toFixed(2);
+        baseSize = formatBytes(total);
+        basePct = '占储存 ' + appPct.toFixed(2) + '%';
+        baseSub = '悬停查看分类详情';
+        if (appSizeEl) appSizeEl.textContent = baseSize;
+        if (appPctEl) appPctEl.textContent = basePct;
+        if (appSub) appSub.textContent = baseSub;
+        renderPie(u);
       }).catch(function() {
-        if (appText) appText.textContent = '计算失败';
-        if (cacheText) cacheText.textContent = '--';
-        if (otherText) otherText.textContent = '--';
+        detailKeys.forEach(function(k) {
+          var v = $('storage-' + k + '-text'); if (v) v.textContent = '计算失败';
+          var p = $('storage-' + k + '-pct'); if (p) p.textContent = '--';
+        });
+        if (appSub) appSub.textContent = '计算失败';
       }).then(function() {
         if (clearBtn) clearBtn.disabled = false;
       });
@@ -7428,6 +7558,14 @@
         } else {
           window.open('https://github.com/anghaoyu16/upload_system_client/issues', '_blank');
         }
+      });
+    }
+    var sponsorBtn_ = $('about-sponsor-btn');
+    if (sponsorBtn_) {
+      sponsorBtn_.addEventListener('click', function() {
+        var url = 'https://afdian.com/a/anghaoyu16';
+        if (window.electronAPI && window.electronAPI.openExternal) window.electronAPI.openExternal(url);
+        else window.open(url, '_blank');
       });
     }
 
@@ -7605,6 +7743,12 @@
           await API.setWindowClickThrough(enabled);
         }
       });
+      if (API && API.onClickThroughStateChanged) {
+        API.onClickThroughStateChanged(function(enabled) {
+          var t = $('window-clickthrough-toggle');
+          if (t) t.checked = !!enabled;
+        });
+      }
     }
 
     var copyHwToggle = $('show-copy-homework-toggle');
@@ -8705,6 +8849,11 @@
       if (dataUrl === '__folder__') {
         iconEl.classList.add('folder-icon');
         iconEl.innerHTML = '<i class="fa-solid fa-folder"></i>';
+        try {
+          var fi = parseInt(item.getAttribute('data-i'), 10);
+          var farr = gamesLibLoad();
+          if (farr[fi] && farr[fi].path && !farr[fi].folder) { farr[fi].folder = true; gamesLibSave(farr); }
+        } catch (e) {}
         return;
       }
       iconEl.classList.remove('folder-icon');
@@ -8725,7 +8874,7 @@
       if (!libEl) return;
       var arr = gamesLibLoad();
       if (!arr.length) {
-        libEl.innerHTML = '<div class="games-library-empty" id="games-library-empty" data-act="add" title="添加应用"><i class="fa-solid fa-plus"></i><span>点击添加或拖拽 .exe / .url / 脚本文件到此处</span><button type="button" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> 添加应用</button></div>';
+        libEl.innerHTML = '<div class="games-library-empty" id="games-library-empty" data-act="add" title="添加应用"><i class="fa-solid fa-plus"></i><span>点击添加或拖拽任意文件到此处</span><button type="button" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> 添加应用</button></div>';
         return;
       }
       var html = '';
@@ -8746,8 +8895,8 @@
         html += '</div>';
         var cfgIcon = (it.config && it.config.icon) || '';
         var cachedIcon = cfgIcon || appsIconCache[it.path];
-        var fallbackIcon = itType === 'url' ? 'fa-globe' : (itType === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
-        var isFolderIcon = !cfgIcon && (cachedIcon === '__folder__' || it.folder === true);
+        var fallbackIcon = itType === 'url' ? 'fa-globe' : (itType === 'cmd' ? 'fa-terminal' : (itType === 'file' ? 'fa-file' : (itType === 'folder' ? 'fa-folder' : 'fa-window-restore')));
+        var isFolderIcon = !cfgIcon && (cachedIcon === '__folder__' || it.folder === true || itType === 'folder');
         html += '<div class="games-library-item-icon' + (isFolderIcon ? ' folder-icon' : '') + '" data-act="launch">';
         if (isFolderIcon) html += '<i class="fa-solid fa-folder"></i>';
         else if (cachedIcon) html += '<img src="' + cachedIcon + '" alt="">';
@@ -8806,10 +8955,8 @@
         if (!dataUrl) return;
         appsIconCache[p] = dataUrl;
         var el = $('games-library');
-        var iconEl = el && el.querySelector('.games-library-item[data-i="' + idx + '"] .games-library-item-icon');
-        if (iconEl && !iconEl.querySelector('img')) {
-          iconEl.innerHTML = '<img src="' + dataUrl + '" alt="">';
-        }
+        var itemEl = el && el.querySelector('.games-library-item[data-i="' + idx + '"]');
+        if (itemEl) gamesLibSetIcon(itemEl, dataUrl);
       }).catch(function() {});
     }
     function gamesLibAddPath(p, opts) {
@@ -8817,30 +8964,63 @@
       if (typeof p !== 'string' || !p) return;
       var arr = gamesLibLoad();
       for (var i = 0; i < arr.length; i++) if (arr[i].path === p) return;
-      var base = p.split(/[\\\/]/).pop();
+      var base = (opts && opts.name) ? String(opts.name) : p.split(/[\\\/]/).pop();
       var item = { name: base, path: p, config: {} };
       if (opts && opts.folder) item.folder = true;
+      if (opts && opts.type) item.type = opts.type;
       arr.push(item);
       gamesLibSave(arr);
       gamesLibRender();
     }
-    function gamesLibResolveAdd(p) {
-      console.log('[gamesLib] gamesLibResolveAdd 调用, path=', p);
-      if (typeof p !== 'string' || !p) return;
+    function gamesLibAddAnyPath(p) {
+      if (typeof p !== 'string' || !p) return Promise.resolve(false);
+      function shortName() {
+        return p.split(/[\\/]/).pop().replace(/\.lnk$/i, '');
+      }
       if (/\.lnk$/i.test(p)) {
         console.log('[gamesLib] lnk 快捷方式，解析目标:', p);
-        if (window.electronAPI && electronAPI.gamesResolveLnk) {
-          electronAPI.gamesResolveLnk(p).then(function(res) {
-            var target = res && typeof res === 'object' ? res.path : res;
-            var isDir = !!(res && typeof res === 'object' && res.isDir);
-            console.log('[gamesLib] lnk 解析结果:', p, '->', target, isDir ? '(文件夹)' : '');
-            if (target) gamesLibAddPath(target, isDir ? { folder: true } : null);
-          });
-        }
-        return;
+        if (!window.electronAPI || !electronAPI.gamesResolveLnk) return Promise.resolve(false);
+        return electronAPI.gamesResolveLnk(p).then(function(res) {
+          var target = res && typeof res === 'object' ? res.path : res;
+          var isDir = !!(res && typeof res === 'object' && res.isDir);
+          console.log('[gamesLib] lnk 解析结果:', p, '->', target, isDir ? '(文件夹)' : '');
+          if (!target) return false;
+          var nm = shortName();
+          if (isDir) gamesLibAddPath(target, { folder: true, type: 'folder', name: nm });
+          else if (/\.exe$/i.test(target)) gamesLibAddPath(target, { name: nm });
+          else gamesLibAddPath(target, { type: 'file', name: nm });
+          return true;
+        }).catch(function() { return false; });
+      }
+      var isExe = /\.exe$/i.test(p);
+      if (!isExe && window.electronAPI && electronAPI.pathIsDir) {
+        return electronAPI.pathIsDir(p).then(function(isDir) {
+          if (isDir) gamesLibAddPath(p, { folder: true, type: 'folder' });
+          else gamesLibAddPath(p, { type: 'file' });
+          return true;
+        }).catch(function() {
+          gamesLibAddPath(p, { type: 'file' });
+          return true;
+        });
       }
       gamesLibAddPath(p);
+      return Promise.resolve(true);
     }
+    function gamesLibResolveAdd(p) {
+      console.log('[gamesLib] gamesLibResolveAdd 调用, path=', p);
+      gamesLibAddAnyPath(p);
+    }
+    window.gamesAddShortcutPaths = function(paths) {
+      if (!Array.isArray(paths)) paths = [paths];
+      var n = 0;
+      var seq = Promise.resolve();
+      paths.forEach(function(p) {
+        seq = seq.then(function() {
+          return gamesLibAddAnyPath(p).then(function(ok) { if (ok) n++; });
+        });
+      });
+      return seq.then(function() { return n; });
+    };
     function gamesShowOptions(title, message, options) {
       return new Promise(function(resolve) {
         var overlay = $('generic-dialog');
@@ -8893,7 +9073,7 @@
     }
     function gamesAddFlow() {
       gamesShowOptions('请选择类型', '', [
-        { value: 'exe', label: '可执行程序 / 快捷方式 (.exe / .lnk)', desc: '通过启动器配置参数后运行' },
+        { value: 'exe', label: '选择文件 / 快捷方式（支持任意格式）', desc: '可执行程序、文档、任意文件或快捷方式' },
         { value: 'url', label: '网页链接 / 快捷方式 (.url)', desc: '直接使用系统默认方式打开' },
         { value: 'cmd', label: '命令行脚本 (.bat / .ps1 / 直接命令)', desc: '选择脚本文件或输入单行命令' }
       ]).then(function(type) {
@@ -8917,7 +9097,7 @@
       var arr = gamesLibLoad();
       for (var i = 0; i < arr.length; i++) if (arr[i].path === v) return;
       var isFile = /\.(url|website|lnk)$/i.test(v);
-      var name = isFile ? v.split(/[\\\/]/).pop() : String(v);
+      var name = isFile ? v.split(/[\\\/]/).pop().replace(/\.(lnk|url|website)$/i, '') : String(v);
       arr.push({ name: name, path: v, type: 'url', config: {} });
       gamesLibSave(arr);
       gamesLibRender();
@@ -9705,6 +9885,22 @@
           gamesHideDragLine();
         });
 
+        function gamesIsFileDrag(e) {
+          var dt = e.dataTransfer;
+          if (!dt) return false;
+          if (draggingIdx != null) return false;
+          var types = dt.types;
+          if (!types) return true;
+          for (var ti = 0; ti < types.length; ti++) if (types[ti] === 'Files') return true;
+          return false;
+        }
+        function gamesSetLibDragOver(on) {
+          libEl.classList.toggle('dragover', !!on);
+          var empty = libEl.querySelector('.games-library-empty');
+          if (empty) empty.classList.toggle('dragover', !!on);
+          var addCard = libEl.querySelector('.games-library-add-card');
+          if (addCard) addCard.classList.toggle('dragover', !!on);
+        }
         dropRoot.addEventListener('dragover', function(e) {
           e.preventDefault();
           gamesSetLibDragOver(gamesIsFileDrag(e));
@@ -9743,7 +9939,7 @@
             if (!p) continue;
             if (isUrl) { gamesLibAddUrl(p); }
             else if (isScript) { gamesLibAddCmd(p); }
-            else if (isExe || isLnk) { gamesLibResolveAdd(p); }
+            else { gamesLibResolveAdd(p); }
           }
         });
       }
@@ -11740,6 +11936,55 @@
     shortcutInput.addEventListener('focus', () => {
       shortcutInput.value = '';
     });
+
+    function initShortcutSettersSync() {
+      if (!API) return;
+      // 先把本地保存过的自定义快捷键推送给主进程（迁移旧缓存数据）
+      var keyPairs = [
+        ['globalShortcutKey', 'globalShortcutEnabled', 'setGlobalShortcutKey', 'setGlobalShortcutEnabled'],
+        ['alwaysOnTopShortcutKey', 'alwaysOnTopShortcutEnabled', 'setAlwaysOnTopShortcutKey', 'setAlwaysOnTopShortcutEnabled'],
+        ['devPanelShortcutKey', 'devPanelShortcutEnabled', 'setDevPanelShortcutKey', 'setDevPanelShortcutEnabled'],
+        ['extShortcutKey', 'extShortcutEnabled', 'setExtShortcutKey', 'setExtShortcutEnabled'],
+        ['browserHideShortcutKey', 'browserHideShortcutEnabled', 'setBrowserHideShortcutKey', 'setBrowserHideShortcutEnabled']
+      ];
+      keyPairs.forEach(function (it) {
+        try {
+          var kv = localStorage.getItem(it[0]);
+          if (kv && API[it[2]]) API[it[2]](kv);
+          var ev = localStorage.getItem(it[1]);
+          if (ev !== null && API[it[3]]) API[it[3]](ev !== 'false');
+        } catch (e) {}
+      });
+      [['xxtTabShortcutEnabled', 'setXxtTabShortcutEnabled'],
+       ['chaoxingSkinShortcutEnabled', 'setChaoxingSkinShortcutEnabled'],
+       ['opacityShortcutEnabled', 'setOpacityShortcutEnabled'],
+       ['darkModeShortcutEnabled', 'setDarkModeShortcutEnabled']].forEach(function (it) {
+        try {
+          var v = localStorage.getItem(it[0]);
+          if (v !== null && API[it[1]]) API[it[1]](v !== 'false');
+        } catch (e) {}
+      });
+      // 再读取主进程持久化的配置回填界面与本地缓存（以主进程文件为准）
+      if (API.getShortcutsConfig) {
+        setTimeout(function () {
+          API.getShortcutsConfig().then(function (c) {
+            if (!c) return;
+            function fill(inputId, chkId, keyName, enName, kv, ev) {
+              var inp = $(inputId);
+              if (inp && kv) { inp.value = kv; try { localStorage.setItem(keyName, kv); } catch (e) {} }
+              var chk = $(chkId);
+              if (chk && typeof ev === 'boolean') { chk.checked = ev; try { localStorage.setItem(enName, ev ? 'true' : 'false'); } catch (e) {} }
+            }
+            fill('shortcut-input', 'global-shortcut-toggle', 'globalShortcutKey', 'globalShortcutEnabled', c.globalKey, c.globalEnabled);
+            fill('always-on-top-shortcut-input', 'always-on-top-shortcut-toggle', 'alwaysOnTopShortcutKey', 'alwaysOnTopShortcutEnabled', c.alwaysOnTopKey, c.alwaysOnTopEnabled);
+            fill('dev-panel-shortcut-input', 'dev-panel-shortcut-toggle', 'devPanelShortcutKey', 'devPanelShortcutEnabled', c.devPanelKey, c.devPanelEnabled);
+            fill('ext-shortcut-input', 'ext-shortcut-toggle', 'extShortcutKey', 'extShortcutEnabled', c.extKey, c.extEnabled);
+            fill('browser-hide-shortcut-input', 'browser-hide-shortcut-toggle', 'browserHideShortcutKey', 'browserHideShortcutEnabled', c.browserHideKey, c.browserHideEnabled);
+          }).catch(function () {});
+        }, 120);
+      }
+    }
+    initShortcutSettersSync();
 
     $('learning-toggle').addEventListener('click', () => {
       const card = $('learning-info');

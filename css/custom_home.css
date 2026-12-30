@@ -1274,8 +1274,13 @@ body.with-bg .ch-quik-pick-app:hover { border-color: #3d8bfd; }
 .ch-pick-vid {
   font-size: 12px;
   color: var(--text-secondary);
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
   text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ch-pick-state {
   font-size: 11px;
@@ -1769,8 +1774,10 @@ body.dark .ch-config-row textarea { background: rgba(15,17,22,0.6); }
 }
 .ch-grid-card .mla-account-tabs {
   flex-shrink: 0;
-  gap: calc(4px * var(--mla-s, 1));
-  padding: calc(4px * var(--mla-s, 1));
+  --mla-tab-pad: calc(4px * var(--mla-s, 1));
+  --mla-tab-gap: calc(4px * var(--mla-s, 1));
+  gap: var(--mla-tab-gap);
+  padding: var(--mla-tab-pad);
   margin: 0 calc(10px * var(--mla-s, 1));
 }
 .ch-grid-card .mla-account-tab {

@@ -1185,6 +1185,19 @@
             </div>
             <div class="settings-item">
               <div>
+                <div class="settings-label"><i class="fa-solid fa-language"></i> 语言</div>
+                <div class="settings-desc">选择界面显示语言</div>
+              </div>
+              <div class="ip-selector-w" id="lang-select-w" data-i18n-skip style="width:200px;">
+                <button type="button" class="ip-selector-btn" id="lang-select-btn"><span class="ip-selector-val" id="lang-select-val">简体中文</span><i class="fa-solid fa-chevron-down"></i></button>
+                <div class="ip-selector-menu" id="lang-select-menu" style="display:none;">
+                  <div class="ip-selector-opt" data-val="zh-CN">简体中文</div>
+                  <div class="ip-selector-opt" data-val="en-US">English</div>
+                </div>
+              </div>
+            </div>
+            <div class="settings-item">
+              <div>
                 <div class="settings-label">后端地址</div>
                 <div class="settings-desc">切换连接的后端服务器</div>
               </div>
@@ -1808,33 +1821,81 @@
             </div>
             <div class="settings-panel" id="panel-storage">
             <div class="storage-visual">
-              <svg class="storage-donut" viewBox="0 0 120 120">
-                <circle class="donut-track" cx="60" cy="60" r="46"></circle>
-                <circle class="donut-arc" id="donut-used-arc" cx="60" cy="60" r="46" transform="rotate(-90 60 60)"></circle>
-                <circle class="donut-arc donut-app" id="donut-app-arc" cx="60" cy="60" r="46" transform="rotate(-90 60 60)"></circle>
-                <text id="donut-center-size" class="donut-center-size" x="60" y="55" text-anchor="middle">正在计算...</text>
-                <text id="donut-center-txt" class="donut-center-txt" x="60" y="72" text-anchor="middle">作业上传系统占储存--%</text>
-              </svg>
+              <div class="storage-chart">
+                <svg class="storage-donut storage-donut-sys" viewBox="0 0 160 160">
+                  <circle class="donut-track" cx="80" cy="80" r="52"></circle>
+                  <circle class="donut-arc" id="sys-used-arc" cx="80" cy="80" r="52" transform="rotate(-90 80 80)"></circle>
+                  <circle class="donut-arc donut-app-arc" id="sys-app-arc" cx="80" cy="80" r="52" transform="rotate(-90 80 80)"></circle>
+                  <text id="donut-disk-pct" class="donut-center-size" x="80" y="77" text-anchor="middle">正在计算...</text>
+                  <text id="donut-disk-free" class="donut-center-txt" x="80" y="91" text-anchor="middle">可用空间 --</text>
+                </svg>
+                <div class="storage-chart-title">系统总空间</div>
+                <div class="storage-chart-sub" id="sys-disk-detail">已用 -- / 共 --</div>
+              </div>
+              <div class="storage-chart">
+                <svg class="storage-donut" id="app-donut" viewBox="0 0 160 160">
+                  <g id="storage-pie">
+                    <circle class="donut-loading-ring" cx="80" cy="80" r="51"></circle>
+                  </g>
+                  <text id="donut-center-size" class="donut-center-size" x="80" y="77" text-anchor="middle">正在计算...</text>
+                  <text id="donut-center-txt" class="donut-center-txt" x="80" y="91" text-anchor="middle">占储存 --%</text>
+                </svg>
+                <div class="storage-chart-title">APP 存储</div>
+                <div class="storage-chart-sub" id="app-chart-sub">正在计算...</div>
+              </div>
             </div>
             <div class="storage-cards">
               <div class="storage-card">
                 <div class="storage-card-label">电脑总空间</div>
                 <div class="storage-card-value" id="storage-disk-text">--</div>
               </div>
-              <div class="storage-card">
-                <div class="storage-card-label">作业上传系统占用</div>
-                <div class="storage-card-value" id="storage-app-text">正在计算</div>
+              <div class="storage-card" data-slice="appfiles">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#4e8df5"></span>APP数据文件</div>
+                <div class="storage-card-value" id="storage-appfiles-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-appfiles-pct">--</div>
               </div>
-              <div class="storage-card storage-card-h">
+              <div class="storage-card storage-card-h" data-slice="cache">
                 <div>
-                  <div class="storage-card-label">缓存占用</div>
+                  <div class="storage-card-label"><span class="storage-dot" style="background:#f5a623"></span>APP缓存</div>
                   <div class="storage-card-value" id="storage-cache-text">正在计算</div>
+                  <div class="storage-card-pct" id="storage-cache-pct">--</div>
                 </div>
                 <button class="storage-clear-btn" id="storage-clear-btn">清理</button>
               </div>
-              <div class="storage-card">
-                <div class="storage-card-label">其他资源</div>
-                <div class="storage-card-value" id="storage-other-text">正在计算</div>
+              <div class="storage-card" data-slice="vpn">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#3ccb7f"></span>VPN (Clash)</div>
+                <div class="storage-card-value" id="storage-vpn-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-vpn-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="java">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#e86a6a"></span>Java</div>
+                <div class="storage-card-value" id="storage-java-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-java-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="config">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#9b7bf7"></span>配置文件</div>
+                <div class="storage-card-value" id="storage-config-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-config-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="mmd">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#2bb6c9"></span>MMD</div>
+                <div class="storage-card-value" id="storage-mmd-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-mmd-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="ai">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#f27ba8"></span>AI对话</div>
+                <div class="storage-card-value" id="storage-ai-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-ai-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="bg">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#c9a227"></span>背景文件</div>
+                <div class="storage-card-value" id="storage-bg-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-bg-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="cookies">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#7c8fa6"></span>Cookies</div>
+                <div class="storage-card-value" id="storage-cookies-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-cookies-pct">--</div>
               </div>
             </div>
             </div>
@@ -1852,6 +1913,13 @@
                 <div class="settings-desc">遇到问题可前往 GitHub Issues 提交反馈</div>
               </div>
               <button class="btn btn-outline btn-sm" id="about-feedback-btn"><i class="fa-solid fa-up-right-from-square"></i> 去反馈</button>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label"><i class="fa-solid fa-heart"></i> 赞助作者</div>
+                <div class="settings-desc">如果这个项目对你有帮助，欢迎在爱发电支持作者</div>
+              </div>
+              <button class="btn btn-outline btn-sm" id="about-sponsor-btn"><i class="fa-solid fa-heart"></i> 去赞助</button>
             </div>
             <div class="settings-item">
               <div>
@@ -2224,6 +2292,7 @@
           <div class="mla-side-right">
             <div class="mla-account">
               <div class="mla-account-tabs">
+                <span class="mla-account-thumb"></span>
                 <button type="button" class="mla-account-tab active" data-id="offline">离线</button>
                 <button type="button" class="mla-account-tab" data-id="microsoft">正版</button>
               </div>
@@ -2755,7 +2824,11 @@
 <script src="js/xterm/addon-fit.js"></script>
 <script src="static/cropper/cropper.min.js"></script>
 <script src="node_modules/easemob-websdk/Easemob-chat.js"></script>
-  <script src="js/app.js"></script>
+  <script src="lang/zh-CN.js"></script>
+<script src="lang/en-US.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/auto-marquee.js"></script>
+<script src="js/app.js"></script>
   <script src="js/minecraft_launcher.js"></script>
   <script src="js/chaoxing.js"></script>
   <script src="js/custom_home.js"></script>

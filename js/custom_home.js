@@ -283,6 +283,7 @@
     var hLg = (prof && prof.username) ? ' style="display:none"' : '';
     var body =
       '<div class="mla-account-tabs">' +
+        '<span class="mla-account-thumb"></span>' +
         '<button type="button" class="mla-account-tab' + (tab === 'offline' ? ' active' : '') + '" data-id="offline">离线</button>' +
         '<button type="button" class="mla-account-tab' + (tab === 'microsoft' ? ' active' : '') + '" data-id="microsoft">正版</button>' +
       '</div>' +
@@ -1212,10 +1213,11 @@
       if (diff > 0 && card.__cdDone) card.__cdDone = false;
       var h, d = 0;
       if (diff <= 0) {
-        h = '已到期';
         if (!card.__cdDone) { card.__cdDone = true; chCdBoom(card); }
+        box.innerHTML = '<div class="ch-cd-num"><span>' + chEsc(ct.name) + '啦</span></div>';
+        return;
       }
-      else if (diff <= 86400000) {
+      if (diff <= 86400000) {
         var hh = Math.floor(diff / 3600000), mi = Math.floor(diff % 3600000 / 60000), ss = Math.floor(diff % 60000 / 1000);
         h = (hh > 0 ? hh + '时' : '') + (mi > 0 ? mi + '分' : '') + ss + '秒';
       } else { d = Math.ceil(diff / 86400000); }
@@ -1635,8 +1637,8 @@
   }
   function chQuickIcon(it) {
     var cfg = (it.config && it.config.icon) || '';
-    if (cfg) return '<img src="' + cfg + '" alt="">';
-    if (it.folder) return '<i class="fa-solid fa-folder"></i>';
+    if (cfg && cfg !== '__folder__') return '<img src="' + cfg + '" alt="">';
+    if (it.folder || cfg === '__folder__') return '<i class="fa-solid fa-folder"></i>';
     var fb = (it.type || 'exe') === 'url' ? 'fa-globe' : ((it.type || 'exe') === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
     return '<i class="fa-solid ' + fb + '"></i>';
   }
@@ -2059,11 +2061,18 @@
         cIco.className = 'ch-quik-ico';
         var cached = (it.config && it.config.icon) || '';
         var fb = (it.type || 'exe') === 'url' ? 'fa-globe' : ((it.type || 'exe') === 'cmd' ? 'fa-terminal' : 'fa-window-restore');
-        cIco.innerHTML = cached ? '<img src="' + cached + '" alt="">' : '<i class="fa-solid ' + fb + '"></i>';
-        if (!cached && it.path && window.electronAPI && electronAPI.gamesGetIcon) {
+        var folderIco = !!(it.folder || cached === '__folder__');
+        if (folderIco) cIco.innerHTML = '<i class="fa-solid fa-folder"></i>';
+        else if (cached) cIco.innerHTML = '<img src="' + cached + '" alt="">';
+        else cIco.innerHTML = '<i class="fa-solid ' + fb + '"></i>';
+        if (!folderIco && !cached && it.path && window.electronAPI && electronAPI.gamesGetIcon) {
           (function (p) {
             electronAPI.gamesGetIcon(p).then(function (dataUrl) {
               if (!dataUrl) return;
+              if (dataUrl === '__folder__') {
+                if (cIco.parentNode) cIco.innerHTML = '<i class="fa-solid fa-folder"></i>';
+                return;
+              }
               iconData[p] = dataUrl;
               if (cIco.parentNode) cIco.innerHTML = '<img src="' + dataUrl + '" alt="">';
             }).catch(function () {});
@@ -2105,8 +2114,9 @@
       var arr = saved.apps || [null, null, null, null];
       var cfg = it.config || {};
       var store = { name: it.name || it.path || '未命名', path: it.path, type: it.type || 'exe' };
+      if (it.folder) store.folder = true;
       var effIcon = cfg.icon || iconData[it.path];
-      if (effIcon) store.config = { icon: effIcon };
+      if (effIcon && effIcon !== '__folder__') store.config = { icon: effIcon };
       if (cfg.scriptPath || cfg.scriptCmd || cfg.useTerminal || cfg.runAsAdmin) {
         if (!store.config) store.config = {};
         store.config.scriptPath = cfg.scriptPath; store.config.scriptCmd = cfg.scriptCmd;
@@ -4533,6 +4543,10 @@
       '<span class="ch-drop-opt-left"><i class="fa-solid fa-upload"></i><span>提交作业</span></span>' +
       '<i class="fa-solid fa-arrow-right ch-drop-opt-arrow"></i>' +
     '</button>';
+    opts += '<button type="button" class="ch-drop-opt" data-act="shortcut">' +
+      '<span class="ch-drop-opt-left"><i class="fa-solid fa-bolt"></i><span>创建快捷方式到应用列表</span></span>' +
+      '<i class="fa-solid fa-arrow-right ch-drop-opt-arrow"></i>' +
+    '</button>';
     mask.innerHTML = '<div class="ch-drop-dialog" role="dialog" aria-modal="true">' +
       '<div class="ch-drop-title">要怎么打开该文件?</div>' +
       '<div class="ch-drop-file">' + chEsc(nameText) + '</div>' +
@@ -4563,6 +4577,13 @@
           if (!firstPath) { toast('提示', '未获取到文件路径', 'warning', 3000, false); return; }
           if (typeof window.handleSubmitFromExplorer === 'function') window.handleSubmitFromExplorer(firstPath);
           else toast('提示', '当前环境不支持提交作业', 'warning', 3000, true);
+        } else if (act === 'shortcut') {
+          if (typeof window.gamesAddShortcutPaths !== 'function') { toast('提示', '当前环境不支持创建快捷方式', 'warning', 3000, true); return; }
+          var sp = (paths || []).filter(function (x) { return !!x; });
+          if (!sp.length) { toast('提示', '未获取到文件路径', 'warning', 3000, false); return; }
+          window.gamesAddShortcutPaths(sp).then(function (n) {
+            toast('已添加', '已创建 ' + (n || sp.length) + ' 个快捷方式到应用列表', 'success', 3000, false);
+          });
         }
       });
     });

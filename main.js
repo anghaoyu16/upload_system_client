@@ -36,6 +36,7 @@ let currentDownloadReq = null;
 let currentDownloadAbort = null;
 let scanInterval = null;
 let tray = null;
+let trayPanelWindow = null;
 let isQuitting = false;          // 退出标志
 let escHideEnabled = true;      // ESC隐藏窗口到托盘
 let isDeveloper = false;        // 开发者模式
@@ -993,7 +994,86 @@ function clearAppCache() {
 }
 ipcMain.handle('storage-get-disk', () => getDriveSpace());
 ipcMain.handle('storage-get-usage', () => getAppStorageInfo());
+ipcMain.handle('storage-get-detail', () => getAppStorageDetail());
+ipcMain.handle('get-runtime-info', () => {
+    try { return { version: app.getVersion(), hostname: os.hostname() }; } catch (e) { return { version: '', hostname: '' }; }
+});
 ipcMain.handle('storage-clear-cache', () => clearAppCache());
+function getAppStorageDetail() {
+    const userData = app.getPath('userData');
+    const total = getDirSizeSync(userData);
+    let cache = 0;
+    for (const cp of collectCacheDirs(userData)) {
+        if (fs.existsSync(cp)) cache += getDirSizeSync(cp);
+    }
+    // Cookies（主 session 与各 webview 分区）
+    let cookies = 0;
+    (function walkCookie(dir, depth) {
+        if (depth > 4) return;
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+        for (const ent of entries) {
+            try {
+                if (ent.isDirectory()) {
+                    if (CACHE_DIR_NAMES.includes(ent.name) || ent.name === 'Local Storage' || ent.name === 'IndexedDB' || ent.name === 'Session Storage' || ent.name === 'blob_storage') continue;
+                    walkCookie(path.join(dir, ent.name), depth + 1);
+                } else if (ent.name === 'Cookies' || ent.name === 'Cookies-journal') {
+                    cookies += fs.statSync(path.join(dir, ent.name)).size;
+                }
+            } catch (e) {}
+        }
+    })(userData, 0);
+    const dirSize = function (p) { try { return fs.existsSync(p) ? getDirSizeSync(p) : 0; } catch (e) { return 0; } };
+    const vpn = dirSize(path.join(userData, 'vpn'));
+    const java = dirSize(path.join(userData, 'runtimes'));
+    const bg = dirSize(path.join(userData, 'backgrounds'));
+    const mmdAll = dirSize(path.join(userData, 'mmd'));
+    // AI 对话记录（mmd 下 ai_chat*.json）
+    let aiChat = 0;
+    (function walkAi(dir, depth) {
+        if (depth > 6) return;
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+        for (const ent of entries) {
+            try {
+                if (ent.isDirectory()) walkAi(path.join(dir, ent.name), depth + 1);
+                else if (/^ai_chat(_old_\d+)?\.json$/i.test(ent.name)) aiChat += fs.statSync(path.join(dir, ent.name)).size;
+            } catch (e) {}
+        }
+    })(path.join(userData, 'mmd'), 0);
+    const mmd = Math.max(0, mmdAll - aiChat);
+    // 配置文件：根目录 config.json + userData 顶层 *.json（排除学习通聊天库）
+    let config = 0;
+    try { const cfgRoot = path.join(__dirname, 'config.json'); if (fs.existsSync(cfgRoot)) config += fs.statSync(cfgRoot).size; } catch (e) {}
+    try {
+        for (const ent of fs.readdirSync(userData, { withFileTypes: true })) {
+            if (!ent.isFile() || !/\.json$/i.test(ent.name)) continue;
+            if (ent.name === 'xxt-official-chat-db.json') continue;
+            try { config += fs.statSync(path.join(userData, ent.name)).size; } catch (e) {}
+        }
+    } catch (e) {}
+    // APP 数据文件（程序本体：打包版为安装目录；开发版为项目源码资源，排除 node_modules/dist/build/.git 等）
+    let appFiles = 0;
+    try {
+        if (app.isPackaged) {
+            appFiles = getDirSizeSync(path.dirname(process.execPath));
+        } else {
+            const skip = ['node_modules', 'dist', 'build', '.git', 'app_github_old', 'server_python'];
+            (function walkApp(dir) {
+                let entries;
+                try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+                for (const ent of entries) {
+                    try {
+                        if (ent.isDirectory()) { if (!skip.includes(ent.name)) walkApp(path.join(dir, ent.name)); }
+                        else if (ent.isFile()) appFiles += fs.statSync(path.join(dir, ent.name)).size;
+                    } catch (e) {}
+                }
+            })(app.getAppPath());
+        }
+    } catch (e) {}
+    return { total: total, cache: cache, appFiles: appFiles, vpn: vpn, java: java, config: config, mmd: mmd, ai: aiChat, bg: bg, cookies: cookies, path: userData };
+}
+
 
 // ---- 自定义主页: 系统信息 / AI CLI 会话 ----
 const chShells = new Map();
@@ -1247,6 +1327,10 @@ ipcMain.handle('vpn-open-dir', vpnWrap(async () => {
 /* ================= 截图工具 ================= */
 const SS_HOTKEY = 'CommandOrControl+Alt+Shift+S';
 const SS_HOTKEY_LABEL = 'Ctrl+Shift+Alt+S';
+let ssRegisteredHotkey = SS_HOTKEY;
+function ssHotkeyAccel(cfg) {
+    return String((cfg && cfg.hotkey) || SS_HOTKEY_LABEL).replace(/Ctrl/g, 'CommandOrControl').replace(/Meta/g, 'CommandOrControl');
+}
 let ssConfigMemo = null;
 let ssOverlays = [];
 let ssModeActive = false;
@@ -1337,12 +1421,13 @@ function ssDefaultDir() {
 }
 function ssLoadConfig() {
     if (ssConfigMemo) return ssConfigMemo;
-    const c = { hotkeyEnabled: true, saveDir: '' };
+    const c = { hotkeyEnabled: true, saveDir: '', hotkey: SS_HOTKEY_LABEL };
     try {
         const raw = JSON.parse(fs.readFileSync(ssConfigPath(), 'utf8'));
         if (raw && typeof raw === 'object') {
             if (typeof raw.hotkeyEnabled === 'boolean') c.hotkeyEnabled = raw.hotkeyEnabled;
             if (typeof raw.saveDir === 'string' && raw.saveDir.trim()) c.saveDir = raw.saveDir.trim();
+            if (typeof raw.hotkey === 'string' && /^[A-Za-z0-9+]+$/.test(raw.hotkey.trim())) c.hotkey = raw.hotkey.trim();
         }
     } catch (e) {}
     if (!c.saveDir) c.saveDir = ssDefaultDir();
@@ -1811,24 +1896,31 @@ async function startScreenshotMode(trigger, mode) {
 function ssReapplyHotkey() {
     try {
         const gs = require('electron').globalShortcut;
-        gs.unregister(SS_HOTKEY);
+        try { gs.unregister(SS_HOTKEY); } catch (e0) {}
+        if (ssRegisteredHotkey && ssRegisteredHotkey !== SS_HOTKEY) { try { gs.unregister(ssRegisteredHotkey); } catch (e1) {} }
         const cfg = ssLoadConfig();
+        const acc = ssHotkeyAccel(cfg);
+        ssRegisteredHotkey = acc;
         if (ssGlobalShortcutsOn && cfg && cfg.hotkeyEnabled) {
-            gs.register(SS_HOTKEY, () => { startScreenshotMode('hotkey').catch(function () {}); });
+            gs.register(acc, () => { startScreenshotMode('hotkey').catch(function () {}); });
         }
     } catch (e) {}
 }
 ipcMain.handle('screenshot-get-config', () => {
     const c = ssLoadConfig();
-    return { ok: true, hotkeyEnabled: !!c.hotkeyEnabled, saveDir: c.saveDir, hotkey: SS_HOTKEY_LABEL };
+    return { ok: true, hotkeyEnabled: !!c.hotkeyEnabled, saveDir: c.saveDir, hotkey: c.hotkey || SS_HOTKEY_LABEL };
 });
 ipcMain.handle('screenshot-set-config', (event, patch) => {
     const cur = ssLoadConfig();
     const next = Object.assign({}, cur);
     if (patch && typeof patch.hotkeyEnabled === 'boolean') next.hotkeyEnabled = patch.hotkeyEnabled;
+    if (patch && typeof patch.hotkey === 'string') {
+        const hk = patch.hotkey.trim().replace(/\s+/g, '');
+        if (hk && /^[A-Za-z0-9+]+$/.test(hk)) next.hotkey = hk;
+    }
     ssSaveConfig(next);
     ssReapplyHotkey();
-    return { ok: true, hotkeyEnabled: !!next.hotkeyEnabled, saveDir: next.saveDir };
+    return { ok: true, hotkeyEnabled: !!next.hotkeyEnabled, saveDir: next.saveDir, hotkey: next.hotkey || SS_HOTKEY_LABEL };
 });
 ipcMain.handle('screenshot-pick-dir', async () => {
     try {
@@ -3306,9 +3398,9 @@ ipcMain.handle('games-pick-exe', async () => {
     console.log('[main] games-pick-exe 调用');
     const { dialog } = require('electron');
     const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择可执行程序或快捷方式',
+        title: '选择文件或快捷方式',
         properties: ['openFile'],
-        filters: [{ name: '可执行程序或快捷方式', extensions: ['exe', 'lnk'] }]
+        filters: [{ name: '所有文件', extensions: ['*'] }]
     });
     console.log('[main] games-pick-exe 结果:', result.canceled ? '用户取消' : result.filePaths[0]);
     if (result.canceled || !result.filePaths.length) return null;
@@ -3437,13 +3529,18 @@ ipcMain.handle('games-resolve-lnk', async (event, filePath) => {
         const target = await resolveLnkTarget(filePath);
         if (!target) return null;
         try {
-            if (/\.exe$/i.test(target)) return { path: target, isDir: false };
-            // 文件夹快捷方式：目标为目录时返回该目录路径（点击时打开资源管理器）
-            if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return { path: target, isDir: true };
+            if (!fs.existsSync(target)) return null;
+            var isDir = false;
+            try { isDir = fs.statSync(target).isDirectory(); } catch (e2) {}
+            // 目标可为 exe、任意文件或文件夹（文件夹会在启动时用资源管理器打开）
+            return { path: target, isDir: isDir };
         } catch (e) {}
         return null;
     }
     return null;
+});
+ipcMain.handle('path-is-dir', (event, p) => {
+    try { return !!(typeof p === 'string' && p && fs.existsSync(p) && fs.statSync(p).isDirectory()); } catch (e) { return false; }
 });
 // 外部应用库：启动 exe（支持启动参数与 Windows Terminal 启动）
 ipcMain.handle('games-launch', async (event, cfg) => {
@@ -4466,6 +4563,110 @@ if (!gotTheLock) {
         }
     });
 
+    let trayPanelHideAt = 0;
+    function hideTrayPanel() {
+        try {
+            if (trayPanelWindow && !trayPanelWindow.isDestroyed() && trayPanelWindow.isVisible()) trayPanelWindow.hide();
+        } catch (e) {}
+        trayPanelHideAt = Date.now();
+    }
+    function showTrayPanel() {
+        try {
+            if (trayPanelWindow && !trayPanelWindow.isDestroyed() && trayPanelWindow.isVisible()) {
+                hideTrayPanel();
+                return;
+            }
+            // 点击托盘图标时窗口先因失焦隐藏，紧接着的 click 事件会再次触发；忽略这次误触发
+            if (Date.now() - trayPanelHideAt < 250) return;
+            if (!trayPanelWindow || trayPanelWindow.isDestroyed()) {
+                trayPanelWindow = new BrowserWindow({
+                    width: 300, height: 432, show: false, frame: false, resizable: false, movable: false,
+                    skipTaskbar: true, alwaysOnTop: true, transparent: true, hasShadow: false, roundedCorners: false,
+                    fullscreenable: false, minimizable: false, maximizable: false, backgroundColor: '#00000000',
+                    webPreferences: { preload: path.join(__dirname, 'tray-panel-preload.js'), contextIsolation: true, nodeIntegration: false }
+                });
+                trayPanelWindow.setSkipTaskbar(true);
+                try { trayPanelWindow.setAlwaysOnTop(true, 'pop-up-menu'); } catch (e) {}
+                trayPanelWindow.loadFile(path.join(__dirname, 'tray-panel.html'));
+                trayPanelWindow.on('blur', () => { hideTrayPanel(); });
+                trayPanelWindow.on('closed', () => { trayPanelWindow = null; });
+            }
+            const winW = 300, winH = 432;
+            let bx = 0, by = 0, bw = 0, bh = 0;
+            try { const b = tray.getBounds(); bx = b.x; by = b.y; bw = b.width; bh = b.height; } catch (e) {}
+            let wa = { x: 0, y: 0, width: 1280, height: 800 };
+            try {
+                const disp = screen.getDisplayNearestPoint({ x: Math.round(bx + bw / 2), y: Math.round(by + bh / 2) });
+                if (disp && disp.workArea) wa = disp.workArea;
+            } catch (e) {}
+            let x = Math.round(bx + bw / 2 - winW / 2);
+            let y = Math.round(by - winH - 6);
+            if (y < wa.y + 4) y = Math.round(by + bh + 6);
+            if (x < wa.x + 4) x = wa.x + 4;
+            if (x + winW > wa.x + wa.width - 4) x = wa.x + wa.width - winW - 4;
+            if (y + winH > wa.y + wa.height - 4) y = wa.y + wa.height - winH - 4;
+            trayPanelWindow.setBounds({ x: x, y: y, width: winW, height: winH });
+            trayPanelWindow.show();
+            trayPanelWindow.focus();
+            try { trayPanelWindow.webContents.send('tray-panel-show'); } catch (e) {}
+        } catch (e) { console.error('[tray-panel] 弹出失败:', e && e.message); }
+    }
+    if (!global.__trayPanelIpc) {
+        global.__trayPanelIpc = true;
+        ipcMain.on('tray-panel-hide', () => { hideTrayPanel(); });
+        ipcMain.on('tray-panel-height', (event, h) => {
+            try {
+                if (!trayPanelWindow || trayPanelWindow.isDestroyed()) return;
+                let nh = Math.max(360, Math.min(680, Math.round(Number(h) || 432)));
+                const b = trayPanelWindow.getBounds();
+                const bottom = b.y + b.height;
+                trayPanelWindow.setBounds({ x: b.x, y: bottom - nh, width: b.width, height: nh });
+            } catch (e) {}
+        });
+        ipcMain.on('tray-panel-open-main', () => {
+            try { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } } catch (e) {}
+            hideTrayPanel();
+        });
+        ipcMain.on('tray-panel-quit', () => { isQuitting = true; try { app.quit(); } catch (e) {} });
+        ipcMain.handle('tray-panel-state', () => ({
+            version: app.getVersion(),
+            alwaysOnTop: !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()),
+            clickThrough: !!clickThroughEnabled,
+            darkMode: !!darkMode
+        }));
+        ipcMain.handle('tray-panel-set-always-on-top', (event, flag) => {
+            const on = !!flag;
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.setAlwaysOnTop(on);
+                try { mainWindow.webContents.send('pin-state-changed', on); } catch (e) {}
+            }
+            return on;
+        });
+        ipcMain.handle('tray-panel-set-click-through', (event, flag) => {
+            clickThroughEnabled = !!flag;
+            saveClickThroughConfig(clickThroughEnabled);
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                if (clickThroughEnabled) mainWindow.setIgnoreMouseEvents(true, { forward: true });
+                else mainWindow.setIgnoreMouseEvents(false);
+                try { mainWindow.webContents.send('clickthrough-state-changed', clickThroughEnabled); } catch (e) {}
+            }
+            if (devPanelWindow && !devPanelWindow.isDestroyed()) {
+                try { devPanelWindow.webContents.send('clickthrough-state-changed', clickThroughEnabled); } catch (e) {}
+            }
+            return clickThroughEnabled;
+        });
+        ipcMain.handle('tray-panel-set-dark-mode', (event, flag) => {
+            darkMode = !!flag;
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                try { mainWindow.webContents.send('dark-mode-changed', darkMode); } catch (e) {}
+            }
+            if (devPanelWindow && !devPanelWindow.isDestroyed()) {
+                try { devPanelWindow.webContents.send('dark-mode-changed', darkMode); } catch (e) {}
+            }
+            return darkMode;
+        });
+    }
+
     function createTray() {
         if (tray) return;
         let trayIcon = null;
@@ -4492,12 +4693,8 @@ if (!gotTheLock) {
         tray = new Tray(trayIcon);
         tray.setToolTip('作业上传系统');
         updateTrayMenu();
-        tray.on('click', () => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                if (mainWindow.isVisible()) mainWindow.hide();
-                else mainWindow.show();
-            }
-        });
+        tray.on('click', () => { showTrayPanel(); });
+        tray.on('right-click', () => { showTrayPanel(); });
     }
 
     function updateTrayMenu() {
@@ -4532,7 +4729,7 @@ if (!gotTheLock) {
         });
         items.push({ type: 'separator' });
         items.push({ label: '退出', click: () => { isQuitting = true; app.quit(); } });
-        tray.setContextMenu(Menu.buildFromTemplate(items));
+        // 托盘已改为自定义卡片（tray-panel.html），不再设置原生右键菜单
     }
 
     let devPanelWindow = null;
@@ -7578,6 +7775,40 @@ if (process.argv.includes('--hidden')) {
         let browserHideShortcutEnabled = true;
         let fullscreenShortcutEnabled = true;
 
+        const shortcutsConfigPath = path.join(app.getPath('userData'), 'shortcuts.json');
+        function toDisplayShortcut(acc) { return String(acc || '').replace(/CommandOrControl/g, 'Ctrl'); }
+        function saveShortcutsConfig() {
+            try {
+                fs.writeFileSync(shortcutsConfigPath, JSON.stringify({
+                    globalKey: toDisplayShortcut(globalShortcutKey), globalEnabled: !!globalShortcutEnabled,
+                    devPanelKey: toDisplayShortcut(devPanelShortcutKey), devPanelEnabled: !!devPanelShortcutEnabled,
+                    extKey: toDisplayShortcut(extShortcutKey), extEnabled: !!extShortcutEnabled,
+                    alwaysOnTopKey: toDisplayShortcut(alwaysOnTopShortcutKey), alwaysOnTopEnabled: !!alwaysOnTopShortcutEnabled,
+                    browserHideKey: browserHideShortcutKey, browserHideEnabled: !!browserHideShortcutEnabled,
+                    opacityEnabled: !!opacityShortcutEnabled, darkModeEnabled: !!darkModeShortcutEnabled
+                }, null, 2), 'utf8');
+            } catch (e) {}
+        }
+        (function loadShortcutsConfig() {
+            try {
+                if (!fs.existsSync(shortcutsConfigPath)) return;
+                const raw = JSON.parse(fs.readFileSync(shortcutsConfigPath, 'utf8'));
+                if (!raw || typeof raw !== 'object') return;
+                if (typeof raw.globalKey === 'string' && raw.globalKey) globalShortcutKey = toAccelerator(raw.globalKey);
+                if (typeof raw.globalEnabled === 'boolean') { globalShortcutEnabled = raw.globalEnabled; ssGlobalShortcutsOn = raw.globalEnabled; }
+                if (typeof raw.devPanelKey === 'string' && raw.devPanelKey) devPanelShortcutKey = toAccelerator(raw.devPanelKey);
+                if (typeof raw.devPanelEnabled === 'boolean') devPanelShortcutEnabled = raw.devPanelEnabled;
+                if (typeof raw.extKey === 'string' && raw.extKey) extShortcutKey = toAccelerator(raw.extKey);
+                if (typeof raw.extEnabled === 'boolean') extShortcutEnabled = raw.extEnabled;
+                if (typeof raw.alwaysOnTopKey === 'string' && raw.alwaysOnTopKey) alwaysOnTopShortcutKey = toAccelerator(raw.alwaysOnTopKey);
+                if (typeof raw.alwaysOnTopEnabled === 'boolean') alwaysOnTopShortcutEnabled = raw.alwaysOnTopEnabled;
+                if (typeof raw.browserHideKey === 'string' && raw.browserHideKey) browserHideShortcutKey = raw.browserHideKey;
+                if (typeof raw.browserHideEnabled === 'boolean') browserHideShortcutEnabled = raw.browserHideEnabled;
+                if (typeof raw.opacityEnabled === 'boolean') opacityShortcutEnabled = raw.opacityEnabled;
+                if (typeof raw.darkModeEnabled === 'boolean') darkModeShortcutEnabled = raw.darkModeEnabled;
+            } catch (e) {}
+        })();
+
         function toAccelerator(display) {
             return display.replace(/Ctrl/g, 'CommandOrControl').replace(/Meta/g, 'CommandOrControl');
         }
@@ -7653,12 +7884,17 @@ if (process.argv.includes('--hidden')) {
                     }
                 });
             }
-            if (globalShortcutEnabled && ssLoadConfig().hotkeyEnabled) {
-                try {
-                    globalShortcut.register(SS_HOTKEY, () => {
-                        startScreenshotMode('hotkey').catch(function () {});
-                    });
-                } catch (e) {}
+            {
+                const ssCfg = ssLoadConfig();
+                if (globalShortcutEnabled && ssCfg.hotkeyEnabled) {
+                    try {
+                        const acc = ssHotkeyAccel(ssCfg);
+                        ssRegisteredHotkey = acc;
+                        globalShortcut.register(acc, () => {
+                            startScreenshotMode('hotkey').catch(function () {});
+                        });
+                    } catch (e) {}
+                }
             }
         }
         function unregisterAllShortcuts() {
@@ -7682,44 +7918,62 @@ if (process.argv.includes('--hidden')) {
         ipcMain.on('set-global-shortcut-enabled', (event, enable) => {
             globalShortcutEnabled = enable;
             ssGlobalShortcutsOn = !!enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-global-shortcut-key', (event, shortcut) => {
-            globalShortcutKey = toAccelerator(shortcut);
+            if (shortcut) globalShortcutKey = toAccelerator(shortcut);
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-dev-panel-shortcut-enabled', (event, enable) => {
             devPanelShortcutEnabled = enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-dev-panel-shortcut-key', (event, shortcut) => {
-            devPanelShortcutKey = toAccelerator(shortcut);
+            if (shortcut) devPanelShortcutKey = toAccelerator(shortcut);
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-ext-shortcut-enabled', (event, enable) => {
             extShortcutEnabled = enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-ext-shortcut-key', (event, shortcut) => {
-            extShortcutKey = toAccelerator(shortcut);
+            if (shortcut) extShortcutKey = toAccelerator(shortcut);
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-always-on-top-shortcut-enabled', (event, enable) => {
             alwaysOnTopShortcutEnabled = enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-always-on-top-shortcut-key', (event, shortcut) => {
-            alwaysOnTopShortcutKey = toAccelerator(shortcut);
+            if (shortcut) alwaysOnTopShortcutKey = toAccelerator(shortcut);
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-browser-hide-shortcut-enabled', (event, enable) => {
             browserHideShortcutEnabled = enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.on('set-browser-hide-shortcut-key', (event, shortcut) => {
-            browserHideShortcutKey = shortcut;
+            if (shortcut) browserHideShortcutKey = shortcut;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
+        ipcMain.handle('shortcuts-get-config', () => ({
+            globalKey: toDisplayShortcut(globalShortcutKey), globalEnabled: !!globalShortcutEnabled,
+            devPanelKey: toDisplayShortcut(devPanelShortcutKey), devPanelEnabled: !!devPanelShortcutEnabled,
+            extKey: toDisplayShortcut(extShortcutKey), extEnabled: !!extShortcutEnabled,
+            alwaysOnTopKey: toDisplayShortcut(alwaysOnTopShortcutKey), alwaysOnTopEnabled: !!alwaysOnTopShortcutEnabled,
+            browserHideKey: browserHideShortcutKey, browserHideEnabled: !!browserHideShortcutEnabled,
+            opacityEnabled: !!opacityShortcutEnabled, darkModeEnabled: !!darkModeShortcutEnabled
+        }));
         ipcMain.on('set-custom-ua', (event, ua) => {
             const uaStr = ua || '';
             session.defaultSession.setUserAgent(uaStr);
@@ -7727,6 +7981,7 @@ if (process.argv.includes('--hidden')) {
         });
         ipcMain.on('set-opacity-shortcut-enabled', (event, enable) => {
             opacityShortcutEnabled = enable;
+            saveShortcutsConfig();
             registerAllShortcuts();
         });
         ipcMain.handle('get-opacity-shortcut-enabled', () => {

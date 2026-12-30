@@ -21,6 +21,7 @@
     loading: false,
     capturing: false,
     hotkeyEnabled: true,
+    hotkey: 'Ctrl+Shift+Alt+S',
     saveDir: '',
     last: null,
     listenerBound: false
@@ -38,9 +39,9 @@
           '</div>' +
           '<div class="ss-topbar-right">' +
             '<button type="button" class="ss-btn ss-btn-primary" id="ss-take-btn"><i class="fa-solid fa-camera"></i><span>立即截图</span></button>' +
-            '<div class="ss-hotkey-box" title="开启后可在任意程序下按快捷键开始截图">' +
+            '<div class="ss-hotkey-box" title="开启后可在任意程序下按快捷键开始截图；点击快捷键框可自定义快捷键">' +
               '<span class="ss-hotkey-label">启用快捷键进行截图</span>' +
-              '<span class="ss-kbd">Ctrl + Shift + Alt + S</span>' +
+              '<input type="text" id="ss-hotkey-input" class="ss-kbd ss-hotkey-input" value="' + esc(state.hotkey || 'Ctrl+Shift+Alt+S') + '" readonly title="点击设置截图快捷键">' +
               '<label class="switch ss-switch"><input type="checkbox" id="ss-hotkey-chk"><span class="slider"></span></label>' +
             '</div>' +
           '</div>' +
@@ -92,13 +93,53 @@
       api().screenshotSetConfig({ hotkeyEnabled: on }).then(function (r) {
         if (r && r.ok) {
           state.hotkeyEnabled = !!r.hotkeyEnabled;
-          toast(r.hotkeyEnabled ? '已启用快捷键 Ctrl+Shift+Alt+S' : '已关闭快捷键截图', 'success');
+          toast(r.hotkeyEnabled ? ('已启用快捷键 ' + (state.hotkey || 'Ctrl+Shift+Alt+S')) : '已关闭快捷键截图', 'success');
         } else {
           chk.checked = !on;
           toast((r && r.error) || '设置失败', 'error');
         }
       }).catch(function () { chk.checked = !on; toast('设置失败', 'error'); });
     });
+    var hkInput = el('ss-hotkey-input');
+    if (hkInput) {
+      hkInput.value = state.hotkey || 'Ctrl+Shift+Alt+S';
+      hkInput.addEventListener('focus', function () { this.value = ''; });
+      hkInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { this.blur(); return; }
+        e.preventDefault();
+        e.stopPropagation();
+        var parts = [];
+        if (e.ctrlKey) parts.push('Ctrl');
+        if (e.altKey) parts.push('Alt');
+        if (e.shiftKey) parts.push('Shift');
+        if (e.metaKey) parts.push('Meta');
+        var key = e.key;
+        if (key === 'Control' || key === 'Alt' || key === 'Shift' || key === 'Meta') return;
+        if (key.length === 1 || /^F\d+$/i.test(key)) {
+          parts.push(key.length === 1 ? key.toUpperCase() : key.toUpperCase());
+          this.value = parts.join('+');
+        }
+      });
+      hkInput.addEventListener('blur', function () {
+        var self = this;
+        var val = self.value.trim().replace(/\s+/g, '');
+        if (!val) { self.value = state.hotkey || 'Ctrl+Shift+Alt+S'; return; }
+        if (!api().screenshotSetConfig) return;
+        api().screenshotSetConfig({ hotkey: val }).then(function (r) {
+          if (r && r.ok) {
+            state.hotkey = r.hotkey || val;
+            self.value = state.hotkey;
+            toast('截图快捷键已设置为 ' + state.hotkey, 'success');
+          } else {
+            self.value = state.hotkey || 'Ctrl+Shift+Alt+S';
+            toast((r && r.error) || '设置快捷键失败', 'error');
+          }
+        }).catch(function () {
+          self.value = state.hotkey || 'Ctrl+Shift+Alt+S';
+          toast('设置快捷键失败', 'error');
+        });
+      });
+    }
     var dirBtn = el('ss-dir-btn');
     if (dirBtn) dirBtn.addEventListener('click', function () {
       if (!api().screenshotPickDir) return;
@@ -157,6 +198,7 @@
       if (!r || !r.ok) return;
       state.hotkeyEnabled = !!r.hotkeyEnabled;
       state.saveDir = r.saveDir || '';
+      if (r.hotkey) { state.hotkey = r.hotkey; var hki = el('ss-hotkey-input'); if (hki) hki.value = r.hotkey; }
       var chk = el('ss-hotkey-chk'); if (chk) chk.checked = !!r.hotkeyEnabled;
       var dt = el('ss-dir-text'); if (dt) dt.textContent = r.saveDir || '--';
     }).catch(function () {});

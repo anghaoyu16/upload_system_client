@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setEscHideEnabled: (enable) => ipcRenderer.send('set-esc-hide-enabled', enable),
     setGlobalShortcutEnabled: (enable) => ipcRenderer.send('set-global-shortcut-enabled', enable),
     setGlobalShortcutKey: (shortcut) => ipcRenderer.send('set-global-shortcut-key', shortcut),
+    getShortcutsConfig: () => ipcRenderer.invoke('shortcuts-get-config'),
 
     setZoomFactor: (factor) => ipcRenderer.send('set-zoom-factor', factor),
     getZoomFactor: () => ipcRenderer.invoke('get-zoom-factor'),
@@ -114,6 +115,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     gamesGetIcons: (filePath) => ipcRenderer.invoke('games-get-icons', filePath),
     gamesPickIcon: () => ipcRenderer.invoke('games-pick-icon'),
     gamesResolveLnk: (filePath) => ipcRenderer.invoke('games-resolve-lnk', filePath),
+    pathIsDir: (p) => ipcRenderer.invoke('path-is-dir', p),
     gamesLaunchExternal: (payload) => ipcRenderer.invoke('games-launch-external', payload),
 
     portCheck: (port) => ipcRenderer.invoke('port-check', port),
@@ -134,6 +136,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     removeBackground: () => ipcRenderer.invoke('remove-background'),
     getStorageDiskInfo: () => ipcRenderer.invoke('storage-get-disk'),
     getStorageUsage: () => ipcRenderer.invoke('storage-get-usage'),
+    getStorageDetail: () => ipcRenderer.invoke('storage-get-detail'),
+    getRuntimeInfo: () => ipcRenderer.invoke('get-runtime-info'),
     clearStorageCache: () => ipcRenderer.invoke('storage-clear-cache'),
     setBackgroundPlaybackRate: (rate) => ipcRenderer.send('set-background-playback-rate', rate),
     onLoadSavedBackground: (callback) => ipcRenderer.on('load-saved-background', (event, bgInfo) => callback(bgInfo)),
