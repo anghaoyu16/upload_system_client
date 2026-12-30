@@ -14,6 +14,13 @@ from flask import Flask, render_template, request, jsonify, send_from_directory,
 from werkzeug.utils import secure_filename
 import openpyxl
 
+# 加载学习通账号数据
+
+
+
+# 在启动时调用
+
+
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024 * 1024
@@ -26,9 +33,10 @@ def after_request(response):
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     return response
 
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+_CONFIG_FILE = os.path.join(_APP_DIR, 'config.json')
+_CONFIG_EXAMPLE_FILE = os.path.join(_APP_DIR, 'config.example.json')
 
-_CONFIG_FILE = os.path.join(os.path.dirname(__file__), 'config.json')
-_CONFIG_EXAMPLE_FILE = os.path.join(os.path.dirname(__file__), 'config.example.json')
 
 def load_server_config():
     for cfg_path in (_CONFIG_FILE, _CONFIG_EXAMPLE_FILE):
@@ -37,10 +45,11 @@ def load_server_config():
                 return json.load(f)
     return {}
 
+
 _server_cfg = load_server_config()
 AVAILABLE_BACKENDS = _server_cfg.get('backends', ['http://127.0.0.1'])
 
-BASE_DIR = _server_cfg.get('data_dir', os.path.join(os.path.dirname(__file__), 'data'))
+BASE_DIR = _server_cfg.get('data_dir', os.path.join(_APP_DIR, 'data'))
 WORK_BASE = os.path.join(BASE_DIR, 'file', 'work')
 RESOURCE_BASE = os.path.join(BASE_DIR, 'file', 'resource')
 USER_DATA_DIR = os.path.join(BASE_DIR, 'userdata')
@@ -49,7 +58,6 @@ PERMISSIONS_FILE = os.path.join(BASE_DIR, 'file', 'permissions.json')
 TOKEN_FILE = os.path.join(USER_DATA_DIR, 'tokens.json')
 UPLOAD_RECORDS_FILE = os.path.join(BASE_DIR, 'file', 'upload_records.json')
 NOTIFICATION_FILE = os.path.join(USER_DATA_DIR, 'notifications.json')
-
 os.makedirs(USER_DATA_DIR, exist_ok=True)
 os.makedirs(AVATAR_DIR, exist_ok=True)
 os.makedirs(WORK_BASE, exist_ok=True)
@@ -88,14 +96,15 @@ def invalidate_cache(filepath):
 LEARNING_DATA = {}
 def load_learning_data():
     xxt_filename = _server_cfg.get('xxt_excel_filename', '')
-    excel_path = os.path.join(os.path.dirname(__file__), 'file', 'xxt', xxt_filename)
-    if not os.path.exists(excel_path):
-        print(f"学习通数据文件不存在: {excel_path}")
+    excel_path = os.path.join(_APP_DIR, 'file', 'xxt', xxt_filename)
+    if not xxt_filename or not os.path.exists(excel_path):
+        print(f"学习通数据文件不存在: {excel_path}（请在 config.json 中配置 xxt_excel_filename）")
         return
     try:
         wb = openpyxl.load_workbook(excel_path, data_only=True)
         ws = wb.active
         for row in ws.iter_rows(min_row=2, max_row=44, values_only=True):
+            # 假设 E列=账号，F列=姓名，G列=密码
             account = row[4] if row[4] else ''
             name = row[5] if row[5] else ''
             pwd = row[6] if row[6] else _server_cfg.get('xxt_default_password', '')
@@ -761,10 +770,6 @@ def rename_item():
     return jsonify({'success': True})
 
 # ---------- 首页 ----------
-@app.route('/')
-def index():
-    return render_template('index.html')
-
 @app.route('/favicon.ico')
 def favicon():
     return send_from_directory(BASE_DIR, 'favicon.ico')
@@ -1571,6 +1576,684 @@ def api_homework_statistics_download():
     if not is_safe_path(STATS_TMP_DIR, full) or not os.path.isfile(full):
         return jsonify({'error': '文件不存在'}), 404
     return send_file(full, as_attachment=True, download_name=filename)
+
+# ==================== 收集表 ====================
+import io as _survey_io
+
+SURVEY_DIR = os.path.join(BASE_DIR, 'survey')
+SURVEY_TASKS_FILE = os.path.join(SURVEY_DIR, 'tasks.json')
+SURVEY_NAME_QID = 'name'
+SURVEY_NAME_LABEL = '请填写你的真实姓名（确认你的名字，防止误填）'
+_survey_lock = threading.Lock()
+
+
+def _survey_now_ms():
+    return int(time.time() * 1000)
+
+
+def _survey_safe_name(name):
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]', '_', str(name or '')).strip().strip('.')
+    return s[:60]
+
+
+def _survey_load_tasks():
+    try:
+        if os.path.exists(SURVEY_TASKS_FILE):
+            with open(SURVEY_TASKS_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return data
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _survey_save_tasks(tasks):
+    os.makedirs(SURVEY_DIR, exist_ok=True)
+    tmp = SURVEY_TASKS_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(tasks, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, SURVEY_TASKS_FILE)
+
+
+def _survey_task_dir(task):
+    return os.path.join(SURVEY_DIR, _survey_safe_name(task.get('name', '')))
+
+
+def _survey_read_subs(task):
+    d = _survey_task_dir(task)
+    p = os.path.join(d, _survey_safe_name(task.get('name', '')) + '.json')
+    try:
+        if os.path.exists(p):
+            with open(p, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _survey_write_subs(task, subs):
+    d = _survey_task_dir(task)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, _survey_safe_name(task.get('name', '')) + '.json')
+    tmp = p + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(subs, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+
+
+def _survey_roster():
+    if not CLASS_USER_XLSX or not os.path.exists(CLASS_USER_XLSX):
+        return []
+    try:
+        _cn, names, _ids = _read_class_users(CLASS_USER_XLSX)
+        out = []
+        for n in names:
+            n = str(n).strip()
+            if n and n not in out:
+                out.append(n)
+        return out
+    except Exception:
+        return []
+
+
+def _survey_auth_user():
+    token = request.headers.get('Authorization', '').replace('Bearer ', '').strip()
+    if not token:
+        token = request.args.get('token', '')
+    uid = validate_token(token) if token else None
+    if not uid:
+        return None
+    users = load_users()
+    return next((u for u in users if u['id'] == uid), None)
+
+
+def _survey_is_active(task, now=None):
+    if not task or task.get('ended'):
+        return False
+    if now is None:
+        now = _survey_now_ms()
+    try:
+        end_at = int(task.get('endAt') or 0)
+    except Exception:
+        end_at = 0
+    return end_at > 0 and now < end_at
+
+
+def _survey_public_task(t):
+    return {
+        'id': t.get('id', ''),
+        'name': t.get('name', ''),
+        'createdAt': t.get('createdAt', 0),
+        'endAt': t.get('endAt', 0),
+        'ended': bool(t.get('ended')),
+        'questions': t.get('questions', []),
+    }
+
+
+def _survey_build_questions(raw_questions):
+    """整理问题列表：固定姓名项在首位（不可移除），其余问题保留/分配 id"""
+    out = [{'id': SURVEY_NAME_QID, 'label': SURVEY_NAME_LABEL, 'required': True, 'fixed': True}]
+    seen = {SURVEY_NAME_QID}
+    if not isinstance(raw_questions, list):
+        return out
+    for item in raw_questions[:50]:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get('label', '')).replace('\r', ' ').replace('\n', ' ').strip()[:100]
+        if not label:
+            continue
+        qid = str(item.get('id', '')).strip()
+        if (not qid) or qid in seen or (not re.match(r'^[A-Za-z0-9_]{1,40}$', qid)):
+            qid = 'q_' + uuid.uuid4().hex[:10]
+        seen.add(qid)
+        out.append({'id': qid, 'label': label, 'required': bool(item.get('required', False))})
+    return out
+
+
+def _survey_clean_answers(questions, answers):
+    """单行化并校验必填，返回 (cleaned, error)"""
+    if not isinstance(answers, dict):
+        answers = {}
+    cleaned = {}
+    for q in questions:
+        v = answers.get(q.get('id'), '')
+        v = '' if v is None else str(v)
+        v = v.replace('\r', ' ').replace('\n', ' ').strip()[:200]
+        if q.get('required') and not v:
+            return None, '请填写：' + q.get('label', '')
+        cleaned[q.get('id', '')] = v
+    return cleaned, ''
+
+
+def _survey_fmt_time(ms):
+    try:
+        if not ms:
+            return ''
+        return time.strftime('%Y-%m-%d %H:%M', time.localtime(int(ms) / 1000))
+    except Exception:
+        return ''
+
+
+def _survey_require_admin():
+    user = _survey_auth_user()
+    if not user:
+        return None, (jsonify({'error': '未登录'}), 401)
+    if not user.get('is_developer'):
+        return None, (jsonify({'error': '无权限'}), 403)
+    return user, None
+
+
+@app.route('/api/survey/pending')
+def api_survey_pending():
+    user = _survey_auth_user()
+    if not user:
+        return jsonify({'error': '未登录'}), 401
+    me = str(user.get('real_name', '')).strip()
+    roster = _survey_roster()
+    tasks = []
+    in_roster = bool(me) and me in roster
+    now = _survey_now_ms()
+    for t in _survey_load_tasks():
+        if not _survey_is_active(t, now):
+            continue
+        item = _survey_public_task(t)
+        if in_roster:
+            subs = _survey_read_subs(t)
+            rec = subs.get(me)
+            item['filled'] = rec is not None
+            item['answers'] = (rec or {}).get('answers', {})
+            item['helpBy'] = (rec or {}).get('by', '') if (rec and rec.get('mode') == 'help') else ''
+        else:
+            item['filled'] = False
+            item['answers'] = {}
+            item['helpBy'] = ''
+        tasks.append(item)
+    tasks.sort(key=lambda x: x.get('createdAt', 0))
+    return jsonify({'tasks': tasks, 'me': me, 'inRoster': in_roster})
+
+
+@app.route('/api/survey/check_name')
+def api_survey_check_name():
+    user = _survey_auth_user()
+    if not user:
+        return jsonify({'error': '未登录'}), 401
+    task_id = str(request.args.get('taskId', ''))
+    name = str(request.args.get('name', '')).strip()
+    me = str(user.get('real_name', '')).strip()
+    if not name:
+        return jsonify({'exists': False, 'error': '请输入对方真实姓名'}), 400
+    if name == me:
+        return jsonify({'exists': True, 'error': '这是你自己的姓名，请直接填写'}), 400
+    roster = _survey_roster()
+    if name not in roster:
+        return jsonify({'exists': False, 'error': '名单中没有该用户，请检查姓名'}), 404
+    task = next((t for t in _survey_load_tasks() if str(t.get('id')) == task_id), None)
+    if not task:
+        return jsonify({'error': '收集表不存在'}), 404
+    if not _survey_is_active(task):
+        return jsonify({'error': '该收集表已结束'}), 400
+    subs = _survey_read_subs(task)
+    if name in subs:
+        return jsonify({'exists': True, 'filled': True, 'error': '该用户已经填写'}), 409
+    return jsonify({'exists': True, 'filled': False})
+
+
+@app.route('/api/survey/submit', methods=['POST'])
+def api_survey_submit():
+    user = _survey_auth_user()
+    if not user:
+        return jsonify({'error': '未登录'}), 401
+    data = request.get_json(silent=True) or {}
+    task_id = str(data.get('taskId', ''))
+    mode = 'help' if data.get('mode') == 'help' else 'self'
+    me = str(user.get('real_name', '')).strip()
+    roster = _survey_roster()
+    if mode == 'self' and me not in roster:
+        return jsonify({'error': '班级名单没有你的信息，无法自己填写'}), 403
+    target = str(data.get('targetName', '')).strip() if mode == 'help' else me
+    with _survey_lock:
+        task = next((t for t in _survey_load_tasks() if str(t.get('id')) == task_id), None)
+        if not task:
+            return jsonify({'error': '收集表不存在'}), 404
+        now = _survey_now_ms()
+        if not _survey_is_active(task, now):
+            return jsonify({'error': '该收集表已结束'}), 400
+        if mode == 'help':
+            if not target:
+                return jsonify({'error': '请填写对方真实姓名'}), 400
+            if target == me:
+                return jsonify({'error': '不能帮助自己填写'}), 400
+            if target not in roster:
+                return jsonify({'error': '名单中没有该用户'}), 404
+        subs = _survey_read_subs(task)
+        if mode == 'help' and target in subs:
+            return jsonify({'error': '该用户已经填写'}), 409
+        questions = task.get('questions', [])
+        cleaned, err = _survey_clean_answers(questions, data.get('answers'))
+        if err:
+            return jsonify({'error': err}), 400
+        if str(cleaned.get(SURVEY_NAME_QID, '')).strip() != target:
+            side = '对方' if mode == 'help' else '当前账号'
+            return jsonify({'error': '真实姓名与' + side + '不一致，请确认后重试'}), 400
+        old = subs.get(target) or {}
+        subs[target] = {
+            'answers': cleaned,
+            'firstAt': old.get('firstAt') or now,
+            'updatedAt': now,
+            'mode': mode,
+            'by': me,
+        }
+        _survey_write_subs(task, subs)
+    return jsonify({'success': True})
+
+
+@app.route('/api/survey/admin/list')
+def api_survey_admin_list():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    roster = _survey_roster()
+    total = len(roster)
+    now = _survey_now_ms()
+    out = []
+    for t in _survey_load_tasks():
+        subs = _survey_read_subs(t)
+        filled = sum(1 for n in roster if n in subs)
+        item = _survey_public_task(t)
+        item['filledCount'] = filled
+        item['total'] = total
+        item['active'] = _survey_is_active(t, now)
+        out.append(item)
+    out.sort(key=lambda x: (0 if x['active'] else 1, -x.get('createdAt', 0)))
+    return jsonify({'tasks': out, 'total': total})
+
+
+@app.route('/api/survey/admin/create', methods=['POST'])
+def api_survey_admin_create():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name', '')).replace('\r', ' ').replace('\n', ' ').strip()[:60]
+    if not name:
+        return jsonify({'error': '请填写收集表名称'}), 400
+    if not _survey_safe_name(name):
+        return jsonify({'error': '收集表名称包含非法字符'}), 400
+    try:
+        end_at = int(data.get('endAt') or 0)
+    except Exception:
+        end_at = 0
+    now = _survey_now_ms()
+    if end_at <= now:
+        return jsonify({'error': '结束时间必须晚于当前时间'}), 400
+    questions = _survey_build_questions(data.get('questions'))
+    with _survey_lock:
+        tasks = _survey_load_tasks()
+        if any(str(t.get('name', '')).strip() == name for t in tasks):
+            return jsonify({'error': '已存在同名收集表，请更换名称'}), 409
+        if os.path.exists(os.path.join(SURVEY_DIR, _survey_safe_name(name))):
+            return jsonify({'error': '同名文件夹已存在，请更换名称'}), 409
+        task = {
+            'id': uuid.uuid4().hex[:12],
+            'name': name,
+            'createdAt': now,
+            'endAt': end_at,
+            'ended': False,
+            'questions': questions,
+        }
+        tasks.append(task)
+        _survey_save_tasks(tasks)
+        os.makedirs(_survey_task_dir(task), exist_ok=True)
+    return jsonify({'success': True, 'task': _survey_public_task(task)})
+
+
+@app.route('/api/survey/admin/edit', methods=['POST'])
+def api_survey_admin_edit():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    task_id = str(data.get('id', ''))
+    with _survey_lock:
+        tasks = _survey_load_tasks()
+        task = next((t for t in tasks if str(t.get('id')) == task_id), None)
+        if not task:
+            return jsonify({'error': '收集表不存在'}), 404
+        name = str(data.get('name', task.get('name', ''))).replace('\r', ' ').replace('\n', ' ').strip()[:60]
+        if not name:
+            return jsonify({'error': '请填写收集表名称'}), 400
+        if not _survey_safe_name(name):
+            return jsonify({'error': '收集表名称包含非法字符'}), 400
+        try:
+            end_at = int(data.get('endAt') or task.get('endAt') or 0)
+        except Exception:
+            end_at = 0
+        if end_at <= 0:
+            return jsonify({'error': '请设置结束时间'}), 400
+        old_name = str(task.get('name', ''))
+        old_dir = _survey_task_dir(task)
+        probe = dict(task)
+        probe['name'] = name
+        new_dir = _survey_task_dir(probe)
+        need_move = os.path.abspath(old_dir) != os.path.abspath(new_dir)
+        if need_move and os.path.exists(new_dir):
+            return jsonify({'error': '同名文件夹已存在，请更换名称'}), 409
+        task['name'] = name
+        task['endAt'] = end_at
+        if 'questions' in data:
+            task['questions'] = _survey_build_questions(data.get('questions'))
+        # 重命名：同步迁移目录与其中的 json/xlsx 文件名
+        if need_move:
+            try:
+                if os.path.isdir(old_dir):
+                    os.rename(old_dir, new_dir)
+                old_base = _survey_safe_name(old_name)
+                new_base = _survey_safe_name(name)
+                for ext in ('.json', '.xlsx'):
+                    op = os.path.join(new_dir, old_base + ext)
+                    np_ = os.path.join(new_dir, new_base + ext)
+                    if os.path.exists(op) and not os.path.exists(np_):
+                        os.rename(op, np_)
+            except OSError as e:
+                return jsonify({'error': '重命名收集表目录失败: ' + str(e)}), 500
+        _survey_save_tasks(tasks)
+    return jsonify({'success': True, 'task': _survey_public_task(task)})
+
+
+@app.route('/api/survey/admin/end', methods=['POST'])
+def api_survey_admin_end():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    task_id = str(data.get('id', ''))
+    with _survey_lock:
+        tasks = _survey_load_tasks()
+        task = next((t for t in tasks if str(t.get('id')) == task_id), None)
+        if not task:
+            return jsonify({'error': '收集表不存在'}), 404
+        task['ended'] = True
+        task['endedAt'] = _survey_now_ms()
+        _survey_save_tasks(tasks)
+    return jsonify({'success': True})
+
+
+@app.route('/api/survey/admin/view')
+def api_survey_admin_view():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    task_id = str(request.args.get('taskId', ''))
+    task = next((t for t in _survey_load_tasks() if str(t.get('id')) == task_id), None)
+    if not task:
+        return jsonify({'error': '收集表不存在'}), 404
+    roster = _survey_roster()
+    subs = _survey_read_subs(task)
+    questions = task.get('questions', [])
+    rows = []
+    filled = 0
+    for i, nm in enumerate(roster):
+        rec = subs.get(nm)
+        if rec:
+            filled += 1
+        ans = (rec or {}).get('answers', {})
+        rows.append({
+            'index': i + 1,
+            'name': nm,
+            'filled': bool(rec),
+            'answers': {q.get('id', ''): (str(ans.get(q.get('id', ''), '') or '') or (nm if q.get('id') == SURVEY_NAME_QID else '')) for q in questions},
+            'updatedAt': (rec or {}).get('updatedAt', 0),
+            'updatedAtText': _survey_fmt_time((rec or {}).get('updatedAt', 0)),
+        })
+    return jsonify({
+        'task': _survey_public_task(task),
+        'questions': questions,
+        'rows': rows,
+        'filledCount': filled,
+        'total': len(roster),
+    })
+
+
+@app.route('/api/survey/admin/download')
+def api_survey_admin_download():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    task_id = str(request.args.get('taskId', ''))
+    task = next((t for t in _survey_load_tasks() if str(t.get('id')) == task_id), None)
+    if not task:
+        return jsonify({'error': '收集表不存在'}), 404
+    roster = _survey_roster()
+    subs = _survey_read_subs(task)
+    questions = task.get('questions', [])
+    safe = _survey_safe_name(task.get('name', 'survey'))
+
+    from openpyxl.styles import Border, Side, Alignment, Font, PatternFill
+    fen = Font(name='黑体', size=11)
+    fen_b = Font(name='黑体', size=11, bold=True)
+    thin = Side(style='thin', color='999999')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    center = Alignment(horizontal='center', vertical='center')
+    left_al = Alignment(horizontal='left', vertical='center', wrap_text=True)
+    head_fill = PatternFill('solid', fgColor='FFDCE6F1')
+    filled_fill = PatternFill('solid', fgColor='FFE2EFDA')
+
+    wb = openpyxl.Workbook()
+    try:
+        wb._named_styles['Normal'].font = fen
+    except Exception:
+        pass
+    ws = wb.active
+    ws.title = '收集统计'
+
+    headers = ['序号'] + [('真实姓名' if q.get('id') == SURVEY_NAME_QID else q.get('label', '')) for q in questions] + ['填写状态', '提交时间']
+    ncols = len(headers)
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
+    c1 = ws.cell(row=1, column=1, value=str(task.get('name', '')) + '  统计表')
+    c1.font = Font(name='黑体', size=14, bold=True)
+    c1.alignment = center
+    for col in range(1, ncols + 1):
+        ws.cell(row=1, column=col).border = border
+
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
+    c2 = ws.cell(row=2, column=1, value='创建时间：' + _survey_fmt_time(task.get('createdAt', 0)) + '    结束时间：' + _survey_fmt_time(task.get('endAt', 0)) + '    已填写：' + str(sum(1 for n in roster if n in subs)) + '/' + str(len(roster)))
+    c2.font = fen
+    c2.alignment = left_al
+    for col in range(1, ncols + 1):
+        ws.cell(row=2, column=col).border = border
+
+    for ci, label in enumerate(headers, start=1):
+        cell = ws.cell(row=3, column=ci, value=label)
+        cell.font = fen_b
+        cell.alignment = center
+        cell.border = border
+        cell.fill = head_fill
+
+    r = 4
+    for i, nm in enumerate(roster):
+        rec = subs.get(nm)
+        ans = (rec or {}).get('answers', {})
+        vals = [i + 1] + [(str(ans.get(q.get('id', ''), '') or '') or (nm if q.get('id') == SURVEY_NAME_QID else '')) for q in questions] + [('已填写' if rec else '未填写'), _survey_fmt_time((rec or {}).get('updatedAt', 0))]
+        for ci, v in enumerate(vals, start=1):
+            cell = ws.cell(row=r, column=ci, value=v)
+            cell.font = fen
+            cell.border = border
+            cell.alignment = center if ci in (1, ncols - 1, ncols) else left_al
+            if rec:
+                cell.fill = filled_fill
+        r += 1
+
+    widths = [6] + [max(12, min(38, len(str(q.get('label', ''))) + 4)) for q in questions] + [10, 18]
+    from openpyxl.utils import get_column_letter
+    for ci, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(ci)].width = w
+    ws.freeze_panes = 'A4'
+
+    buf = _survey_io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name=safe + '.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+
+# ==================== 用户列表（开发者管理，80 端口，模仿 50 端口用户列表） ====================
+def _admin_users_safe():
+    out = []
+    for u in load_users():
+        uid = u.get('id', '')
+        out.append({
+            'id': uid,
+            'real_name': u.get('real_name', ''),
+            'nickname': u.get('nickname') or '',
+            'avatar_url': get_user_avatar_url(uid),
+            'is_developer': bool(u.get('is_developer', False)),
+        })
+    return out
+
+
+# ==================== 客户端设备状态上报 ====================
+DEVICES_FILE = os.path.join(USER_DATA_DIR, 'devices.json')
+
+
+def load_client_devices():
+    data = cached_read_json(DEVICES_FILE, default=dict)
+    return data if isinstance(data, dict) else {}
+
+
+@app.route('/api/client/report', methods=['POST'])
+def api_client_report():
+    user = _survey_auth_user()
+    if not user:
+        return jsonify({'error': '未登录'}), 401
+    data = request.get_json(silent=True) or {}
+    app_version = str(data.get('app_version') or '').strip()[:64]
+    computer_name = str(data.get('computer_name') or '').strip()[:128]
+    uid = str(user.get('id', ''))
+    devices = load_client_devices()
+    prev = devices.get(uid) or {}
+    devices[uid] = {
+        'app_version': app_version or str(prev.get('app_version') or ''),
+        'computer_name': computer_name or str(prev.get('computer_name') or ''),
+        'updated_at': int(time.time()),
+    }
+    try:
+        os.makedirs(USER_DATA_DIR, exist_ok=True)
+        with open(DEVICES_FILE, 'w', encoding='utf-8') as f:
+            json.dump(devices, f, ensure_ascii=False, indent=2)
+        invalidate_cache(DEVICES_FILE)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    return jsonify({'success': True})
+
+
+@app.route('/api/devices/status')
+def api_devices_status():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    devices = load_client_devices()
+    out = []
+    for u in load_users():
+        uid = str(u.get('id', ''))
+        dev = devices.get(uid) or {}
+        out.append({
+            'id': uid,
+            'real_name': u.get('real_name', '') or '',
+            'nickname': u.get('nickname') or '',
+            'app_version': str(dev.get('app_version') or ''),
+            'computer_name': str(dev.get('computer_name') or ''),
+            'updated_at': int(dev.get('updated_at') or 0),
+        })
+    try:
+        import locale
+        locale.setlocale(locale.LC_COLLATE, '')
+        out.sort(key=lambda x: locale.strxfrm((x.get('real_name') or x.get('nickname') or '').strip()))
+    except Exception:
+        out.sort(key=lambda x: (x.get('real_name') or x.get('nickname') or '').strip().lower())
+    return jsonify({'success': True, 'list': out})
+
+
+@app.route('/api/admin/users')
+def api_admin_users():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    return jsonify(_admin_users_safe())
+
+
+@app.route('/api/admin/update_user', methods=['POST'])
+def api_admin_update_user():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get('user_id', ''))
+    users = load_users()
+    target = next((u for u in users if str(u.get('id')) == user_id), None)
+    if not target:
+        return jsonify({'error': '用户不存在'}), 404
+    real_name = str(data.get('real_name', '')).strip() if data.get('real_name') is not None else ''
+    password = data.get('password') or ''
+    if real_name:
+        if any(str(u.get('real_name', '')).strip() == real_name and str(u.get('id')) != user_id for u in users):
+            return jsonify({'error': '真实姓名已存在'}), 400
+        target['real_name'] = real_name
+        if not target.get('nickname'):
+            target['nickname'] = real_name
+    if data.get('nickname') is not None:
+        target['nickname'] = str(data.get('nickname')).strip()[:40]
+    if password:
+        if len(str(password)) < 6:
+            return jsonify({'error': '密码长度至少 6 位'}), 400
+        salt, pwd_hash = hash_password(str(password))
+        target['salt'] = salt
+        target['password'] = pwd_hash
+    save_users(users)
+    return jsonify({'success': True})
+
+
+@app.route('/api/admin/users/<user_id>/developer', methods=['POST'])
+def api_admin_toggle_developer(user_id):
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    is_dev = bool(data.get('is_developer', False))
+    users = load_users()
+    target = next((u for u in users if str(u.get('id')) == str(user_id)), None)
+    if not target:
+        return jsonify({'error': '用户不存在'}), 404
+    target['is_developer'] = is_dev
+    save_users(users)
+    return jsonify({'success': True, 'is_developer': is_dev})
+
+
+@app.route('/api/admin/delete_user', methods=['POST'])
+def api_admin_delete_user():
+    user, err = _survey_require_admin()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get('user_id', ''))
+    if not user_id:
+        return jsonify({'error': '缺少用户ID'}), 400
+    users = load_users()
+    new_users = [u for u in users if str(u.get('id')) != user_id]
+    if len(new_users) == len(users):
+        return jsonify({'error': '用户不存在'}), 404
+    save_users(new_users)
+    try:
+        for fname in os.listdir(AVATAR_DIR):
+            if fname.startswith(user_id + '.'):
+                os.remove(os.path.join(AVATAR_DIR, fname))
+    except OSError:
+        pass
+    return jsonify({'success': True})
+
 
 if __name__ == '__main__':
     print("启动上传系统，端口 80")

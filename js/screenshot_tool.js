@@ -161,7 +161,7 @@
     if (copyBtn) copyBtn.addEventListener('click', function () {
       if (!state.last || !state.last.path || !api().screenshotCopyFile) return;
       api().screenshotCopyFile(state.last.path).then(function (r) {
-        if (r && r.ok) toast('已复制到剪贴板', 'success');
+        if (r && r.ok) toast('已复制图片文件到剪贴板，可直接粘贴到资源管理器', 'success');
         else toast((r && r.error) || '复制失败', 'error');
       }).catch(function () {});
     });

@@ -1493,13 +1493,34 @@ function ssNotifySystem(outPath, info) {
         n.show();
     } catch (e) {}
 }
+function copyFileToSystemClipboard(filePath) {
+    return new Promise((resolve) => {
+        try {
+            const p = String(filePath || '');
+            if (!p) return resolve({ ok: false, error: '路径无效' });
+            if (!fs.existsSync(p)) return resolve({ ok: false, error: '文件不存在' });
+            const escaped = p.replace(/'/g, "''");
+            const ps = "$ErrorActionPreference='SilentlyContinue'; Add-Type -AssemblyName System.Windows.Forms; " +
+                "$col = New-Object System.Collections.Specialized.StringCollection; " +
+                "[void]$col.Add('" + escaped + "'); " +
+                "$do = New-Object System.Windows.Forms.DataObject; $do.SetFileDropList($col); " +
+                "$ms = New-Object System.IO.MemoryStream; $bw = New-Object System.IO.BinaryWriter($ms); $bw.Write([uint32]5); $bw.Flush(); $ms.Position = 0; " +
+                "$do.SetData('Preferred DropEffect', $false, $ms); " +
+                "for ($i = 0; $i -lt 12; $i++) { try { [System.Windows.Forms.Clipboard]::SetDataObject($do, $true); exit 0 } catch { Start-Sleep -Milliseconds 100 } }; exit 1";
+            execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { timeout: 10000, windowsHide: true }, (err) => {
+                if (err) return resolve({ ok: false, error: '复制文件到剪贴板失败' });
+                resolve({ ok: true });
+            });
+        } catch (e) { resolve({ ok: false, error: (e && e.message) || String(e) }); }
+    });
+}
 function ssFinishCapture(outPath, extra) {
     let stat = {};
     try { stat = fs.statSync(outPath); } catch (e) {}
     let img = null;
     try { img = nativeImage.createFromPath(outPath); } catch (e) {}
     const size = img && !img.isEmpty() ? img.getSize() : { width: 0, height: 0 };
-    try { if (img && !img.isEmpty()) clipboard.writeImage(img); } catch (e) {}
+    try { copyFileToSystemClipboard(outPath).catch(function () {}); } catch (e) {}
     const info = {
         ok: true, path: outPath, name: path.basename(outPath), dir: path.dirname(outPath),
         width: size.width, height: size.height, size: stat.size || 0,
@@ -1938,13 +1959,7 @@ ipcMain.handle('screenshot-open-dir', async () => {
     try { await shell.openPath(c.saveDir); } catch (e) {}
     return { ok: true, dir: c.saveDir };
 });
-ipcMain.handle('screenshot-copy-file', (event, filePath) => {
-    try {
-        const img = nativeImage.createFromPath(String(filePath || ''));
-        if (img && !img.isEmpty()) { clipboard.writeImage(img); return { ok: true }; }
-        return { ok: false, error: '无法读取图片' };
-    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
-});
+ipcMain.handle('screenshot-copy-file', (event, filePath) => copyFileToSystemClipboard(filePath));
 ipcMain.handle('screenshot-start', async () => startScreenshotMode('ui'));
 ipcMain.handle('screenshot-capture-window', async (event, payload) => {
     payload = payload || {};
@@ -2840,6 +2855,15 @@ ipcMain.handle('image-editor-pick', async () => {
         });
         if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
         return openImageEditorWindow({ path: r.filePaths[0], mode: 'file' });
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('image-editor-open-path', async (event, filePath) => {
+    try {
+        const p = String(filePath || '');
+        if (!p) return { ok: false, error: '路径无效' };
+        if (!fs.existsSync(p)) return { ok: false, error: '文件不存在' };
+        if (!/\.(png|jpe?g|webp|bmp|gif|ico)$/i.test(p)) return { ok: false, error: '不支持的图片格式' };
+        return openImageEditorWindow({ path: p, mode: 'file' });
     } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
 });
 ipcMain.handle('image-editor-get-source', () => {

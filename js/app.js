@@ -14763,6 +14763,17 @@
       });
     });
   });
+  var fvEditBtn = $('file-viewer-edit');
+  if (fvEditBtn) fvEditBtn.addEventListener('click', function() {
+    if (!fileViewerCurrentPath) { showToast('提示', '暂无图片可编辑', 'info'); return; }
+    if (window.electronAPI && window.electronAPI.imageEditorOpenPath) {
+      window.electronAPI.imageEditorOpenPath(fileViewerCurrentPath).then(function(r) {
+        if (r && r.ok === false) showToast('无法编辑', r.error || '打开图片编辑器失败', 'error', 4000);
+      }).catch(function(e) { showToast('无法编辑', (e && e.message) || '打开图片编辑器失败', 'error', 4000); });
+    } else {
+      showToast('错误', 'API 不可用', 'error');
+    }
+  });
   var fvCloseBtn = $('file-viewer-close');
   if (fvCloseBtn) {
     fvCloseBtn.addEventListener('click', function() {

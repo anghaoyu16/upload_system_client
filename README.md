@@ -98,7 +98,7 @@
   <tr>
     <td align="center" width="50%" valign="top">
       <img src="markdown_img/a10.png" alt="图片查看器" width="380"><br>
-      <sub><b>图片查看器</b></sub>
+      <sub><b>图片查看器与编辑器</b></sub>
     </td>
     <td align="center" width="50%" valign="top">
       <img src="markdown_img/vp.png" alt="视频播放器" width="380"><br>
@@ -348,7 +348,6 @@ copy config.example.json config.json   # Windows
 cd server_python
 pip install flask openpyxl         # 首次需要
 python app.py                      # 主服务 → http://127.0.0.1:80
-python admin_app.py                # 管理后台 → http://127.0.0.1:50
 
 # 终端 2：启动客户端
 cd ..                              # 回到项目根目录
@@ -468,7 +467,6 @@ npm start                          # 启动 Electron 窗口
 ├── static/                  # 图标、字体、Cropper 等静态资源
 ├── server_python/
 │   ├── app.py               # Flask 主服务（端口 80）
-│   ├── admin_app.py         # Flask 管理后台（端口 50）
 │   ├── config.example.json  # 配置模板（可提交）
 │   ├── config.json          # 你的配置（不提交）
 │   ├── data/                # 运行时数据根目录（由 data_dir 决定，不提交）
@@ -579,7 +577,6 @@ pip install flask openpyxl werkzeug
 - 新增配置项请同步更新两个 `config.example.json`（根目录和 server_python/）
 - Python 服务端用 `app.py` 中的 `_server_cfg.get('key', default)` 读取配置
 - Electron 客户端通过 `preload.js` 的 `getClientConfig()` 读取根目录 `config.json`
-- 修改后端端口：改 `app.py` / `admin_app.py` 末尾的 `port=`，再同步修改两个 `config.json` 中的地址
 
 ---
 
