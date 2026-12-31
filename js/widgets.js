@@ -35,6 +35,8 @@
     var wcv = page.querySelector('#w-entry-convert');
     if (wcv) wcv.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
+    var wmusic = page.querySelector('#w-entry-music');
+    if (wmusic) wmusic.addEventListener('click', function () { if (window.openMusicSynth) window.openMusicSynth(); });
     var wss = page.querySelector('#w-entry-screenshot');
     if (wss) wss.addEventListener('click', function () { if (window.openScreenshotTool) window.openScreenshotTool(); });
     var wrs = page.querySelector('#w-entry-record');
@@ -404,6 +406,10 @@
           '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
           '<div class="widget-entry-name">图片编辑</div>' +
         '</div>' +
+        '<div class="widget-entry" id="w-entry-remote" data-w="remote">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-tower-broadcast"></i></div>' +
+          '<div class="widget-entry-name">远程协助</div>' +
+        '</div>' +
         '<div class="widget-entry" id="w-entry-notify" data-w="notify">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-bell"></i></div>' +
           '<div class="widget-entry-name">发送系统通知</div>' +
@@ -411,6 +417,10 @@
         '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-wave-square"></i></div>' +
           '<div class="widget-entry-name">音效合成器</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-music" data-w="music">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
+          '<div class="widget-entry-name">音乐合成器</div>' +
         '</div>' +
         '<div class="widget-entry" id="w-entry-calc" data-w="calc">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-calculator"></i></div>' +
@@ -434,6 +444,8 @@
         '</div>' +
       '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
+    var wmusic = page.querySelector('#w-entry-music');
+    if (wmusic) wmusic.addEventListener('click', function () { if (window.openMusicSynth) window.openMusicSynth(); });
     var wss = page.querySelector('#w-entry-screenshot');
     if (wss) wss.addEventListener('click', function () { if (window.openScreenshotTool) window.openScreenshotTool(); });
     var wrs = page.querySelector('#w-entry-record');
@@ -444,6 +456,8 @@
     });
     var wcv2 = page.querySelector('#w-entry-convert');
     if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
+    var wremote = page.querySelector('#w-entry-remote');
+    if (wremote) wremote.addEventListener('click', function () { if (window.openRemoteAssist) window.openRemoteAssist(); });
     var wnf = page.querySelector('#w-entry-notify');
     if (wnf) wnf.addEventListener('click', function () { if (window.openNotifyTool) window.openNotifyTool(); });
     var wcalc = page.querySelector('#w-entry-calc');

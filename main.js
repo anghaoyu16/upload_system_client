@@ -1071,7 +1071,12 @@ function getAppStorageDetail() {
             })(app.getAppPath());
         }
     } catch (e) {}
-    return { total: total, cache: cache, appFiles: appFiles, vpn: vpn, java: java, config: config, mmd: mmd, ai: aiChat, bg: bg, cookies: cookies, path: userData };
+    let ffmpegSize = 0;
+    try {
+        const toolsDirPath = path.join(userData, 'tools');
+        if (fs.existsSync(toolsDirPath)) ffmpegSize = getDirSizeSync(toolsDirPath);
+    } catch (e) {}
+    return { total: total, cache: cache, appFiles: appFiles, vpn: vpn, java: java, config: config, mmd: mmd, ai: aiChat, bg: bg, cookies: cookies, ffmpeg: ffmpegSize, path: userData };
 }
 
 
@@ -10436,3 +10441,509 @@ if (process.argv.includes('--hidden')) {
         }
     });
 }
+
+/* ==================== 远程协助（局域网轻量远程桌面） ==================== */
+const raDgram = require('dgram');
+const raNet = require('net');
+const RA_PORT = 1690;
+const RA_MAX_FPS = 8;
+
+let raServer = null;         // { code, udp, tcp, sock, clientAddr }
+let raClient = null;         // { sock, width, height, name, host }
+let raViewerWin = null;
+let raInputProc = null;
+let raCapture = null;
+let raCaptureActive = false;
+let raLastFrameAt = 0;
+let raVideoW = 0, raVideoH = 0;
+
+function raLocalIPs() {
+    const out = [];
+    try {
+        const ifs = os.networkInterfaces();
+        for (const k in ifs) {
+            const list = ifs[k] || [];
+            for (let i = 0; i < list.length; i++) {
+                const it = list[i];
+                if (it && (it.family === 'IPv4' || it.family === 4) && !it.internal && it.address && out.indexOf(it.address) < 0) out.push(it.address);
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+
+function raBroadcastAddrs() {
+    const out = ['255.255.255.255'];
+    try {
+        const ifs = os.networkInterfaces();
+        for (const k in ifs) {
+            const list = ifs[k] || [];
+            for (let i = 0; i < list.length; i++) {
+                const it = list[i];
+                if (!it || !(it.family === 'IPv4' || it.family === 4) || it.internal || !it.address || !it.netmask) continue;
+                const ip = it.address.split('.').map(Number);
+                const mask = it.netmask.split('.').map(Number);
+                if (ip.length !== 4 || mask.length !== 4 || ip.some(isNaN) || mask.some(isNaN)) continue;
+                const b = ip.map(function (v, idx) { return (v & mask[idx]) | (~mask[idx] & 255); }).join('.');
+                if (out.indexOf(b) < 0) out.push(b);
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+
+function raServerStatus() {
+    if (!raServer) return { running: false, code: '', connected: false, clientAddr: '' };
+    return { running: true, code: raServer.code, connected: !!(raServer.sock && !raServer.sock.destroyed), clientAddr: raServer.clientAddr || '' };
+}
+
+function raNotifyServerStatus() {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('remote-server-status', raServerStatus());
+    } catch (e) {}
+}
+
+function raStartCapture() {
+    if (raCaptureActive) return;
+    try {
+        const d = screen.getPrimaryDisplay();
+        const sf = d.scaleFactor || 1;
+        const w = Math.max(1, Math.round(d.size.width * sf));
+        const h = Math.max(1, Math.round(d.size.height * sf));
+        raVideoW = w;
+        raVideoH = h;
+        if (!raCapture) raCapture = require('./js/net_tools/remote_capture_native');
+        raCapture.setHandlers({
+            onFrame: function (fw, fh, raw) {
+                if (!raServer || !raServer.sock || raServer.sock.destroyed) return;
+                const now = Date.now();
+                if (now - raLastFrameAt < Math.floor(1000 / RA_MAX_FPS)) return;
+                raLastFrameAt = now;
+                let jpeg = null;
+                try {
+                    let img = nativeImage.createFromBitmap(raw, { width: fw, height: fh });
+                    if (fw > 1280) {
+                        const nh = Math.max(1, Math.round(fh * 1280 / fw));
+                        img = img.resize({ width: 1280, height: nh, quality: 'good' });
+                    }
+                    jpeg = img.toJPEG(55);
+                } catch (e) { return; }
+                if (!jpeg || !jpeg.length) return;
+                try {
+                    const hdr = Buffer.allocUnsafe(4);
+                    hdr.writeUInt32BE(jpeg.length, 0);
+                    raServer.sock.write(hdr);
+                    raServer.sock.write(jpeg);
+                } catch (e) {}
+            },
+            onExit: function () { raCaptureActive = false; }
+        });
+        const rect = { x: 0, y: 0, w: w, h: h };
+        if (raCapture.start(rect)) raCaptureActive = true;
+    } catch (e) { console.error('[RemoteAssist] capture start failed:', e); }
+}
+
+function raStopCapture() {
+    try { if (raCapture) raCapture.stop(); } catch (e) {}
+    raCaptureActive = false;
+}
+
+function raStartInput() {
+    if (raInputProc && raInputProc.exitCode == null) return;
+    try {
+        const ps = path.join(__dirname, 'remote_input.ps1');
+        if (!fs.existsSync(ps)) return;
+        const src = fs.readFileSync(ps, 'utf8');
+        const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from('\ufeff' + src, 'utf16le').toString('base64')];
+        const p = spawn('powershell.exe', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+        raInputProc = p;
+        p.on('exit', function () { if (raInputProc === p) raInputProc = null; });
+        p.on('error', function () { if (raInputProc === p) raInputProc = null; });
+    } catch (e) {}
+}
+
+function raStopInput() {
+    const p = raInputProc;
+    raInputProc = null;
+    if (!p) return;
+    try { if (p.stdin && !p.stdin.destroyed) { p.stdin.write('quit\n'); p.stdin.end(); } } catch (e) {}
+    setTimeout(function () { try { if (p.exitCode == null && !p.killed) p.kill(); } catch (e) {} }, 600);
+}
+
+function raHandleGuest(srv, sock) {
+    let buf = '';
+    let authed = false;
+    let attempts = 0;
+    sock.setNoDelay(true);
+    const hsTimer = setTimeout(function () { if (!authed) { try { sock.destroy(); } catch (e) {} } }, 6000);
+    function cleanup() {
+        clearTimeout(hsTimer);
+        if (raServer && raServer.sock === sock) {
+            raServer.sock = null;
+            raServer.clientAddr = '';
+            raStopCapture();
+            raStopInput();
+            raNotifyServerStatus();
+        }
+    }
+    sock.on('close', cleanup);
+    sock.on('error', function () { try { sock.destroy(); } catch (e) {} });
+    sock.on('data', function (d) {
+        buf += d.toString('utf8');
+        if (buf.length > 256 * 1024) { try { sock.destroy(); } catch (e) {} return; }
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx).trim();
+            buf = buf.slice(idx + 1);
+            if (!authed) {
+                attempts++;
+                let j = null;
+                try { j = JSON.parse(line); } catch (e) {}
+                if (attempts > 3 || !j || j.ra !== 'hello') {
+                    try { sock.write(JSON.stringify({ ra: 'err', msg: '协议错误' }) + '\n'); } catch (e) {}
+                    try { sock.end(); } catch (e) {}
+                    return;
+                }
+                if (String(j.code) !== srv.code) {
+                    try { sock.write(JSON.stringify({ ra: 'err', msg: '连接码错误' }) + '\n'); } catch (e) {}
+                    try { sock.end(); } catch (e) {}
+                    return;
+                }
+                if (srv.sock && !srv.sock.destroyed) {
+                    try { sock.write(JSON.stringify({ ra: 'err', msg: '已有控制端连接' }) + '\n'); } catch (e) {}
+                    try { sock.end(); } catch (e) {}
+                    return;
+                }
+                authed = true;
+                clearTimeout(hsTimer);
+                srv.sock = sock;
+                srv.clientAddr = (sock.remoteAddress || '').replace(/^::ffff:/, '');
+                let dw = 0, dh = 0;
+                try { const dd = screen.getPrimaryDisplay(); const sf = dd.scaleFactor || 1; dw = Math.round(dd.size.width * sf); dh = Math.round(dd.size.height * sf); } catch (e) {}
+                try { sock.write(JSON.stringify({ ra: 'ok', width: dw, height: dh, name: os.hostname() }) + '\n'); } catch (e) {}
+                raLastFrameAt = 0;
+                raStartCapture();
+                raStartInput();
+                raNotifyServerStatus();
+                continue;
+            }
+            if (line && /^[mbwk] /.test(line) && line.length < 100) {
+                try { if (raInputProc && raInputProc.stdin && !raInputProc.stdin.destroyed) raInputProc.stdin.write(line + '\n'); } catch (e) {}
+            }
+        }
+    });
+}
+
+function raServerStart() {
+    return new Promise(function (resolve) {
+        if (raServer) return resolve(Object.assign({ ok: true }, raServerStatus()));
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const srv = { code: code, udp: null, tcp: null, sock: null, clientAddr: '' };
+        let failed = false;
+        let udp = null, tcp = null;
+        function fail(msg) {
+            if (failed) return;
+            failed = true;
+            try { if (udp) udp.close(); } catch (e) {}
+            try { if (tcp) tcp.close(); } catch (e) {}
+            if (raServer === srv) raServer = null;
+            resolve({ ok: false, error: msg });
+        }
+        try {
+            udp = raDgram.createSocket({ type: 'udp4', reuseAddr: true });
+            udp.on('error', function (e) { fail(e && e.code === 'EADDRINUSE' ? '端口 1690 已被占用' : ((e && e.message) || 'UDP 启动失败')); });
+            udp.on('message', function (msg, rinfo) {
+                try {
+                    const j = JSON.parse(msg.toString('utf8'));
+                    if (j && j.ra === 'probe' && String(j.code) === code) {
+                        const out = Buffer.from(JSON.stringify({ ra: 'offer', code: code, name: os.hostname(), port: RA_PORT }));
+                        udp.send(out, rinfo.port, rinfo.address);
+                    }
+                } catch (e) {}
+            });
+            udp.bind(RA_PORT, '0.0.0.0', function () {
+                if (failed) return;
+                try { udp.setBroadcast(true); } catch (e) {}
+                try {
+                    tcp = raNet.createServer(function (sock) { raHandleGuest(srv, sock); });
+                    tcp.on('error', function (e) { fail(e && e.code === 'EADDRINUSE' ? '端口 1690 已被占用' : ((e && e.message) || 'TCP 启动失败')); });
+                    tcp.listen(RA_PORT, '0.0.0.0', function () {
+                        if (failed) return;
+                        srv.udp = udp;
+                        srv.tcp = tcp;
+                        raServer = srv;
+                        raNotifyServerStatus();
+                        resolve(Object.assign({ ok: true }, raServerStatus()));
+                    });
+                } catch (e) { fail((e && e.message) || 'TCP 启动失败'); }
+            });
+        } catch (e) { fail((e && e.message) || '启动服务端失败'); }
+    });
+}
+
+function raServerStop() {
+    const srv = raServer;
+    raServer = null;
+    if (srv) {
+        try { if (srv.sock) srv.sock.destroy(); } catch (e) {}
+        try { if (srv.tcp) srv.tcp.close(); } catch (e) {}
+        try { if (srv.udp) srv.udp.close(); } catch (e) {}
+    }
+    raStopCapture();
+    raStopInput();
+    raNotifyServerStatus();
+    return { ok: true };
+}
+
+function raDiscover(code, allowSelf) {
+    return new Promise(function (resolve, reject) {
+        const udp = raDgram.createSocket('udp4');
+        const locals = raLocalIPs();
+        let done = false;
+        const probe = Buffer.from(JSON.stringify({ ra: 'probe', code: code }));
+        function targets() {
+            const t = raBroadcastAddrs();
+            if (allowSelf) t.push('127.0.0.1');
+            return t;
+        }
+        function finish(err, res) {
+            if (done) return;
+            done = true;
+            clearInterval(iv);
+            clearTimeout(to);
+            try { udp.close(); } catch (e) {}
+            if (err) reject(new Error(err)); else resolve(res);
+        }
+        const iv = setInterval(function () {
+            targets().forEach(function (t) { try { udp.send(probe, RA_PORT, t); } catch (e) {} });
+        }, 350);
+        const to = setTimeout(function () { finish('未在局域网中找到该连接码对应的设备'); }, 2600);
+        udp.on('error', function (e) { finish((e && e.message) || '发现失败'); });
+        udp.on('message', function (msg, rinfo) {
+            try {
+                const j = JSON.parse(msg.toString('utf8'));
+                if (j && j.ra === 'offer' && String(j.code) === code) {
+                    if (!allowSelf && locals.indexOf(rinfo.address) >= 0) return;
+                    finish(null, { address: rinfo.address, port: j.port || RA_PORT, name: j.name || '' });
+                }
+            } catch (e) {}
+        });
+        udp.bind(0, function () {
+            try { udp.setBroadcast(true); } catch (e) {}
+            targets().forEach(function (t) { try { udp.send(probe, RA_PORT, t); } catch (e) {} });
+        });
+    });
+}
+
+function raViewerSendStatus(st) {
+    try { if (raViewerWin && !raViewerWin.isDestroyed()) raViewerWin.webContents.send('ra-viewer-status', st || 'disconnected'); } catch (e) {}
+}
+
+function raOpenViewer(found, width, height, name, isSelf) {
+    if (raViewerWin && !raViewerWin.isDestroyed()) { try { raViewerWin.close(); } catch (e) {} }
+    const win = new BrowserWindow({
+        width: Math.min(1400, Math.max(900, Math.round(width * 0.72))),
+        height: Math.min(900, Math.max(560, Math.round(height * 0.72))),
+        minWidth: 640, minHeight: 420,
+        title: '作业上传系统 · 远程协助', backgroundColor: '#0b0d12', show: false, frame: false, autoHideMenuBar: true,
+        webPreferences: { preload: path.join(__dirname, 'remote_viewer_preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+    });
+    raViewerWin = win;
+    try { win.setMenuBarVisibility(false); } catch (e) {}
+    win.once('ready-to-show', function () { try { if (!win.isDestroyed()) win.show(); } catch (e) {} });
+    win.on('closed', function () {
+        if (raViewerWin === win) raViewerWin = null;
+        if (raClient) {
+            const s = raClient.sock;
+            raClient = null;
+            try { if (s) s.destroy(); } catch (e) {}
+        }
+    });
+    win.webContents.on('did-finish-load', function () {
+        try { win.webContents.send('ra-viewer-init', { host: found.address, width: width, height: height, name: name || '', self: !!isSelf }); } catch (e) {}
+        try { win.webContents.send('ra-viewer-maximized', win.isMaximized() || win.isFullScreen()); } catch (e) {}
+    });
+    const raSendMaxState = function () {
+        try { if (!win.isDestroyed()) win.webContents.send('ra-viewer-maximized', win.isMaximized() || win.isFullScreen()); } catch (e) {}
+    };
+    try { win.on('maximize', raSendMaxState); win.on('unmaximize', raSendMaxState); win.on('enter-full-screen', raSendMaxState); win.on('leave-full-screen', raSendMaxState); } catch (e) {}
+    win.loadFile(path.join(__dirname, 'remote_viewer.html'));
+}
+
+function raClientCleanup() {
+    if (raViewerWin && !raViewerWin.isDestroyed()) { try { raViewerWin.close(); } catch (e) {} }
+    if (raClient) {
+        const s = raClient.sock;
+        raClient = null;
+        try { if (s) s.destroy(); } catch (e) {}
+    }
+}
+
+function raClientConnect(code, opts) {
+    return new Promise(function (resolve) {
+        code = String(code || '').trim();
+        if (!/^\d{6}$/.test(code)) return resolve({ ok: false, error: '请输入 6 位数字连接码' });
+        raClientCleanup();
+        const allowSelf = !opts || opts.allowSelf !== false;
+        raDiscover(code, allowSelf).then(function (found) {
+            let sock = null;
+            let settled = false;
+            function fail(msg) {
+                if (settled) return;
+                settled = true;
+                try { if (sock) sock.destroy(); } catch (e) {}
+                resolve({ ok: false, error: msg });
+            }
+            try { sock = raNet.connect({ host: found.address, port: found.port }, function () { try { sock.write(JSON.stringify({ ra: 'hello', code: code }) + '\n'); } catch (e) {} }); }
+            catch (e) { return fail((e && e.message) || '连接失败'); }
+            sock.setNoDelay(true);
+            let buf = Buffer.alloc(0);
+            let handshook = false;
+            const timer = setTimeout(function () { if (!handshook) fail('连接超时'); }, 5000);
+            sock.on('error', function (e) {
+                clearTimeout(timer);
+                if (!handshook) fail((e && e.message) || '连接失败');
+                else raViewerSendStatus('disconnected');
+            });
+            sock.on('close', function () {
+                clearTimeout(timer);
+                if (raClient && raClient.sock === sock) {
+                    raClient = null;
+                    raViewerSendStatus('closed');
+                }
+            });
+            sock.on('data', function (d) {
+                buf = buf.length ? Buffer.concat([buf, d]) : d;
+                if (!handshook) {
+                    const nl = buf.indexOf(10);
+                    if (nl < 0) return;
+                    const line = buf.slice(0, nl).toString('utf8');
+                    buf = buf.slice(nl + 1);
+                    let j = null;
+                    try { j = JSON.parse(line); } catch (e) {}
+                    if (!j || j.ra !== 'ok') return fail((j && j.msg) || '连接被拒绝');
+                    handshook = true;
+                    settled = true;
+                    clearTimeout(timer);
+                    const isSelfConn = found.address === '127.0.0.1' || found.address === '::1' || raLocalIPs().indexOf(found.address) >= 0;
+                    raClient = { sock: sock, width: j.width || 0, height: j.height || 0, name: j.name || '', host: found.address, self: isSelfConn };
+                    raOpenViewer(found, j.width || 1280, j.height || 720, j.name || '', isSelfConn);
+                    resolve({ ok: true, width: j.width || 0, height: j.height || 0, name: j.name || '', host: found.address, self: isSelfConn });
+                    return;
+                }
+                while (buf.length >= 4) {
+                    const len = buf.readUInt32BE(0);
+                    if (!len || len > 32 * 1024 * 1024) { try { sock.destroy(); } catch (e) {} return; }
+                    if (buf.length < 4 + len) break;
+                    const jpeg = buf.slice(4, 4 + len);
+                    buf = buf.slice(4 + len);
+                    if (raViewerWin && !raViewerWin.isDestroyed()) {
+                        try { raViewerWin.webContents.send('ra-frame', jpeg); } catch (e) {}
+                    }
+                }
+            });
+        }).catch(function (e) { resolve({ ok: false, error: (e && e.message) || '未找到设备' }); });
+    });
+}
+
+ipcMain.handle('remote-server-start', function () { return raServerStart(); });
+ipcMain.handle('remote-server-stop', function () { return raServerStop(); });
+ipcMain.handle('remote-server-status', function () { return raServerStatus(); });
+ipcMain.handle('remote-client-connect', function (event, code, opts) { return raClientConnect(code, opts || {}); });
+ipcMain.handle('remote-client-status', function () { return raClient ? { connected: true, host: raClient.host || '', width: raClient.width || 0, height: raClient.height || 0 } : { connected: false }; });
+ipcMain.on('ra-viewer-input', function (event, ev) {
+    if (!raClient || raClient.self || !raClient.sock || raClient.sock.destroyed || !ev) return;
+    let line = '';
+    const t = String(ev.type || '');
+    if (t === 'm') {
+        const x = Math.max(0, Math.min(65535, Math.round(Number(ev.x) || 0)));
+        const y = Math.max(0, Math.min(65535, Math.round(Number(ev.y) || 0)));
+        line = 'm ' + x + ' ' + y + '\n';
+    } else if (t === 'b') {
+        line = 'b ' + (Math.max(0, Math.min(2, parseInt(ev.button, 10) || 0))) + ' ' + (ev.down ? 1 : 0) + '\n';
+    } else if (t === 'w') {
+        line = 'w ' + (Math.round(Number(ev.delta) || 0)) + '\n';
+    } else if (t === 'k') {
+        const vk = parseInt(ev.vk, 10) || 0;
+        if (vk > 0 && vk < 256) line = 'k ' + vk + ' ' + (ev.down ? 1 : 0) + '\n';
+    }
+    if (line) { try { raClient.sock.write(line); } catch (e) {} }
+});
+ipcMain.on('ra-viewer-disconnect', function () { raClientCleanup(); });
+ipcMain.on('ra-viewer-close', function () { raClientCleanup(); });
+ipcMain.on('ra-viewer-minimize', function () { try { if (raViewerWin && !raViewerWin.isDestroyed()) raViewerWin.minimize(); } catch (e) {} });
+ipcMain.on('ra-viewer-maximize', function () { try { if (raViewerWin && !raViewerWin.isDestroyed()) { if (raViewerWin.isMaximized()) raViewerWin.unmaximize(); else raViewerWin.maximize(); } } catch (e) {} });
+ipcMain.on('ra-viewer-fullscreen', function () { try { if (raViewerWin && !raViewerWin.isDestroyed()) raViewerWin.setFullScreen(!raViewerWin.isFullScreen()); } catch (e) {} });
+app.on('before-quit', function () {
+    try { raServerStop(); } catch (e) {}
+    try { raClientCleanup(); } catch (e) {}
+});
+
+/* ==================== 音乐合成器：音频/工程导出 ==================== */
+ipcMain.handle('music-export-audio', async (event, payload) => {
+    try {
+        payload = payload || {};
+        const fmt = ['wav', 'mp3', 'ogg', 'flac'].indexOf(payload.format) >= 0 ? payload.format : 'wav';
+        const name = String(payload.name || '音乐合成').replace(/[\\/:*?"<>|]/g, '_');
+        const sd = await dialog.showSaveDialog(mainWindow, {
+            title: '导出音频',
+            defaultPath: path.join(app.getPath('music'), name + '.' + fmt),
+            filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }]
+        });
+        if (sd.canceled || !sd.filePath) return { ok: false, canceled: true };
+        const buf = Buffer.from(payload.wav || new Uint8Array(0));
+        if (!buf.length) return { ok: false, error: '音频数据为空' };
+        if (fmt === 'wav') {
+            fs.writeFileSync(sd.filePath, buf);
+            return { ok: true, path: sd.filePath };
+        }
+        let ff = mediaConvert.resolveFfmpeg();
+        if (!ff) {
+            const dl = await mediaConvert.downloadFfmpeg();
+            ff = mediaConvert.resolveFfmpeg();
+            if (!ff) return { ok: false, needFfmpeg: true, error: (dl && dl.error) || 'ffmpeg 下载失败，请检查网络' };
+        }
+        const tmpDir = path.join(app.getPath('temp'), 'music-synth');
+        try { fs.mkdirSync(tmpDir, { recursive: true }); } catch (e) {}
+        const tmp = path.join(tmpDir, 'ms_' + Date.now() + '.wav');
+        fs.writeFileSync(tmp, buf);
+        const args = ['-y', '-i', tmp];
+        if (fmt === 'mp3') args.push('-vn', '-c:a', 'libmp3lame', '-b:a', '192k');
+        else if (fmt === 'ogg') args.push('-vn', '-c:a', 'libvorbis', '-q:a', '5');
+        else args.push('-vn', '-c:a', 'flac');
+        args.push(sd.filePath);
+        try {
+            await new Promise((resolve, reject) => {
+                execFile(ff, args, { windowsHide: true }, (err, so, se) => {
+                    if (err) reject(new Error(String(se || err.message || '').slice(-300))); else resolve();
+                });
+            });
+        } finally { try { fs.unlinkSync(tmp); } catch (e) {} }
+        return { ok: true, path: sd.filePath };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('music-export-project', async (event, payload) => {
+    try {
+        payload = payload || {};
+        const name = String(payload.name || '音乐工程').replace(/[\\/:*?"<>|]/g, '_');
+        const sd = await dialog.showSaveDialog(mainWindow, {
+            title: '导出工程文件',
+            defaultPath: path.join(app.getPath('documents'), name + '.msynth.json'),
+            filters: [{ name: '音乐工程 (*.json)', extensions: ['json'] }]
+        });
+        if (sd.canceled || !sd.filePath) return { ok: false, canceled: true };
+        fs.writeFileSync(sd.filePath, String(payload.jsonText || ''), 'utf8');
+        return { ok: true, path: sd.filePath };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.handle('music-import-project', async () => {
+    try {
+        const r = await dialog.showOpenDialog(mainWindow, {
+            title: '导入工程文件', properties: ['openFile'],
+            filters: [{ name: '音乐工程 (*.json)', extensions: ['json'] }]
+        });
+        if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+        const text = fs.readFileSync(r.filePaths[0], 'utf8');
+        return { ok: true, jsonText: text, path: r.filePaths[0] };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});

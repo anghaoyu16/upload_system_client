@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>作业上传系统 · 远程协助</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; user-select: none; }
+  body { display: flex; flex-direction: column; }
+  #top { height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; background: #161b24; color: #e8ecf4; -webkit-app-region: drag; box-sizing: border-box; }
+  #top .dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; flex: 0 0 auto; }
+  #top .dot.on { background: #22c55e; }
+  #top .title { font-size: 12px; font-weight: 700; flex: 0 0 auto; }
+  #info { font-size: 11px; color: #8b96a8; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 6px; }
+  #winbtns { display: flex; align-items: stretch; height: 100%; flex: 0 0 auto; -webkit-app-region: no-drag; }
+  #winbtns button { border: none; background: transparent; color: #fff; width: 36px; height: 100%; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 0; padding: 0; }
+  #winbtns button:hover { background: #3c3c42; color: #fff; }
+  #winbtns button.close:hover { background: #c42b1c; color: #fff; }
+  .mdl { font-family: 'Segoe MDL2 Assets'; font-size: 10px; line-height: 1; }
+  #stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; position: relative; }
+  #screen { max-width: 100%; max-height: 100%; display: block; outline: none; background: #000; cursor: default; }
+  #hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #7b8798; font-size: 13px; pointer-events: none; }
+</style>
+</head>
+<body>
+  <div id="top">
+    <span class="dot" id="dot"></span>
+    <span class="title">作业上传系统 · 远程协助</span>
+    <span id="info">大屏画面将在此显示</span>
+    <div id="winbtns">
+      <button type="button" id="btn-min" title="最小化"><span class="mdl">&#xE921;</span></button>
+      <button type="button" id="btn-max" title="最大化 / 还原"><span class="mdl">&#xE922;</span></button>
+      <button type="button" class="close" id="btn-close" title="断开并关闭"><span class="mdl">&#xE8BB;</span></button>
+    </div>
+  </div>
+  <div id="stage">
+    <canvas id="screen" tabindex="0"></canvas>
+    <div id="hint">等待远端画面…</div>
+  </div>
+  <script src="js/remote_viewer.js"></script>
+</body>
+</html>

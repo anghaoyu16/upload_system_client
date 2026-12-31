@@ -789,7 +789,7 @@ function syncContactsFromServer() {
       if (!units.some(function(u) { return u.fid && u.fid !== '-1'; }) && me && Array.isArray(me.unitConfigInfos)) {
         me.unitConfigInfos.forEach(function(c) {
           if (c && c.fid != null && String(c.fid)) {
-            units.push({ fid: String(c.fid), name: c.schoolname || (c.fid === '3415' ? '浙江东方职业技术学院' : '') || '我的单位', addressbookDataType: 0, sort: 0, userTimeStamp: '', userDeptTimeStamp: '', userDeptTimeAuxValue: '', deptMcode: '' });
+            units.push({ fid: String(c.fid), name: c.schoolname || (c.fid === '3415' ? '--' : '') || '我的单位', addressbookDataType: 0, sort: 0, userTimeStamp: '', userDeptTimeStamp: '', userDeptTimeAuxValue: '', deptMcode: '' });
           }
         });
       }

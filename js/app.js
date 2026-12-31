@@ -7383,7 +7383,7 @@
       var diskText = $('storage-disk-text');
       var disk = null;
       var clearBtn = $('storage-clear-btn');
-      var detailKeys = ['appfiles', 'cache', 'vpn', 'java', 'config', 'mmd', 'ai', 'bg', 'cookies'];
+      var detailKeys = ['appfiles', 'cache', 'vpn', 'java', 'config', 'mmd', 'ai', 'bg', 'cookies', 'ffmpeg'];
       var sliceMeta = [
         { key: 'appfiles', name: 'APP数据文件', color: '#4e8df5' },
         { key: 'cache', name: 'APP缓存', color: '#f5a623' },
@@ -7393,7 +7393,8 @@
         { key: 'mmd', name: 'MMD', color: '#2bb6c9' },
         { key: 'ai', name: 'AI对话', color: '#f27ba8' },
         { key: 'bg', name: '背景文件', color: '#c9a227' },
-        { key: 'cookies', name: 'Cookies', color: '#7c8fa6' }
+        { key: 'cookies', name: 'Cookies', color: '#7c8fa6' },
+        { key: 'ffmpeg', name: 'ffmpeg', color: '#22c55e' }
       ];
       var baseSize = '--', basePct = '--', baseSub = '--';
       var sliceInfo = {};
@@ -7426,7 +7427,10 @@
       }
       function renderPie(u) {
         if (!pie) return;
-        var vals = sliceMeta.map(function(m) { return { key: m.key, name: m.name, color: m.color, bytes: Math.max(0, (u && u[m.key]) || 0) }; });
+        var vals = sliceMeta.map(function(m) {
+          var bytes = m.key === 'appfiles' ? (u && u.appFiles) : (u && u[m.key]);
+          return { key: m.key, name: m.name, color: m.color, bytes: Math.max(0, bytes || 0) };
+        });
         var sum = vals.reduce(function(a, b) { return a + b.bytes; }, 0);
         var cx = 80, cy = 80, R = 64, r = 38;
         sliceInfo = {};
@@ -7509,6 +7513,7 @@
         setItem('ai', u.ai, total);
         setItem('bg', u.bg, total);
         setItem('cookies', u.cookies, total);
+        setItem('ffmpeg', u.ffmpeg, total);
         var appPct = (disk && disk.total > 0) ? (total / disk.total) * 100 : 0;
         if (sysAppArc && disk && disk.total > 0) sysAppArc.style.strokeDasharray = (appPct / 100 * C).toFixed(2) + ' ' + C.toFixed(2);
         baseSize = formatBytes(total);
@@ -15263,7 +15268,7 @@
   var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
   var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
   var showMinecraftTab = localStorage.getItem('showMinecraftTab') !== 'false';
-  var showWidgetsTab = localStorage.getItem('showWidgetsTab') === 'true';
+  var showWidgetsTab = localStorage.getItem('showWidgetsTab') !== 'false';
   var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') !== 'false';
   var showAppearanceTab = localStorage.getItem('showAppearanceTab') !== 'false';
   var showBrowserTab = localStorage.getItem('showBrowserTab') !== 'false';
@@ -15314,7 +15319,7 @@
     var enableSearchTab = localStorage.getItem('showSearchTab') === 'true';
     var showGamesTab = localStorage.getItem('showGamesTab') === 'true';
     var showMinecraftTab = localStorage.getItem('showMinecraftTab') !== 'false';
-    var showWidgetsTab = localStorage.getItem('showWidgetsTab') === 'true';
+    var showWidgetsTab = localStorage.getItem('showWidgetsTab') !== 'false';
     var showCustomHomeTab = localStorage.getItem('showCustomHomeTab') !== 'false';
     var showAppearanceTab = localStorage.getItem('showAppearanceTab') !== 'false';
     var showBrowserTab = localStorage.getItem('showBrowserTab') !== 'false';

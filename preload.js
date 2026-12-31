@@ -161,6 +161,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     openXxtWindow: () => ipcRenderer.invoke('open-xxt-window'),
 
+    // 远程协助（局域网）
+    remoteStartServer: () => ipcRenderer.invoke('remote-server-start'),
+    remoteStopServer: () => ipcRenderer.invoke('remote-server-stop'),
+    remoteServerStatus: () => ipcRenderer.invoke('remote-server-status'),
+    onRemoteServerStatus: (callback) => ipcRenderer.on('remote-server-status', (event, st) => callback(st)),
+    remoteConnect: (code, opts) => ipcRenderer.invoke('remote-client-connect', code, opts || {}),
+    remoteClientStatus: () => ipcRenderer.invoke('remote-client-status'),
+
+    // 音乐合成器：导出
+    musicExportAudio: (payload) => ipcRenderer.invoke('music-export-audio', payload),
+    musicExportProject: (jsonText, name) => ipcRenderer.invoke('music-export-project', { jsonText: jsonText, name: name }),
+    musicImportProject: () => ipcRenderer.invoke('music-import-project'),
+
     // 桌面分身（独立原生 RDP 窗口 + 后台服务）
     startChildSession: () => ipcRenderer.invoke('child-session-start'),
     getRdpStatus: () => ipcRenderer.invoke('child-session-status'),

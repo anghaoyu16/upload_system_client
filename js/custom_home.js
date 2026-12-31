@@ -819,7 +819,7 @@
         var i = 0, hasAny = false;
         function next() {
           if (i >= ids.length) {
-            setTimeout(chMusicPoll, hasAny ? 3000 : 1000);
+            setTimeout(chMusicPoll, 1000);
             return;
           }
           var wcId = ids[i++];
@@ -847,6 +847,12 @@
     var m = Math.floor(t / 60), s = Math.floor(t % 60);
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
+  var CH_MUSIC_FX = { none: '不使用效果', bars: '频谱柱', wave: '声波', pulse: '律动光晕', ring: '环形频谱' };
+  function chMusicFxOf(card) {
+    var sv = (card && chGridCards[card.dataset.cardId]) || {};
+    var fx = sv.musicFx || 'none';
+    return CH_MUSIC_FX[fx] ? fx : 'none';
+  }
   function chMakeMusicCard(cid, silent) {
     var grid = root();
     if (!grid) return;
@@ -868,6 +874,7 @@
     card.style.gridRow = row + ' / span ' + h;
     card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
     card.innerHTML =
+      '<canvas class="ch-music-fx"></canvas>' +
       '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-music"></i> 音乐播放器<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
       '<div class="ch-music-body">' +
         '<div class="ch-music-zoom"><div class="ch-music-inner">' +
@@ -885,6 +892,7 @@
           '</div>' +
         '</div></div>' +
       '</div>' +
+    '</div>' +
       '<i class="ch-resize-handle"></i>';
     function musCtrl(act, val) {
       var src = chMusicActiveSrc(card);
@@ -928,7 +936,7 @@
     if (!card.__msTimer) card.__msTimer = setInterval(function () {
       if (!document.getElementById('ch-card-' + cid)) { clearInterval(card.__msTimer); card.__msTimer = null; return; }
       chRenderMusicBody(card);
-    }, 2000);
+    }, 1000);
     if (!silent) toast('已添加 音乐播放器 卡片', '已添加卡片', 'success');
   }
   function chMusicActiveSrc(card) {
@@ -943,12 +951,13 @@
     if (!card) return;
     var srcList = chMusicSources();
     var sv = chGridCards[card.dataset.cardId] || {};
+    var prevIdx = sv.srcIdx;
     var idx = sv.srcIdx !== undefined ? sv.srcIdx : (srcList.length ? 0 : -1);
     if (srcList.length) { if (idx < 0 || idx >= srcList.length) idx = 0; }
     else { idx = -1; }
     sv.srcIdx = idx;
     chGridCards[card.dataset.cardId] = sv;
-    chGridSave();
+    if (prevIdx !== idx) chGridSave();
     var cover = card.querySelector('.ch-music-cover');
     var nameEl = card.querySelector('.ch-music-name');
     var fromEl = card.querySelector('.ch-music-from');
@@ -959,40 +968,237 @@
     var tog = card.querySelector('.ch-music-toggle');
     var src = srcList[idx];
     if (!src) {
-      if (cover) cover.innerHTML = '<i class="fa-solid fa-music"></i>';
-      if (nameEl) nameEl.textContent = '暂无正在播放的音频';
+      if (cover && cover.__cur !== '__icon__') { cover.innerHTML = '<i class="fa-solid fa-music"></i>'; cover.__cur = '__icon__'; }
+      if (nameEl && nameEl.__chMusicTxt !== '暂无正在播放的音频') { nameEl.__chMusicTxt = '暂无正在播放的音频'; nameEl.textContent = '暂无正在播放的音频'; }
       var dbg = (window._chMusicDbg && window._chMusicDbg.length) ? window._chMusicDbg.slice(0, 3).join(' | ') : '';
-      if (fromEl) fromEl.textContent = '打开任意浏览器页面播放音频即可捕获' + (dbg ? '  [调试] ' + dbg : '');
-      if (cntEl) cntEl.textContent = '';
+      var idleFrom = '打开任意浏览器页面播放音频即可捕获' + (dbg ? '  [调试] ' + dbg : '');
+      if (fromEl && fromEl.__chMusicFrom !== idleFrom) { fromEl.__chMusicFrom = idleFrom; fromEl.textContent = idleFrom; }
+      if (cntEl && cntEl.textContent) cntEl.textContent = '';
       if (curEl) curEl.textContent = '0:00';
       if (durEl) durEl.textContent = '0:00';
-      if (tog) tog.innerHTML = '<i class="fa-solid fa-play"></i>';
+      if (tog && tog.__chTog !== 'play') { tog.__chTog = 'play'; tog.innerHTML = '<i class="fa-solid fa-play"></i>'; }
       if (bar) bar.style.width = '0%';
+      chMusicFxTick(card, null);
       return;
     }
     var img = src.cover || src.image || '';
     if (cover) {
       if (!img) {
-        cover.innerHTML = '<i class="fa-solid fa-music"></i>';
-      } else {
+        if (cover.__cur !== '__icon__') { cover.innerHTML = '<i class="fa-solid fa-music"></i>'; cover.__cur = '__icon__'; }
+      } else if (cover.__cur !== img) {
         cover.innerHTML = '';
         var mi = document.createElement('img');
         mi.src = chEsc(img);
         mi.alt = '';
-        mi.onerror = function () { cover.innerHTML = '<i class="fa-solid fa-music"></i>'; };
+        mi.onerror = function () { cover.__cur = '__icon__'; cover.innerHTML = '<i class="fa-solid fa-music"></i>'; };
         cover.appendChild(mi);
+        cover.__cur = img;
       }
     }
-    if (nameEl) nameEl.textContent = src.title || '未知音乐';
-    if (fromEl) fromEl.textContent = src.pageTitle || '';
-    if (cntEl) { cntEl.textContent = srcList.length > 1 ? ((idx + 1) + '/' + srcList.length) : ''; }
+    var titleTxt = src.title || '未知音乐';
+    if (nameEl && nameEl.__chMusicTxt !== titleTxt) { nameEl.__chMusicTxt = titleTxt; nameEl.textContent = titleTxt; }
+    var fromTxt = src.pageTitle || '';
+    if (fromEl && fromEl.__chMusicFrom !== fromTxt) { fromEl.__chMusicFrom = fromTxt; fromEl.textContent = fromTxt; }
+    if (cntEl) { var cntTxt = srcList.length > 1 ? ((idx + 1) + '/' + srcList.length) : ''; if (cntEl.textContent !== cntTxt) cntEl.textContent = cntTxt; }
     var dur = src.duration || 0, cur = src.currentTime || 0;
     if (curEl) curEl.textContent = chMusicSec(cur);
     if (durEl) durEl.textContent = chMusicSec(dur);
     var pct = dur > 0 ? (cur / dur) * 100 : 0;
     if (pct > 100) pct = 100;
     if (bar) bar.style.width = pct.toFixed(2) + '%';
-    if (tog) tog.innerHTML = src.paused ? '<i class="fa-solid fa-play"></i>' : '<i class="fa-solid fa-pause"></i>';
+    if (tog) {
+      var togKey = src.paused ? 'play' : 'pause';
+      if (tog.__chTog !== togKey) { tog.__chTog = togKey; tog.innerHTML = src.paused ? '<i class="fa-solid fa-play"></i>' : '<i class="fa-solid fa-pause"></i>'; }
+    }
+    card.__fxHasSrc = true;
+    chMusicFxTick(card, src);
+  }
+  // ===== 音乐卡片音频背景效果 =====
+  function chMusicFxColor(card) {
+    var c = '';
+    try { c = getComputedStyle(card).getPropertyValue('--theme').trim(); } catch (e) {}
+    return c || '#2a5298';
+  }
+  function chMusicFxTick(card, src) {
+    if (!card) return;
+    var cv = card.querySelector('.ch-music-fx');
+    if (!cv) return;
+    var fx = chMusicFxOf(card);
+    card.__fxKind = fx;
+    if (card.classList) card.classList.toggle('ch-music-fx-ring', fx === 'ring');
+    if (fx === 'none') {
+      if (card.__fxRaf) { try { cancelAnimationFrame(card.__fxRaf); } catch (e0) {} card.__fxRaf = 0; }
+      card.__fxOn = false;
+      try { var ix = cv.getContext('2d'); if (ix) ix.clearRect(0, 0, cv.width, cv.height); } catch (e) {}
+      cv.style.display = 'none';
+      return;
+    }
+    cv.style.display = 'block';
+    card.__fxPlaying = !!(src && !src.paused);
+    if (!card.__fxOn) {
+      card.__fxOn = true;
+      var now0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      card.__fxPlayT = now0;
+      card.__fxT = 0;
+      card.__fxLastNow = 0;
+      card.__fxEnergy = card.__fxPlaying ? 0.45 : 0;
+      card.__fxBars = null;
+      card.__fxRing = null;
+      card.__fxDpr = Math.min(window.devicePixelRatio || 1, 2);
+      var self = card, cvs = cv;
+      var step = function (ts) {
+        if (!self.isConnected || !self.__fxOn) { self.__fxRaf = 0; return; }
+        chMusicFxFrame(self, cvs, ts || ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()));
+        self.__fxRaf = requestAnimationFrame(step);
+      };
+      card.__fxRaf = requestAnimationFrame(step);
+    }
+  }
+  function chMusicFxFrame(card, cv, now) {
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    var host = cv.parentNode || card;
+    var cvr0 = null;
+    try { cvr0 = cv.getBoundingClientRect(); } catch (e00) {}
+    var w = (cvr0 && cvr0.width) ? cvr0.width : (host.clientWidth || 0);
+    var h = (cvr0 && cvr0.height) ? cvr0.height : (host.clientHeight || 0);
+    if (!w || !h) return;
+    var dpr = card.__fxDpr || 1;
+    var tw = Math.max(1, Math.round(w * dpr)), th = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== tw || cv.height !== th) { cv.width = tw; cv.height = th; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!card.__fxColor || (now - (card.__fxColorT || 0)) > 1500) {
+      card.__fxColor = chMusicFxColor(card);
+      card.__fxColorT = now;
+    }
+    var col = card.__fxColor;
+    var dt = 0;
+    if (card.__fxLastNow) dt = (now - card.__fxLastNow) / 1000;
+    card.__fxLastNow = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.1) dt = 0.1;
+    if (card.__fxPlaying) card.__fxT = (card.__fxT || 0) + dt;
+    var t = card.__fxT || 0;
+    var tgtEn = card.__fxPlaying ? 1 : 0;
+    var en = card.__fxEnergy || 0;
+    en += (tgtEn - en) * (tgtEn > en ? 0.12 : 0.045);
+    if (!tgtEn && en < 0.004) en = 0;
+    card.__fxEnergy = en;
+    var kind = card.__fxKind || 'bars';
+    if (kind === 'bars') {
+      var n = 8;
+      var bars = card.__fxBars;
+      if (!bars || bars.length !== n) { bars = card.__fxBars = []; for (var q = 0; q < n; q++) bars.push(0); }
+      var gap = Math.max(4, w * 0.035);
+      var bw = Math.max(6, (w - gap * (n + 1)) / n);
+      var rr2 = Math.min(bw * 0.4, 10);
+      var beat = Math.max(0, Math.sin(t * Math.PI * 4));
+      beat = beat * beat;
+      var rects = [];
+      for (var i = 0; i < n; i++) {
+        var p = i / (n - 1);
+        var a1 = 0.5 + 0.5 * Math.sin(t * (1.7 + p * 2.3) + i * 0.85);
+        var a2 = 0.5 + 0.5 * Math.sin(t * (2.9 + p * 1.5) + i * 1.37 + 0.8);
+        var a3 = 0.5 + 0.5 * Math.sin(t * 0.85 + i * 0.42);
+        var tgt = (0.2 + 0.8 * a1 * a2 * (0.5 + 0.5 * a3)) * (1 - p * 0.42) * (0.7 + 0.3 * beat);
+        bars[i] += (tgt - bars[i]) * 0.18;
+        var vh = Math.max(2, bars[i] * en * h * 0.88);
+        rects.push([gap + i * (bw + gap), h - vh, bw, vh]);
+      }
+      ctx.fillStyle = col;
+      for (var i1 = 0; i1 < n; i1++) {
+        var rc1 = rects[i1];
+        ctx.globalAlpha = (0.22 + 0.68 * Math.min(1, bars[i1] * en * 1.15)) * (en > 0.01 ? 1 : 0.45);
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(rc1[0], rc1[1], rc1[2], rc1[3], rr2); else ctx.rect(rc1[0], rc1[1], rc1[2], rc1[3]);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'ring') {
+      var nR = 64;
+      var rb = card.__fxRing;
+      if (!rb || rb.length !== nR) { rb = card.__fxRing = []; for (var rq = 0; rq < nR; rq++) rb.push(0); }
+      var cx = w / 2, cy = h * 0.42, R0 = Math.min(w, h) * 0.26;
+      try {
+        var cvr2 = cv.getBoundingClientRect();
+        var coverEl = card.querySelector('.ch-music-cover');
+        var cr = coverEl ? coverEl.getBoundingClientRect() : null;
+        var zoomC = 1;
+        try {
+          var innerEl = card.querySelector('.ch-music-inner');
+          if (innerEl) zoomC = parseFloat(getComputedStyle(innerEl).zoom) || 1;
+        } catch (eZ2) {}
+        if (cr && cr.width > 4 && cvr2 && cvr2.width > 0) {
+          var crL = cr.left * zoomC, crT = cr.top * zoomC, crW = cr.width * zoomC, crH = cr.height * zoomC;
+          cx = crL + crW / 2 - cvr2.left;
+          cy = crT + crH / 2 - cvr2.top;
+          R0 = Math.min(crW, crH) / 2 + 4;
+        }
+      } catch (e2) {}
+      var maxLen = Math.max(8, Math.min(44, R0 * 1.4));
+      var beatR = Math.max(0, Math.sin(t * Math.PI * 4));
+      beatR = beatR * beatR;
+      ctx.strokeStyle = col;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 2;
+      for (var j = 0; j < nR; j++) {
+        var m = Math.min(j, nR - j);
+        var f = m / (nR / 2);
+        var baseR = 0.5 + 0.5 * Math.sin(t * (3.1 + (m % 12) * 0.42) + m * 0.8);
+        var modR = 0.5 + 0.5 * Math.sin(t * (5.2 + (m % 12) * 0.26) + m * 1.9 + 1.1);
+        var tgtR = (0.18 + 0.82 * baseR * modR) * (1 - f * 0.35) * (0.72 + 0.28 * beatR);
+        rb[j] += (tgtR - rb[j]) * 0.22;
+        var len = 1.5 + rb[j] * en * maxLen;
+        var ang = -Math.PI / 2 + (j / nR) * Math.PI * 2;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+        ctx.beginPath();
+        ctx.globalAlpha = 0.28 + 0.62 * Math.min(1, rb[j] * en * 1.15);
+        ctx.moveTo(cx + ca * R0, cy + sa * R0);
+        ctx.lineTo(cx + ca * (R0 + len), cy + sa * (R0 + len));
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'wave') {
+      ctx.lineCap = 'round';
+      var mid = h * 0.52;
+      for (var k = 0; k < 2; k++) {
+        ctx.beginPath();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = (k === 0 ? 0.55 : 0.3) * (0.25 + 0.75 * en);
+        ctx.lineWidth = k === 0 ? 2.2 : 1.4;
+        var amp = h * (0.16 - k * 0.04) * en;
+        var ph = t * (1.6 + k * 0.9) + k * 1.7;
+        var stepX = Math.max(4, w / 64);
+        for (var x2 = 0; x2 <= w + stepX; x2 += stepX) {
+          var u = Math.min(1, x2 / w);
+          var envU = Math.sin(u * Math.PI);
+          var y2 = mid + Math.sin(u * Math.PI * (3.2 + k * 1.3) + ph) * amp * (0.55 + 0.45 * envU * Math.sin(u * Math.PI * 1.6 + t * (1.3 + k * 0.5)));
+          if (x2 === 0) ctx.moveTo(x2, y2); else ctx.lineTo(x2, y2);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'pulse') {
+      var cx = w / 2, cy = h * 0.42;
+      var mr = Math.sqrt(w * w + h * h) * 0.5;
+      for (var r = 0; r < 4; r++) {
+        var ph2 = ((t * 0.32 + r / 4) % 1 + 1) % 1;
+        ctx.beginPath();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = (1 - ph2) * 0.55 * (0.3 + 0.7 * en);
+        ctx.lineWidth = 2;
+        ctx.arc(cx, cy, ph2 * mr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, mr * 0.8);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.22 * en;
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
   }
   function chMusicRefreshAll() {
     var grid = root();
@@ -3607,6 +3813,11 @@
       if (!evS0.events) { evS0.events = { enabled: false, list: {} }; chGridCards[cidEv0] = evS0; }
       calendarRow = '<div class="ch-config-row" style="justify-content:space-between;"><span>启用事件</span><label class="switch"><input type="checkbox" class="ch-cal-ev-sw"' + (evS0.events.enabled ? ' checked' : '') + '><span class="slider"></span></label></div>';
     }
+    var musicRow = '';
+    if (card.dataset.type === 'music') {
+      var mfxCur = chMusicFxOf(card);
+      musicRow = '<div class="ch-config-row"><span>音频背景效果</span><div class="ip-selector-w ch-music-fx-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + CH_MUSIC_FX[mfxCur] + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
+    }
     dlg.innerHTML =
       '<h3>' + title + '</h3>' +
       '<div class="ch-config-body">' +
@@ -3614,6 +3825,7 @@
         aiCfgRow +
         weatherRow +
         calendarRow +
+        musicRow +
         '<div class="ch-config-row"><span>卡片内容缩放</span><input type="range" min="25" max="200" step="5" class="ch-config-range"><span class="ch-config-val">100%</span></div>' +
         (card.dataset.type === 'browser' ? '<div class="ch-config-row"><span>浏览器网页缩放</span><input type="range" min="10" max="200" step="5" class="ch-config-brw-range"><span class="ch-config-brw-val">100%</span></div>' : '') +
       '</div>' +
@@ -3861,6 +4073,52 @@
         if (!ipw.contains(e.target) && !imenu.contains(e.target)) imenu.style.display = 'none';
       });
     }
+    var mfxw = dlg.querySelector('.ch-music-fx-ipw');
+    var mfxMenu = null;
+    if (mfxw) {
+      var mfxBtn = mfxw.querySelector('.ip-selector-btn');
+      mfxMenu = document.createElement('div');
+      mfxMenu.className = 'ip-selector-menu ch-cfg-float-menu';
+      mfxMenu.style.display = 'none';
+      for (var fxk in CH_MUSIC_FX) {
+        var fxo = document.createElement('div');
+        fxo.className = 'ip-selector-opt' + (fxk === chMusicFxOf(card) ? ' active' : '');
+        fxo.setAttribute('data-fx', fxk);
+        fxo.textContent = CH_MUSIC_FX[fxk];
+        mfxMenu.appendChild(fxo);
+      }
+      document.body.appendChild(mfxMenu);
+      mfxBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var r = mfxBtn.getBoundingClientRect();
+        mfxMenu.style.position = 'fixed';
+        mfxMenu.style.top = (r.bottom + 4) + 'px';
+        mfxMenu.style.left = r.left + 'px';
+        mfxMenu.style.width = Math.max(r.width, 120) + 'px';
+        mfxMenu.style.maxHeight = '200px';
+        mfxMenu.style.overflowY = 'auto';
+        mfxMenu.style.display = mfxMenu.style.display === 'none' ? 'block' : 'none';
+      });
+      mfxMenu.addEventListener('click', function (e) {
+        var opt = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
+        if (!opt) return;
+        var fv = opt.getAttribute('data-fx');
+        if (!CH_MUSIC_FX[fv]) return;
+        var cidFx = card.dataset.cardId || '';
+        var sFx = chGridCards[cidFx] || {};
+        sFx.musicFx = fv;
+        chGridCards[cidFx] = sFx;
+        chGridSave();
+        mfxBtn.querySelector('.ip-selector-val').textContent = CH_MUSIC_FX[fv];
+        var ofx = mfxMenu.querySelectorAll('.ip-selector-opt');
+        for (var i3 = 0; i3 < ofx.length; i3++) ofx[i3].classList.toggle('active', ofx[i3] === opt);
+        mfxMenu.style.display = 'none';
+        chRenderMusicBody(card);
+      });
+      document.addEventListener('click', function (e) {
+        if (mfxMenu && !mfxw.contains(e.target) && !mfxMenu.contains(e.target)) mfxMenu.style.display = 'none';
+      });
+    }
     function close() {
       if (isAi) {
         var nb2 = dlg.querySelector('.ch-ai-cfg-base');
@@ -3877,6 +4135,7 @@
         chAiSaveCfg(ncfg);
       }
       if (imenu) { imenu.remove(); imenu = null; }
+      if (mfxMenu) { mfxMenu.remove(); mfxMenu = null; }
       document.removeEventListener('keydown', onKey);
       ov.classList.remove('show');
       setTimeout(function () {
