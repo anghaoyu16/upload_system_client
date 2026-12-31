@@ -14,7 +14,7 @@
   </p>
 
   <p>
-    作业上传系统 · upload_system_client - 局域网作业互传/素材下载 | 自动生成作业提交名单 | Minecraft启动器 | Minecraft安装器 | 服务(器)管理工具 | 天气预报 | 全自定义卡片主页 | 元素可自定义样式 | 自动选择后端IP 优先局域网 | 超多个性化配置 | 快捷启动应用或脚本 | 内置浏览器 | 自定义浏览器UA | 高仿学习通皮肤 | Windows桌面分身 | 学习通AI 辅助答题 | AI聊天 | MMD 模型预览 | 小游戏 | 命令行 | 自定义截图与录制窗口 | 格式转化工具 | 自定义VPN | 多功能专业计算器 | 与大量基于electron集成的功能
+    作业上传系统 · upload_system_client - 局域网作业互传 | 班级收集表 | 生成提交名单 | Minecraft启动与安装器 | 服务管理 | 天气预报 | 全自定义卡片主页 | 元素可自定义样式 | 自动选择后端IP 优先局域网 | 超多个性化配置 | 快捷启动应用或脚本 | 内置浏览器 | 自定义浏览器UA | 高仿学习通皮肤 | Windows桌面分身 | 学习通AI 辅助答题 | AI聊天 | MMD 模型预览 | 小游戏 | 命令行 | 自定义截图与录制 | 格式转化 | VPN | 多功能专业计算器 | 音乐合成 | 远程协助 | 音乐合成器 与大量基于electron集成的功能
   </p>
 
 </div>
@@ -93,6 +93,10 @@
     <td align="center" colspan="2" valign="top">
       <img src="markdown_img/t1.png" alt="小工具（正在开发）" width="560"><br>
       <sub><b>小工具</b> · 正在开发(其实是无限的)</sub>
+    </td>
+    <td align="center" colspan="2" valign="top">
+      <img src="markdown_img/t2.png" alt="音乐合成器" width="560"><br>
+      <sub><b>音乐合成器</b></sub>
     </td>
   </tr>
   <tr>

@@ -762,10 +762,7 @@
         attachPreview();
         renderGrid();
         if (st) st.textContent = '';
-        showAppWindow();
-        if (window.openVideoPlayer) {
-          try { window.openVideoPlayer(r.path); } catch (e) {}
-        }
+        // 保存完成后保持当前界面，不自动跳转/唤起窗口
       } else {
         if (st) st.textContent = '保存失败：' + ((r && r.error) || '');
         toast('保存录制失败：' + ((r && r.error) || ''), 'error');
@@ -943,13 +940,17 @@
   function bind() {
     var back = el('rec-back');
     if (back) back.addEventListener('click', function () {
-      if (state.recording || state.saving) { toast('正在录制中，请先停止录制', 'warning'); return; }
+      try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (e) {}
+      // 录制/保存中也可以返回：不中断录制，由悬浮控制条（HUD）继续暂停/停止
+      if (state.recording || state.saving) {
+        if (window.__widgetsBuildGrid) window.__widgetsBuildGrid();
+        return;
+      }
       stopSourcesPoll();
       try { stopCapture(); } catch (e) {}
       try { if (api().recordNativeDispose) api().recordNativeDispose(); } catch (e) {}
       state.source = null;
       state.selection = null;
-      try { if (window.playSoundFx) window.playSoundFx('dialogOut'); } catch (e) {}
       if (window.__widgetsBuildGrid) window.__widgetsBuildGrid();
     });
     var customBtn = el('rec-custom-btn');
@@ -1079,7 +1080,7 @@
 
   function handleRecordSource(payload) {
     state.pickPending = false;
-    if (!el('rec-root')) { if (window.openRecordTool) window.openRecordTool(); }
+    // 自定义录制（或截图页内切到录制）选好区域后直接在后台开始，不强制打开/跳转到录制页面
     applyPick(payload || {}, true);
   }
   window.__recApplySourceFromMain = handleRecordSource;

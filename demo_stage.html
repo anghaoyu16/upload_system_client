@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>作业上传系统</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #eef4ff; color: #0f2340; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; user-select: none; }
+  body { position: relative; --ds-theme: #3b82f6; background: #eef4ff; }
+  #ds-bg { position: absolute; inset: 0; overflow: hidden; z-index: 0; background: radial-gradient(ellipse at 20% 15%, #ffffff 0%, #eaf2ff 42%, #d8e6ff 100%); }
+  #ds-blobs { position: absolute; inset: -10%; z-index: 1; filter: blur(70px); opacity: .75; }
+  .ds-blob { position: absolute; border-radius: 50%; mix-blend-mode: normal; animation: dsFloat 18s ease-in-out infinite alternate; }
+  .ds-blob.b1 { width: 58vw; height: 58vw; left: -10vw; top: -16vw; background: radial-gradient(circle, rgba(37,99,235,.55) 0%, rgba(59,130,246,.28) 34%, transparent 68%); animation-duration: 21s; }
+  .ds-blob.b2 { width: 42vw; height: 42vw; right: -10vw; top: 8vh; background: radial-gradient(circle, rgba(167,139,250,.42) 0%, transparent 68%); animation-duration: 26s; animation-delay: -6s; }
+  .ds-blob.b3 { width: 38vw; height: 38vw; left: 22vw; bottom: -14vw; background: radial-gradient(circle, rgba(34,211,238,.35) 0%, transparent 68%); animation-duration: 23s; animation-delay: -11s; }
+  @keyframes dsFloat {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(5vw, -4vh, 0) scale(1.12); }
+    100% { transform: translate3d(-4vw, 5vh, 0) scale(.94); }
+  }
+  #ds-grid { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .6;
+    background-image: linear-gradient(rgba(37,99,235,.10) 1px, transparent 1px), linear-gradient(90deg, rgba(37,99,235,.10) 1px, transparent 1px);
+    background-size: 64px 64px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 45%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(ellipse at 50% 45%, #000 0%, transparent 78%);
+    animation: dsGridMove 24s linear infinite;
+  }
+  @keyframes dsGridMove { from { background-position: 0 0, 0 0; } to { background-position: 0 64px, 64px 0; } }
+  #ds-vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 45%, rgba(30,64,175,.10) 100%); }
+  #ds-waves { position: absolute; left: 0; right: 0; bottom: 0; height: 34vh; z-index: 2; pointer-events: none; opacity: .5; display: none; }
+  #ds-particles { position: absolute; inset: 0; z-index: 2; pointer-events: none; display: none; }
+  #ds-particles i { position: absolute; bottom: -10px; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--ds-theme) 70%, #fff 30%); box-shadow: 0 0 12px color-mix(in srgb, var(--ds-theme) 70%, transparent); animation: dsRise linear infinite; opacity: .7; }
+  @keyframes dsRise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 12% { opacity: .8; } 85% { opacity: .6; } 100% { transform: translateY(-108vh) scale(1.15); opacity: 0; } }
+  #ds-image { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: center; opacity: 0; transition: opacity .6s ease; }
+  #ds-brand { position: absolute; left: clamp(44px, 4vw, 84px); top: clamp(38px, 4vh, 70px); z-index: 10; display: flex; flex-direction: column; gap: 12px; max-width: 84vw; }
+  #ds-badge { display: none !important; align-items: center; gap: 8px; align-self: flex-start; font-size: 13px; font-weight: 700; letter-spacing: 2px; padding: 5px 13px; border-radius: 999px; color: #dbeafe; background: rgba(59,130,246,.16); border: 1px solid rgba(147,197,253,.35); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  #ds-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-theme); box-shadow: 0 0 10px var(--ds-theme); animation: dsPulse 2.2s ease-in-out infinite; }
+  @keyframes dsPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.75); } }
+  #ds-title { font-size: clamp(56px, 6.2vw, 112px); font-weight: 900; letter-spacing: 4px; line-height: 1.1; background: linear-gradient(to top right, #dbeafe 0%, #93c5fd 28%, #3b82f6 62%, #1d4ed8 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 2px rgba(255,255,255,.55); paint-order: stroke fill; filter: drop-shadow(0 4px 16px rgba(30,64,175,.30)); }
+  #ds-sub { font-size: clamp(20px, 1.55vw, 30px); color: rgba(30, 58, 138, .66); letter-spacing: 6px; font-weight: 600; line-height: 1.5; }
+  #ds-hint { display: none !important; position: absolute; right: 30px; bottom: 24px; z-index: 10; font-size: 12px; color: rgba(226,232,255,.45); letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
+  #ds-hint kbd { font-family: Consolas, monospace; font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); color: rgba(255,255,255,.72); }
+
+  #ds-marquee { width: min(29.7vw, 549px); max-width: 100%; margin-top: 16px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; zoom: 0.85; }
+  .ds-mrow { width: 100%; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent); }
+  .ds-mtrack { display: flex; width: max-content; animation: dsMarquee 18s linear infinite; will-change: transform; }
+  .ds-mrow.rev .ds-mtrack { animation-direction: reverse; }
+  .ds-mrow:hover .ds-mtrack { animation-play-state: paused; }
+  .ds-mgroup { display: flex; align-items: center; flex-shrink: 0; white-space: nowrap; gap: 10px; padding-right: 10px; }
+  .ds-mgroup span { font-size: clamp(18px, 1.3vw, 24px); line-height: 1.2; padding: 14px 22px; border-radius: 999px; background: rgba(255,255,255,.74); color: #1d4ed8; font-weight: 700; border: 1px solid rgba(59,130,246,.22); box-shadow: 0 3px 10px rgba(37,99,235,.08); }
+  @keyframes dsMarquee { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+  body.ds-grid #ds-grid { opacity: .85; }
+  body.ds-grid #ds-blobs { opacity: .35; }
+  body.ds-waves #ds-waves { display: block; }
+  body.ds-waves #ds-grid { display: none; }
+  body.ds-particles #ds-particles { display: block; }
+  body.ds-particles #ds-blobs { opacity: .55; }
+  body.ds-plain #ds-blobs, body.ds-plain #ds-grid, body.ds-plain #ds-waves, body.ds-plain #ds-particles { display: none; }
+  body.ds-plain #ds-bg { background: #f3f7ff; }
+  body.ds-centered #ds-brand { left: 50%; top: 46%; transform: translate(-50%, -50%); align-items: center; text-align: center; max-width: 80vw; }
+  body.ds-centered #ds-badge { align-self: center; }
+</style>
+</head>
+<body>
+  <div id="ds-bg">
+    <div id="ds-image"></div>
+    <div id="ds-blobs"><i class="ds-blob b1"></i><i class="ds-blob b2"></i><i class="ds-blob b3"></i></div>
+    <div id="ds-grid"></div>
+    <svg id="ds-waves" viewBox="0 0 1440 300" preserveAspectRatio="none">
+      <path d="M0,160 C180,80 360,240 540,160 C720,80 900,240 1080,160 C1260,80 1440,220 1440,160 L1440,300 L0,300 Z" fill="rgba(59,130,246,.16)">
+        <animate attributeName="d" dur="9s" repeatCount="indefinite"
+          values="M0,160 C180,80 360,240 540,160 C720,80 900,240 1080,160 C1260,80 1440,220 1440,160 L1440,300 L0,300 Z;
+                  M0,150 C180,230 360,90 540,170 C720,250 900,90 1080,170 C1260,250 1440,90 1440,160 L1440,300 L0,300 Z;
+                  M0,160 C180,80 360,240 540,160 C720,80 900,240 1080,160 C1260,80 1440,220 1440,160 L1440,300 L0,300 Z"/>
+      </path>
+      <path d="M0,200 C200,120 400,260 600,190 C800,120 1000,270 1200,190 C1320,140 1400,190 1440,180 L1440,300 L0,300 Z" fill="rgba(124,58,237,.14)">
+        <animate attributeName="d" dur="12s" repeatCount="indefinite"
+          values="M0,200 C200,120 400,260 600,190 C800,120 1000,270 1200,190 C1320,140 1400,190 1440,180 L1440,300 L0,300 Z;
+                  M0,190 C200,260 400,130 600,210 C800,280 1000,130 1200,210 C1320,250 1400,160 1440,190 L1440,300 L0,300 Z;
+                  M0,200 C200,120 400,260 600,190 C800,120 1000,270 1200,190 C1320,140 1400,190 1440,180 L1440,300 L0,300 Z"/>
+      </path>
+    </svg>
+    <div id="ds-particles"></div>
+    <div id="ds-vignette"></div>
+  </div>
+  <div id="ds-brand">
+    <span id="ds-badge"><i></i><span id="ds-badge-txt">DEMO · 演示模式</span></span>
+    <div id="ds-title">作业上传系统</div>
+    <div id="ds-sub">上传 · 协作 · 创作 · 一体化客户端</div>
+    <div id="ds-marquee"><div class="ds-mrow rev"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow rev"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow rev"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div><div class="ds-mrow rev"><div class="ds-mtrack"><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div><div class="ds-mgroup"><span>作业互传</span><span>班级收集表</span><span>生成提交名单</span><span>Minecraft启动与安装器</span><span>服务管理</span><span>天气预报</span><span>全自定义卡片主页</span><span>元素可自定义样式</span><span>自动选择后端IP 优先局域网</span><span>超多个性化配置</span><span>快捷启动应用或脚本</span><span>内置浏览器</span><span>自定义浏览器UA</span><span>高仿学习通皮肤</span><span>Windows桌面分身</span><span>学习通AI 辅助答题</span><span>AI聊天</span><span>MMD 模型预览</span><span>小游戏</span><span>命令行</span><span>自定义截图与录制</span><span>格式转化</span><span>VPN</span><span>多功能专业计算器</span><span>音乐合成</span><span>远程协助</span></div></div></div></div>
+  </div>
+  <div id="ds-hint"><kbd>Esc</kbd> 退出演示模式</div>
+  <style id="ds-custom-style"></style>
+  <script src="js/demo_stage.js"></script>
+</body>
+</html>

@@ -8287,6 +8287,140 @@
       });
     }
 
+    var demoRecordBtn = $('dev-demo-record-btn');
+    if (demoRecordBtn && API && API.demoModeEnter) {
+      demoRecordBtn.addEventListener('click', function() {
+        API.demoModeEnter();
+      });
+    }
+    var autoDemoPrevDark = null;
+    function autoDemoEnter() {
+      try {
+        var dmT = $('demo-mode-toggle');
+        if (dmT && dmT.checked) { dmT.checked = false; dmT.dispatchEvent(new Event('change')); }
+      } catch (e) {}
+      if (autoDemoPrevDark === null) autoDemoPrevDark = darkMode;
+      darkMode = false;
+      try { localStorage.setItem('darkMode', 'false'); } catch (e) {}
+      try { applyTheme(); } catch (e) {}
+      try { renderAppearancePage(); } catch (e) {}
+      var dmS = $('dark-mode-toggle');
+      if (dmS) dmS.checked = false;
+      if (API && API.setDarkMode) { try { API.setDarkMode(false); } catch (e) {} }
+    }
+    function autoDemoGuide() {
+      try { if (window.__openFirstGuide) window.__openFirstGuide(true); } catch (e) {}
+    }
+    function autoDemoExit() {
+      try {
+        var fgRoot = document.getElementById('first-guide-root');
+        if (fgRoot) { fgRoot.classList.remove('visible', 'fg-fading', 'fg-saving'); fgRoot.style.display = 'none'; }
+        document.body.classList.remove('fg-guide-open');
+      } catch (e) {}
+      if (autoDemoPrevDark !== null) {
+        darkMode = autoDemoPrevDark;
+        try { localStorage.setItem('darkMode', darkMode ? 'true' : 'false'); } catch (e) {}
+        try { applyTheme(); } catch (e) {}
+        try { renderAppearancePage(); } catch (e) {}
+        var dmR = $('dark-mode-toggle');
+        if (dmR) dmR.checked = darkMode;
+        if (API && API.setDarkMode) { try { API.setDarkMode(darkMode); } catch (e) {} }
+        autoDemoPrevDark = null;
+      }
+    }
+    if (API && API.onDemoAutoStart) API.onDemoAutoStart(autoDemoEnter);
+    if (API && API.onDemoAutoGuide) API.onDemoAutoGuide(autoDemoGuide);
+    if (API && API.onDemoAutoStop) API.onDemoAutoStop(autoDemoExit);
+
+    // ===== 自动演示：虚拟鼠标（页面内可见光标 + 模拟点击） =====
+    (function initDemoAutoCursor() {
+      var curEl = null, curX = 0, curY = 0, curInited = false, moveRaf = 0;
+      function ensureStyle() {
+        if (document.getElementById('demo-auto-cursor-style')) return;
+        var st = document.createElement('style');
+        st.id = 'demo-auto-cursor-style';
+        st.textContent = '#demo-auto-cursor{position:fixed;left:0;top:0;z-index:2147483600;pointer-events:none;width:24px;height:24px;display:none;will-change:transform;transform:translate3d(0,0,0);filter:drop-shadow(0 2px 5px rgba(0,0,0,.35));}' +
+          '#demo-auto-cursor svg{display:block;width:24px;height:24px;}' +
+          '#demo-auto-cursor .dac-ring{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #2563eb;opacity:0;transform:scale(.4);}' +
+          '#demo-auto-cursor .dac-ring.go{animation:dacRing .38s ease-out both;}' +
+          '@keyframes dacRing{0%{opacity:.75;transform:scale(.35)}100%{opacity:0;transform:scale(1.5)}}';
+        document.head.appendChild(st);
+      }
+      function ensureCursor() {
+        ensureStyle();
+        if (curEl && curEl.parentNode) return curEl;
+        curEl = document.getElementById('demo-auto-cursor');
+        if (!curEl) {
+          curEl = document.createElement('div');
+          curEl.id = 'demo-auto-cursor';
+          curEl.innerHTML = '<span class="dac-ring"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8.2-6.3 1.5L10 19.2z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+          document.body.appendChild(curEl);
+        }
+        if (!curInited) { curInited = true; curX = Math.round(window.innerWidth / 2); curY = Math.round(window.innerHeight / 2); }
+        curEl.style.transform = 'translate3d(' + curX + 'px,' + curY + 'px,0)';
+        return curEl;
+      }
+      function showCursor() { ensureCursor(); curEl.style.display = 'block'; }
+      function hideCursor() { if (curEl) curEl.style.display = 'none'; }
+      function moveTo(x, y, dur) {
+        ensureCursor(); curEl.style.display = 'block';
+        dur = Math.max(0, dur == null ? 350 : dur);
+        if (moveRaf) { try { cancelAnimationFrame(moveRaf); } catch (e) {} moveRaf = 0; }
+        var sx = curX, sy = curY, t0 = performance.now();
+        return new Promise(function (resolve) {
+          function step(now) {
+            var p = dur <= 0 ? 1 : Math.min(1, (now - t0) / dur);
+            var e = 1 - Math.pow(1 - p, 3);
+            curX = Math.round(sx + (x - sx) * e);
+            curY = Math.round(sy + (y - sy) * e);
+            if (curEl) curEl.style.transform = 'translate3d(' + curX + 'px,' + curY + 'px,0)';
+            if (p < 1) moveRaf = requestAnimationFrame(step);
+            else { moveRaf = 0; resolve({ x: curX, y: curY }); }
+          }
+          moveRaf = requestAnimationFrame(step);
+        });
+      }
+      function fireClick(el, x, y) {
+        if (!el) return;
+        var ring = curEl && curEl.querySelector('.dac-ring');
+        if (ring) { ring.classList.remove('go'); void ring.offsetWidth; ring.classList.add('go'); }
+        try {
+          var pe = { bubbles: true, cancelable: true, view: window, button: 0, clientX: x, clientY: y };
+          var PD = window.PointerEvent || MouseEvent;
+          el.dispatchEvent(new PD('pointerdown', pe));
+          el.dispatchEvent(new MouseEvent('mousedown', pe));
+          el.dispatchEvent(new PD('pointerup', pe));
+          el.dispatchEvent(new MouseEvent('mouseup', pe));
+        } catch (e) {}
+        try { if (typeof el.click === 'function') el.click(); else el.dispatchEvent(new MouseEvent('click', pe)); } catch (e) {}
+      }
+      function resolveTarget(target) {
+        if (!target) return null;
+        if (typeof target === 'string') { try { return document.querySelector(target); } catch (e) { return null; } }
+        if (target.nodeType === 1) return target;
+        return null;
+      }
+      window.demoAutoCursor = { show: showCursor, hide: hideCursor, moveTo: moveTo };
+      window.demoAutoClick = function (target, opts) {
+        opts = opts || {};
+        var el = resolveTarget(target);
+        if (!el) return Promise.resolve(false);
+        showCursor();
+        var rect = el.getBoundingClientRect();
+        var x = opts.x != null ? opts.x : (rect.left + rect.width / 2);
+        var y = opts.y != null ? opts.y : (rect.top + rect.height / 2);
+        var moveMs = opts.moveMs != null ? opts.moveMs : 320;
+        return moveTo(x, y, moveMs).then(function () {
+          return new Promise(function (resolve) {
+            setTimeout(function () {
+              fireClick(el, x, y);
+              setTimeout(function () { resolve(true); }, opts.afterMs != null ? opts.afterMs : 120);
+            }, opts.clickDelay != null ? opts.clickDelay : 80);
+          });
+        });
+      };
+    })();
+
     var openGuideBtn = $('open-guide-btn');
     if (openGuideBtn) {
       openGuideBtn.addEventListener('click', function() {
@@ -14344,6 +14478,16 @@
         else if (result && result.canceled) {}
         else showToast('保存失败', (result && result.error) || '未知错误', 'error', 5000);
       });
+    });
+  }
+  var vpOpenFolderBtn = $('video-player-open-folder');
+  if (vpOpenFolderBtn) {
+    vpOpenFolderBtn.addEventListener('click', function() {
+      if (!window.electronAPI || !window.electronAPI.convertOpenFolder) return showToast('错误', 'API 不可用', 'error');
+      if (!videoPlayerCurrentPath) return showToast('提示', '暂无视频文件', 'info');
+      window.electronAPI.convertOpenFolder(videoPlayerCurrentPath).then(function(res) {
+        if (res && res.ok === false) showToast('打开失败', res.error || '目录不存在', 'error', 4000);
+      }).catch(function(e) { showToast('打开失败', (e && e.message) || '未知错误', 'error', 4000); });
     });
   }
   var vpSubmitBtn = $('video-player-submit');

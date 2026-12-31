@@ -10947,3 +10947,201 @@ ipcMain.handle('music-import-project', async () => {
         return { ok: true, jsonText: text, path: r.filePaths[0] };
     } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
 });
+
+/* ==================== 开发者选项：自动演示模式 ==================== */
+let demoStageWin = null;
+let demoPrevEscHide = true;
+let demoEscHandler = null;
+let demoAutoActive = false;
+let demoPrevBounds = null;
+let demoAnimTimer = null;
+let demoAnimResolve = null;
+let demoBreathTimer = null;
+
+function demoNotifyChanged() {
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-mode-changed', demoAutoActive); } catch (e) {}
+}
+function demoCloseStage() {
+    const w = demoStageWin;
+    demoStageWin = null;
+    if (w && !w.isDestroyed()) { try { w.close(); } catch (e) { try { w.destroy(); } catch (er) {} } }
+}
+function demoAnimateBounds(target, duration) {
+    return new Promise(function (resolve) {
+        if (demoAnimTimer) { try { clearInterval(demoAnimTimer); } catch (e) {} demoAnimTimer = null; }
+        const win = mainWindow;
+        if (!win || win.isDestroyed()) { resolve(); return; }
+        let start;
+        try {
+            if (win.isFullScreen()) { try { win.setFullScreen(false); } catch (e) {} }
+            if (win.isMaximized()) {
+                try { start = win.getNormalBounds(); } catch (e) { start = win.getBounds(); }
+                try { win.unmaximize(); } catch (e) {}
+            } else {
+                start = win.getBounds();
+            }
+        } catch (e) { resolve(); return; }
+        const t0 = Date.now();
+        demoAnimResolve = resolve;
+        demoAnimTimer = setInterval(function () {
+            if (!mainWindow || mainWindow.isDestroyed()) {
+                try { clearInterval(demoAnimTimer); } catch (e) {}
+                demoAnimTimer = null;
+                const r = demoAnimResolve; demoAnimResolve = null;
+                if (r) r();
+                return;
+            }
+            const p = Math.min(1, (Date.now() - t0) / duration);
+            const e = 1 - Math.pow(1 - p, 3);
+            const b = {
+                x: Math.round(start.x + (target.x - start.x) * e),
+                y: Math.round(start.y + (target.y - start.y) * e),
+                width: Math.round(start.width + (target.width - start.width) * e),
+                height: Math.round(start.height + (target.height - start.height) * e)
+            };
+            try { mainWindow.setBounds(b); } catch (err) {}
+            if (p >= 1) {
+                try { clearInterval(demoAnimTimer); } catch (e2) {}
+                demoAnimTimer = null;
+                try { mainWindow.setBounds(target); } catch (e3) {}
+                const r = demoAnimResolve; demoAnimResolve = null;
+                if (r) r();
+            }
+        }, 12);
+    });
+}
+function demoStopBreath() {
+    if (demoBreathTimer) { try { clearInterval(demoBreathTimer); } catch (e) {} demoBreathTimer = null; }
+}
+function demoStartBreath(target) {
+    demoStopBreath();
+    if (!target || !mainWindow || mainWindow.isDestroyed()) return;
+    const baseX = target.x;
+    const baseY = target.y;
+    const baseW = target.width;
+    const baseH = target.height;
+    const amp = 16;       // 向上浮动 16px（底部留 8px，向下不超出）
+    const period = 4500;  // 4.5 秒一次呼吸，慢速
+    const t0 = Date.now();
+    let lastY = baseY;
+    demoBreathTimer = setInterval(function () {
+        if (!demoAutoActive || !mainWindow || mainWindow.isDestroyed()) { demoStopBreath(); return; }
+        const p = ((Date.now() - t0) % period) / period;
+        const off = (1 - Math.cos(p * Math.PI * 2)) * 0.5; // 0 → 1 → 0
+        const y = Math.round(baseY - off * amp);
+        if (y === lastY) return;
+        lastY = y;
+        try {
+            // 不用 setPosition：Electron/Windows 缩放环境下 setPosition 会触发布局尺寸漂移（高度不断变大），改为固定宽高的 setBounds
+            mainWindow.setBounds({ x: baseX, y: y, width: baseW, height: baseH });
+        } catch (e) {}
+    }, 16);
+}
+function demoModeStop() {
+    if (!demoAutoActive && !(demoStageWin && !demoStageWin.isDestroyed())) return { ok: true };
+    demoAutoActive = false;
+    demoStopBreath();
+    if (demoAnimTimer) { try { clearInterval(demoAnimTimer); } catch (e) {} demoAnimTimer = null; }
+    demoAnimResolve = null;
+    try {
+        if (demoEscHandler && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.removeListener('before-input-event', demoEscHandler);
+    } catch (e) {}
+    demoEscHandler = null;
+    escHideEnabled = demoPrevEscHide;
+    demoCloseStage();
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            if (demoPrevBounds && demoPrevBounds.width > 0 && demoPrevBounds.height > 0) {
+                try { mainWindow.setBounds(demoPrevBounds); } catch (e) {}
+            }
+            demoPrevBounds = null;
+            mainWindow.webContents.send('demo-auto-stop');
+        }
+    } catch (e) {}
+    demoNotifyChanged();
+    return { ok: true };
+}
+function demoModeStart() {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return { ok: false, error: '主窗口不可用' };
+    if (demoAutoActive) {
+        try { win.show(); win.focus(); if (win.moveTop) win.moveTop(); } catch (e) {}
+        return { ok: true, already: true };
+    }
+    try {
+        demoAutoActive = true;
+        demoPrevEscHide = escHideEnabled;
+        escHideEnabled = false;
+        try { demoPrevBounds = win.getBounds(); } catch (e) { demoPrevBounds = null; }
+        // 浅色全屏背景窗口：立即创建并显示
+        try {
+            const stage = new BrowserWindow({
+                fullscreen: true, frame: false, show: true, skipTaskbar: false, resizable: false, movable: false,
+                focusable: true, backgroundColor: '#eef4ff', title: '作业上传系统', icon: path.join(__dirname, 'icon.ico'),
+                webPreferences: { preload: path.join(__dirname, 'demo_stage_preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+            });
+            demoStageWin = stage;
+            try { stage.setMenuBarVisibility(false); } catch (e) {}
+            stage.once('ready-to-show', function () {
+                if (stage.isDestroyed()) return;
+                try {
+                    stage.setFullScreen(true);
+                    if (mainWindow && !mainWindow.isDestroyed()) { try { mainWindow.focus(); if (mainWindow.moveTop) mainWindow.moveTop(); } catch (e) {} }
+                } catch (e) {}
+            });
+            stage.on('closed', function () {
+                if (demoStageWin === stage) {
+                    demoStageWin = null;
+                    if (demoAutoActive) { try { demoModeStop(); } catch (e) {} }
+                }
+            });
+            stage.loadFile(path.join(__dirname, 'demo_stage.html'));
+        } catch (e) {}
+        if (demoEscHandler) { try { win.webContents.removeListener('before-input-event', demoEscHandler); } catch (e) {} }
+        demoEscHandler = function (ev, input) {
+            if (input && input.type === 'keyDown' && input.key === 'Escape' && !input.control && !input.alt && !input.meta) {
+                try { ev.preventDefault(); } catch (e) {}
+                demoModeStop();
+            }
+        };
+        win.webContents.on('before-input-event', demoEscHandler);
+        try { win.show(); win.focus(); if (win.moveTop) win.moveTop(); } catch (e) {}
+        try { win.webContents.send('demo-auto-start'); } catch (e) {}
+        let wa = null;
+        try {
+            const b0 = win.getBounds();
+            const disp = screen.getDisplayMatching(b0);
+            wa = (disp && disp.workArea) || null;
+        } catch (e) {}
+        if (!wa) {
+            try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1080 }; }
+        }
+        let tw = Math.min(1050, Math.max(200, wa.width - 16));
+        let th = Math.min(680, Math.max(200, wa.height - 16));
+        const target = {
+            x: wa.x + wa.width - tw - 8,
+            y: wa.y + wa.height - th - 8,
+            width: tw,
+            height: th
+        };
+        demoAnimateBounds(target, 500).then(function () {
+            if (!demoAutoActive) return;
+            demoStartBreath(target);
+            try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-auto-guide'); } catch (e) {}
+        });
+        demoNotifyChanged();
+        return { ok: true };
+    } catch (e) {
+        escHideEnabled = demoPrevEscHide;
+        demoAutoActive = false;
+        return { ok: false, error: (e && e.message) || String(e) };
+    }
+}
+ipcMain.handle('demo-mode-enter', function () { return demoModeStart(); });
+ipcMain.handle('demo-mode-exit', function () { return demoModeStop(); });
+ipcMain.handle('demo-mode-status', function () { return { active: demoAutoActive }; });
+ipcMain.handle('demo-stage-update', function () {
+    return { ok: true };
+});
+ipcMain.on('demo-stage-exit', function () { demoModeStop(); });
+app.on('before-quit', function () { try { demoModeStop(); } catch (e) {} });

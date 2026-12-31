@@ -38,6 +38,18 @@
     font: { name: '字体', icon: 'fa-font', desc: '字体粗细大小与颜色' },
     a11y: { name: '无障碍', icon: 'fa-universal-access', desc: '音效/缩放/点击反馈' }
   };
+  var CH_QUIK_LAYOUTS = {
+    4: ['2x2', '1x4', '4x1'],
+    8: ['1x8', '8x1', '2x4', '4x2'],
+    10: ['1x10', '10x1', '2x5', '5x2'],
+    12: ['1x12', '12x1', '2x6', '6x2', '3x4', '4x3'],
+    16: ['1x16', '16x1', '2x8', '8x2', '4x4']
+  };
+  function chQuikLayoutLabel(key) {
+    if (!key || key === 'auto') return '自动排列';
+    var p = String(key).split('x');
+    return p[0] + ' 列 × ' + p[1] + ' 行';
+  }
   var chGridCards = {};
   var chInit = false;
   var hub = {};
@@ -1799,16 +1811,17 @@
     else if (window.chGames) window.chGames.open(gid, stage);
   }
   // ========== 快速启动卡片（外部应用快捷方式） ==========
-  function chAddQuickCard() {
+  function chAddQuickCard(count) {
     var grid = root();
     if (!grid) return;
+    if (!CH_QUIK_LAYOUTS[count]) count = 4;
     var cid = 'quik-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
-    chMakeQuickCard(cid, true);
+    chMakeQuickCard(cid, true, count);
     chHidePc();
     chRenderPcPos(document.getElementById('ch-add-btn'));
-    toast('已添加 快速启动 卡片', '已添加卡片', 'success');
+    toast('已添加 快速启动（' + count + ' 个）卡片', '已添加卡片', 'success');
   }
-  function chMakeQuickCard(cid, silent) {
+  function chMakeQuickCard(cid, silent, count) {
     var grid = root();
     if (!grid) return;
     if (document.getElementById('ch-card-' + cid)) return;
@@ -1818,16 +1831,23 @@
     card.dataset.cardId = cid;
     card.dataset.type = 'quik';
     card.dataset.gid = 'quik';
-    card.dataset.dw = '2';
-    card.dataset.dh = '2';
     var saved = chGridCards[cid] || {};
-    var rc = chPlaceRect(saved, 2, 2, 2, 2, 32, 20);
-    var col = rc.col, row = rc.row, w = rc.w, h = rc.h;
-    saved.c = col; saved.r = row; saved.w = w; saved.h = h;
+    var n = CH_QUIK_LAYOUTS[count] ? count : (CH_QUIK_LAYOUTS[parseInt(saved.quikCount, 10)] ? parseInt(saved.quikCount, 10) : 4);
+    saved.quikCount = n;
+    if (!Array.isArray(saved.apps)) saved.apps = [];
+    while (saved.apps.length < n) saved.apps.push(null);
+    if (saved.apps.length > n) saved.apps.length = n;
+    if (!saved.quikLayout || (saved.quikLayout !== 'auto' && CH_QUIK_LAYOUTS[n].indexOf(saved.quikLayout) < 0)) saved.quikLayout = 'auto';
+    var dsz = n === 16 ? [8, 4] : ((n === 8 || n === 10 || n === 12) ? [6, 3] : [2, 2]);
+    var rc = chPlaceRect(saved, dsz[0], dsz[1], 2, 2, 32, 20);
+    saved.c = rc.col; saved.r = rc.row; saved.w = rc.w; saved.h = rc.h;
     chGridCards[cid] = saved;
     chGridSave();
-    card.style.gridColumn = col + ' / span ' + w;
-    card.style.gridRow = row + ' / span ' + h;
+    card.dataset.quikCount = n;
+    card.dataset.dw = String(dsz[0]);
+    card.dataset.dh = String(dsz[1]);
+    card.style.gridColumn = rc.col + ' / span ' + rc.w;
+    card.style.gridRow = rc.row + ' / span ' + rc.h;
     card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
     card.innerHTML =
       '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-bolt"></i> 快速启动<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
@@ -1860,27 +1880,69 @@
       window.electronAPI.gamesLaunch({ path: it.path, args: [], useTerminal: !!(gc.useTerminal), runAsAdmin: !!(gc.runAsAdmin) });
     }
   }
+  function chQuikCount(card) {
+    if (!card) return 4;
+    var saved = chGridCards[card.dataset.cardId] || {};
+    var n = parseInt(saved.quikCount, 10);
+    if (CH_QUIK_LAYOUTS[n]) return n;
+    n = parseInt(card.dataset.quikCount, 10);
+    if (CH_QUIK_LAYOUTS[n]) return n;
+    return 4;
+  }
+  function chQuikPickLayout(card, n, nw, nh) {
+    var saved = chGridCards[card.dataset.cardId] || {};
+    var list = CH_QUIK_LAYOUTS[n] || CH_QUIK_LAYOUTS[4];
+    var mode = saved.quikLayout || 'auto';
+    if (mode !== 'auto' && list.indexOf(mode) >= 0) return mode;
+    var gridEl = card.querySelector('.ch-quik-grid');
+    var W = gridEl ? gridEl.clientWidth : 0, H = gridEl ? gridEl.clientHeight : 0;
+    if (!W || !H) {
+      if (nw && nh) {
+        var rt = root();
+        var cw = rt && rt.clientWidth ? rt.clientWidth / GRID_COLS : 1;
+        var chh = rt && rt.clientHeight ? rt.clientHeight / GRID_ROWS : 1;
+        W = nw * cw; H = nh * chh;
+      }
+    }
+    if (!W || !H) return list[0];
+    var ar = W / H, best = list[0], bestD = 1e9;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i].split('x');
+      var cols = parseInt(p[0], 10) || 1, rows = parseInt(p[1], 10) || 1;
+      var target = (cols / rows) * 0.75;
+      var d = Math.abs(Math.log(ar / target));
+      if (d < bestD) { bestD = d; best = list[i]; }
+    }
+    return best;
+  }
   function chQuikRelayout(card, nw, nh) {
     if (!card || card.dataset.type !== 'quik') return;
     var gridEl = card.querySelector('.ch-quik-grid');
     if (!gridEl) return;
-    var w = nw, h = nh;
-    if (!w || !h) {
-      var size = chGridSize(card);
-      w = size.w; h = size.h;
-    }
-    var ratio = h > 0 ? (w / h) : 1;
-    gridEl.setAttribute('data-layout', ratio >= 1.4 ? '4x1' : (ratio <= 0.72 ? '1x4' : '2x2'));
+    var n = chQuikCount(card);
+    var key = chQuikPickLayout(card, n, nw, nh);
+    var p = key.split('x');
+    var cols = parseInt(p[0], 10) || 1, rows = parseInt(p[1], 10) || 1;
+    if (gridEl.getAttribute('data-layout') !== key) gridEl.setAttribute('data-layout', key);
+    if (gridEl.getAttribute('data-count') !== String(n)) gridEl.setAttribute('data-count', String(n));
+    gridEl.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+    gridEl.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0, 1fr))';
   }
   function chRenderQuikBody(card) {
-    if (!card) return;
-    var saved = chGridCards[card.dataset.cardId] || {};
-    var apps = saved.apps || [null, null, null, null];
+    if (!card || card.dataset.type !== 'quik') return;
+    var cid = card.dataset.cardId;
+    var saved = chGridCards[cid] || {};
+    var n = chQuikCount(card);
+    var apps = Array.isArray(saved.apps) ? saved.apps.slice() : [];
+    var changed = false;
+    while (apps.length < n) { apps.push(null); changed = true; }
+    if (apps.length > n) { apps.length = n; changed = true; }
+    if (changed) { saved.apps = apps; chGridCards[cid] = saved; chGridSave(); }
     var gridEl = card.querySelector('.ch-quik-grid');
     if (!gridEl) return;
     chQuikRelayout(card);
     var html = '';
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < n; i++) {
       var it = apps[i];
       if (it) {
         html += '<div class="ch-quik-slot has" data-i="' + i + '" draggable="true" title="' + (it.name || '') + '（点击启动）">' +
@@ -1909,7 +1971,9 @@
         gridEl.classList.remove('dragging');
         if (isNaN(fr) || isNaN(to) || fr === to) return;
         var saved = chGridCards[card.dataset.cardId] || {};
-        var arr = (saved.apps || [null, null, null, null]).slice();
+        var arr = (saved.apps || []).slice();
+        while (arr.length < n) arr.push(null);
+        if (fr < 0 || to < 0 || fr >= n || to >= n) return;
         var tmp = arr[fr]; arr[fr] = arr[to]; arr[to] = tmp;
         saved.apps = arr;
         chGridCards[card.dataset.cardId] = saved;
@@ -2317,7 +2381,9 @@
       if (dataIdx < 0) return;
       var it = apps[dataIdx];
       var saved = chGridCards[card.dataset.cardId] || {};
-      var arr = saved.apps || [null, null, null, null];
+      var arr = (saved.apps || []).slice();
+      var qn = chQuikCount(card);
+      while (arr.length < qn) arr.push(null);
       var cfg = it.config || {};
       var store = { name: it.name || it.path || '未命名', path: it.path, type: it.type || 'exe' };
       if (it.folder) store.folder = true;
@@ -3735,6 +3801,7 @@
     var isGames = card.dataset.type === 'games';
     var isAi = card.dataset.type === 'ai';
     var isCmd = card.dataset.type === 'cmd';
+    var isQuik = card.dataset.type === 'quik';
     var CH_SHELL_NAMES = { cmd: '命令提示符 (CMD)', powershell: 'PowerShell' };
     var CH_CFG_TITLES = {
       'resource-tree': '素材库设置',
@@ -3818,6 +3885,15 @@
       var mfxCur = chMusicFxOf(card);
       musicRow = '<div class="ch-config-row"><span>音频背景效果</span><div class="ip-selector-w ch-music-fx-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + CH_MUSIC_FX[mfxCur] + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
     }
+    var quikRow = '';
+    if (isQuik) {
+      var qnCfg = chQuikCount(card);
+      var qlCur = (chGridCards[card.dataset.cardId] || {}).quikLayout || 'auto';
+      if (qlCur !== 'auto' && CH_QUIK_LAYOUTS[qnCfg].indexOf(qlCur) < 0) qlCur = 'auto';
+      quikRow =
+        '<div class="ch-config-row"><span>槽位数量</span><span class="ch-quik-count-val" style="opacity:.7">' + qnCfg + ' 个（固定，不可修改）</span></div>' +
+        '<div class="ch-config-row"><span>排列布局</span><div class="ip-selector-w ch-cfg-ipw ch-quik-layout-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + chQuikLayoutLabel(qlCur) + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
+    }
     dlg.innerHTML =
       '<h3>' + title + '</h3>' +
       '<div class="ch-config-body">' +
@@ -3826,6 +3902,7 @@
         weatherRow +
         calendarRow +
         musicRow +
+        quikRow +
         '<div class="ch-config-row"><span>卡片内容缩放</span><input type="range" min="25" max="200" step="5" class="ch-config-range"><span class="ch-config-val">100%</span></div>' +
         (card.dataset.type === 'browser' ? '<div class="ch-config-row"><span>浏览器网页缩放</span><input type="range" min="10" max="200" step="5" class="ch-config-brw-range"><span class="ch-config-brw-val">100%</span></div>' : '') +
       '</div>' +
@@ -3924,7 +4001,7 @@
       else if (card.dataset.type === 'sys') chSysRelayout(card);
       else chTreeZoom(card);
     }
-    var ipw = dlg.querySelector('.ch-cfg-ipw');
+    var ipw = isQuik ? null : dlg.querySelector('.ch-cfg-ipw');
     var imenu = null;
     if (ipw) {
       var ibtn = ipw.querySelector('.ip-selector-btn');
@@ -4119,6 +4196,57 @@
         if (mfxMenu && !mfxw.contains(e.target) && !mfxMenu.contains(e.target)) mfxMenu.style.display = 'none';
       });
     }
+    var qlMenu = null;
+    var qlw = dlg.querySelector('.ch-quik-layout-ipw');
+    if (qlw) {
+      var qlBtn = qlw.querySelector('.ip-selector-btn');
+      var qnCfg2 = chQuikCount(card);
+      var qSavedCfg = chGridCards[card.dataset.cardId] || {};
+      var qlCur2 = qSavedCfg.quikLayout || 'auto';
+      if (qlCur2 !== 'auto' && CH_QUIK_LAYOUTS[qnCfg2].indexOf(qlCur2) < 0) qlCur2 = 'auto';
+      qlMenu = document.createElement('div');
+      qlMenu.className = 'ip-selector-menu ch-cfg-float-menu';
+      qlMenu.style.display = 'none';
+      var qlKeys = ['auto'].concat(CH_QUIK_LAYOUTS[qnCfg2]);
+      for (var qli = 0; qli < qlKeys.length; qli++) {
+        var qlo = document.createElement('div');
+        qlo.className = 'ip-selector-opt' + (qlKeys[qli] === qlCur2 ? ' active' : '');
+        qlo.setAttribute('data-layout', qlKeys[qli]);
+        qlo.textContent = chQuikLayoutLabel(qlKeys[qli]);
+        qlMenu.appendChild(qlo);
+      }
+      document.body.appendChild(qlMenu);
+      qlBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var r = qlBtn.getBoundingClientRect();
+        qlMenu.style.position = 'fixed';
+        qlMenu.style.top = (r.bottom + 4) + 'px';
+        qlMenu.style.left = r.left + 'px';
+        qlMenu.style.width = Math.max(r.width, 140) + 'px';
+        qlMenu.style.maxHeight = '220px';
+        qlMenu.style.overflowY = 'auto';
+        qlMenu.style.display = qlMenu.style.display === 'none' ? 'block' : 'none';
+      });
+      qlMenu.addEventListener('click', function (e) {
+        var opt = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
+        if (!opt) return;
+        var lv = opt.getAttribute('data-layout');
+        if (lv !== 'auto' && CH_QUIK_LAYOUTS[qnCfg2].indexOf(lv) < 0) return;
+        var cidQ = card.dataset.cardId || '';
+        var sQ = chGridCards[cidQ] || {};
+        sQ.quikLayout = lv;
+        chGridCards[cidQ] = sQ;
+        chGridSave();
+        qlBtn.querySelector('.ip-selector-val').textContent = chQuikLayoutLabel(lv);
+        var oq = qlMenu.querySelectorAll('.ip-selector-opt');
+        for (var iq = 0; iq < oq.length; iq++) oq[iq].classList.toggle('active', oq[iq] === opt);
+        qlMenu.style.display = 'none';
+        chQuikRelayout(card);
+      });
+      document.addEventListener('click', function (e) {
+        if (qlMenu && !qlw.contains(e.target) && !qlMenu.contains(e.target)) qlMenu.style.display = 'none';
+      });
+    }
     function close() {
       if (isAi) {
         var nb2 = dlg.querySelector('.ch-ai-cfg-base');
@@ -4136,6 +4264,7 @@
       }
       if (imenu) { imenu.remove(); imenu = null; }
       if (mfxMenu) { mfxMenu.remove(); mfxMenu = null; }
+      if (qlMenu) { qlMenu.remove(); qlMenu = null; }
       document.removeEventListener('keydown', onKey);
       ov.classList.remove('show');
       setTimeout(function () {
@@ -4343,7 +4472,13 @@
     pc.appendChild(pcItem('fa-calendar-days', '倒计日', '目标日期倒计时', function () { chAddCountdownCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-globe', '浏览器', '独立浏览器页面，多标签', function () { chAddBrowserCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-music', '音乐播放器', '捕获浏览器中正在播放的音频', function () { chAddMusicCard(); chHidePc(); chRenderPcPos(btn); }));
-    pc.appendChild(pcItem('fa-bolt', '快速启动', '外部应用快捷启动', function () { chAddQuickCard(); chHidePc(); chRenderPcPos(btn); }));
+    pc.appendChild(pcGroup('fa-bolt', '快速启动', [
+      ['快速启动（4 个）', 'fa-bolt', '2×2 / 1×4 / 4×1 自适应', function () { chAddQuickCard(4); }],
+      ['快速启动（8 个）', 'fa-bolt', '1×8 / 8×1 / 2×4 / 4×2 自适应', function () { chAddQuickCard(8); }],
+      ['快速启动（10 个）', 'fa-bolt', '1×10 / 10×1 / 2×5 / 5×2 自适应', function () { chAddQuickCard(10); }],
+      ['快速启动（12 个）', 'fa-bolt', '1×12 / 2×6 / 3×4 等 6 种排列', function () { chAddQuickCard(12); }],
+      ['快速启动（16 个）', 'fa-bolt', '1×16 / 2×8 / 4×4 等自适应', function () { chAddQuickCard(16); }]
+    ]));
     pc.appendChild(pcItem('fa-robot', 'AI智能体', '与AI智能体对话', function () { chAddAiCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-note-sticky', '便签', '随手记录文本内容', function () { chAddMemoCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-lightbulb', '你知道吗', '随机冷知识，随机字体', function () { chAddTipCard(); chHidePc(); chRenderPcPos(btn); }));
@@ -4538,7 +4673,9 @@
         var qx = e.target.closest ? e.target.closest('.ch-quik-x') : null;
         var qId = parseInt(qslot.getAttribute('data-i'), 10);
         var qSaved = chGridCards[card.dataset.cardId] || {};
-        var qApps = qSaved.apps || [null, null, null, null];
+        var qApps = (qSaved.apps || []).slice();
+        var qnClick = chQuikCount(card);
+        while (qApps.length < qnClick) qApps.push(null);
         if (qx) {
           qApps[qId] = null;
           qSaved.apps = qApps;

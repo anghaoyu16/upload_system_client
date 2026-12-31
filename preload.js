@@ -174,6 +174,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     musicExportProject: (jsonText, name) => ipcRenderer.invoke('music-export-project', { jsonText: jsonText, name: name }),
     musicImportProject: () => ipcRenderer.invoke('music-import-project'),
 
+    // 开发者选项：演示模式
+    demoModeEnter: () => ipcRenderer.invoke('demo-mode-enter'),
+    demoModeExit: () => ipcRenderer.invoke('demo-mode-exit'),
+    demoModeStatus: () => ipcRenderer.invoke('demo-mode-status'),
+    demoStageUpdate: (payload) => ipcRenderer.invoke('demo-stage-update', payload),
+    onDemoModeChanged: (callback) => ipcRenderer.on('demo-mode-changed', (event, active) => callback(!!active)),
+    onDemoAutoStart: (callback) => ipcRenderer.on('demo-auto-start', () => callback()),
+    onDemoAutoGuide: (callback) => ipcRenderer.on('demo-auto-guide', () => callback()),
+    onDemoAutoStop: (callback) => ipcRenderer.on('demo-auto-stop', () => callback()),
+
     // 桌面分身（独立原生 RDP 窗口 + 后台服务）
     startChildSession: () => ipcRenderer.invoke('child-session-start'),
     getRdpStatus: () => ipcRenderer.invoke('child-session-status'),
