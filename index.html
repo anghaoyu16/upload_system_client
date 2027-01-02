@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="css/minecraft_launcher.css">
   <link rel="stylesheet" href="css/custom_home.css">
   <link rel="stylesheet" href="css/widgets.css">
+  <link rel="stylesheet" href="css/llm_local.css">
   <link rel="stylesheet" href="css/widgets-calc.css">
   <link rel="stylesheet" href="css/widgets-notify.css">
   <link rel="stylesheet" href="css/remote_assist.css">
@@ -104,7 +105,7 @@
         <button class="sidebar-btn" data-page="search" title="搜索作业"><i class="fa-solid fa-magnifying-glass"></i></button>
         <button class="sidebar-btn" data-page="games" title="游戏" style="display:none"><i class="fa-solid fa-gamepad"></i></button>
         <button class="sidebar-btn spin-720" data-page="minecraft" title="Minecraft 启动器" style="display:none"><i class="fa-solid fa-compass"></i></button>
-        <button class="sidebar-btn" data-page="widgets" title="小工具"><i class="fa-solid fa-pen-ruler"></i></button>
+        <button class="sidebar-btn" data-page="widgets" title="工具"><i class="fa-solid fa-pen-ruler"></i></button>
         <button class="sidebar-btn" data-page="downloads" title="下载列表"><i class="fa-solid fa-download"></i></button>
         <button class="sidebar-btn" data-page="appearance" title="个性化"><i class="fa-solid fa-brush"></i></button>
         <button class="sidebar-btn spin-720" data-page="browser" title="浏览器"><i class="fa-solid fa-globe"></i></button>
@@ -325,7 +326,7 @@
                 <span class="opacity-value" id="card-blur-value">0px</span>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;padding: 8px 0;">
-                <span style="font-size:13px;">启用浏览器选项卡透明效果(实验性)</span>
+                <span style="font-size:13px;">启用浏览器选项卡透明效果(Beta)</span>
                 <label class="switch">
                   <input type="checkbox" id="browser-glass-toggle">
                   <span class="slider"></span>
@@ -1067,7 +1068,7 @@
               <!-- #xxt-official-webview 由 js/app.js 动态创建，确保 preload 在导航前生效 -->
               <div class="chat-container">
                 <div class="chat-sidebar" id="xxt-chat-sidebar">
-                  <div class="chat-sidebar-header">消息(实验性) <button class="chat-contacts-btn" id="xxt-chat-contacts-btn" title="好友列表"><i class="fa-solid fa-address-book"></i> 好友</button></div>
+                  <div class="chat-sidebar-header">消息(Beta) <button class="chat-contacts-btn" id="xxt-chat-contacts-btn" title="好友列表"><i class="fa-solid fa-address-book"></i> 好友</button></div>
                   <div class="chat-search-bar">
                     <input type="text" class="chat-search-input" id="xxt-chat-search" placeholder="输入用户ID查找或新建会话...">
                     <button class="chat-search-btn" id="xxt-chat-add-contact-btn" title="添加好友"><i class="fa-solid fa-user-plus"></i></button>
@@ -1334,7 +1335,7 @@
             </div>
             <div class="settings-item">
               <div>
-                <div class="settings-label">启用透明背景(实验性功能)</div>
+                <div class="settings-label">启用透明背景(Beta)</div>
                 <div class="settings-desc">该功能有较多bug，肯定会导致稳定性问题</div>
               </div>
               <label class="switch">
@@ -1394,8 +1395,8 @@
             </div>
             <div class="settings-item">
               <div>
-                <div class="settings-label"><i class="fa-solid fa-pen-ruler"></i> 显示小工具标签页</div>
-                <div class="settings-desc">在侧边栏显示小工具图标</div>
+                <div class="settings-label"><i class="fa-solid fa-pen-ruler"></i> 显示工具标签页</div>
+                <div class="settings-desc">在侧边栏显示工具图标</div>
               </div>
               <label class="switch">
                 <input type="checkbox" id="show-widgets-tab-toggle">
@@ -1922,6 +1923,11 @@
                 <div class="storage-card-label"><span class="storage-dot" style="background:#22c55e"></span>ffmpeg</div>
                 <div class="storage-card-value" id="storage-ffmpeg-text">正在计算</div>
                 <div class="storage-card-pct" id="storage-ffmpeg-pct">--</div>
+              </div>
+              <div class="storage-card" data-slice="llama">
+                <div class="storage-card-label"><span class="storage-dot" style="background:#f97316"></span>本地大模型</div>
+                <div class="storage-card-value" id="storage-llama-text">正在计算</div>
+                <div class="storage-card-pct" id="storage-llama-pct">--</div>
               </div>
             </div>
             </div>
@@ -2656,7 +2662,7 @@
 
 <div class="modal-overlay" id="xxt-experimental-modal">
   <div class="modal-content" style="max-width:400px;">
-    <h3>消息(实验性)</h3>
+    <h3>消息(Beta)</h3>
     <p style="margin:14px 0;color:var(--text-secondary);font-size:14px;line-height:1.6;">
       <i class="fa-solid fa-flask" style="color:#f39c12;"></i> 消息为单独调用的学习通接口，学习通没有开放web版聊天，此为独立开发的聊天页面。<br><br>
       当前页面bug较多，开发已久，请谅解，后续会陆续修复与完善。
@@ -2867,6 +2873,7 @@
   <script src="js/widgets-notify.js"></script>
   <script src="js/remote_assist.js"></script>
   <script src="js/ssh_tool.js"></script>
+  <script src="js/llm_local.js"></script>
   <script src="js/music_synth.js"></script>
   <script src="js/format_convert.js"></script>
   <script src="js/screenshot_tool.js"></script>

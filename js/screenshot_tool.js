@@ -34,7 +34,7 @@
       '<div class="widget-view open ss-root" id="ss-root">' +
         '<div class="ss-topbar">' +
           '<div class="ss-topbar-left">' +
-            '<span class="ss-back" id="ss-back" title="返回小工具"><i class="fa-solid fa-arrow-left"></i></span>' +
+            '<span class="ss-back" id="ss-back" title="返回工具"><i class="fa-solid fa-arrow-left"></i></span>' +
             '<span class="ss-title">截图工具</span>' +
           '</div>' +
           '<div class="ss-topbar-right">' +

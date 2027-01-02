@@ -70,7 +70,7 @@
       '<div class="widget-view open rec-root" id="rec-root">' +
         '<div class="ss-topbar">' +
           '<div class="ss-topbar-left">' +
-            '<span class="ss-back" id="rec-back" title="返回小工具"><i class="fa-solid fa-arrow-left"></i></span>' +
+            '<span class="ss-back" id="rec-back" title="返回工具"><i class="fa-solid fa-arrow-left"></i></span>' +
             '<span class="ss-title">录制工具</span>' +
           '</div>' +
           '<div class="ss-topbar-right">' +

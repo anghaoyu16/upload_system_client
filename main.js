@@ -14,6 +14,7 @@ const pty = require('@homebridge/node-pty-prebuilt-multiarch');
 const crypto = require('crypto');
 const { installForge } = require('./js/minecraft_install/forge_install');
 const { parseModrinthPack, installModrinthPack } = require('./js/minecraft_install/modpack_install');
+const { createModDownloader } = require('./js/minecraft_install/mod_downloader');
 const formatOffice = require('./js/convert_tools/format_office');
 const archiveTool = require('./js/convert_tools/archive_tool');
 const mediaConvert = require('./js/convert_tools/media_convert');
@@ -23,8 +24,10 @@ const ssCapture = require('./js/convert_tools/screenshot_capture');
 const recNative = require('./record_native_capture');
 const { createRecordEncoder } = require('./record_encoder');
 const os = require('os');
+const llamaManager = require('./js/llm_tool/llama_manager');
 
 let mainWindow = null;
+llamaManager.registerIpc(ipcMain, () => mainWindow);
 let progressWindow = null;
 let xxtLoginWindow = null;
 let callWindow = null;   // 来电窗口
@@ -1086,12 +1089,17 @@ function getAppStorageDetail() {
             })(app.getAppPath());
         }
     } catch (e) {}
+    let llamaSize = 0;
+    try {
+        const llamaDirPath = path.join(userData, 'tools', 'llama.cpp');
+        if (fs.existsSync(llamaDirPath)) llamaSize = getDirSizeSync(llamaDirPath);
+    } catch (e) {}
     let ffmpegSize = 0;
     try {
         const toolsDirPath = path.join(userData, 'tools');
-        if (fs.existsSync(toolsDirPath)) ffmpegSize = getDirSizeSync(toolsDirPath);
+        if (fs.existsSync(toolsDirPath)) ffmpegSize = Math.max(0, getDirSizeSync(toolsDirPath) - llamaSize);
     } catch (e) {}
-    return { total: total, cache: cache, appFiles: appFiles, vpn: vpn, java: java, config: config, mmd: mmd, ai: aiChat, bg: bg, cookies: cookies, ffmpeg: ffmpegSize, path: userData };
+    return { total: total, cache: cache, appFiles: appFiles, vpn: vpn, java: java, config: config, mmd: mmd, ai: aiChat, bg: bg, cookies: cookies, ffmpeg: ffmpegSize, llama: llamaSize, path: userData };
 }
 
 
@@ -6293,72 +6301,103 @@ async function mcModrinthPick(slug, gameVersion) {
     return { id: v.id, filename: (primary && primary.filename) || 'mod.jar', url: (primary && primary.url) || '', deps: deps };
 }
 let mcInstallAbort = null;
+let mcModDownloader = null;
+function getMcModDownloader() {
+    if (!mcModDownloader) {
+        mcModDownloader = createModDownloader({ cacheDir: path.join(app.getPath('userData'), 'mc-cache') });
+    }
+    return mcModDownloader;
+}
+// 检测实例使用的加载器（fabric / forge / neoforge / quilt / vanilla）
+function mcDetectInstanceLoader(versionDir, vidHint) {
+    const dirStr = String(versionDir || '');
+    const hintStr = String(vidHint || '');
+    let libs = '';
+    try {
+        const base = path.basename(dirStr.replace(/[\\/]+$/, ''));
+        const cands = [];
+        if (base) cands.push(path.join(dirStr, base + '.json'));
+        if (hintStr && hintStr !== base) cands.push(path.join(dirStr, hintStr + '.json'));
+        for (const c of cands) {
+            if (fs.existsSync(c)) { libs = fs.readFileSync(c, 'utf8').toLowerCase(); break; }
+        }
+    } catch (e) {}
+    const hay = (dirStr + ' ' + hintStr + ' ' + libs).toLowerCase();
+    if (/neoforge/.test(hay)) return 'neoforge';
+    if (/quilt/.test(hay)) return 'quilt';
+    if (/fabric/.test(hay)) return 'fabric';
+    if (/forge/.test(hay)) return 'forge';
+    return 'vanilla';
+}
 ipcMain.on('mc-install-mod-cancel', () => {
     if (mcInstallAbort) { try { mcInstallAbort.abort(); } catch (e) {} }
 });
-// 模组安装：匹配版本、备份旧文件、递归下载 required 依赖
+// 扫描模组依赖（仅解析计划，不下载），返回所有将安装的模组（含依赖）供确认对话框展示
+ipcMain.handle('mc-scan-mod-deps', async (event, payload) => {
+    try {
+        const slugs = payload && Array.isArray(payload.slugs)
+            ? payload.slugs.map((s) => String(s || '')).filter(Boolean)
+            : (payload && payload.slug ? [String(payload.slug)] : []);
+        const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+        const gameVersion = payload && payload.gameVersion ? mcExtractMcVersion(payload.gameVersion) : '';
+        const loader = mcDetectInstanceLoader(versionDir, payload && payload.gameVersion ? String(payload.gameVersion) : '');
+        if (!slugs.length) return { ok: false, mods: [], total: 0, deps: 0, skipped: [], msg: '未选择模组' };
+        console.log('[mc-scan] 开始扫描: ' + slugs.join(', ') + ' gameVersion=' + gameVersion + ' loader=' + loader);
+        const exclude = payload && Array.isArray(payload.exclude) ? payload.exclude.map((x) => String(x || '')).filter(Boolean) : [];
+        const r = await getMcModDownloader().scan({
+            slugs: slugs,
+            gameVersion: gameVersion,
+            loader: loader,
+            exclude: exclude,
+            log: (m) => console.log('[mc-scan] ' + m)
+        });
+        console.log('[mc-scan] 扫描结束: ok=' + r.ok + ' total=' + (r.total || 0) + ' deps=' + (r.deps || 0));
+        return r;
+    } catch (e) {
+        console.error('[mc-scan] 异常:', e && e.message ? e.message : e);
+        return { ok: false, mods: [], total: 0, deps: 0, skipped: [], msg: '扫描失败：' + ((e && e.message) || '未知错误') };
+    }
+});
+// 模组安装：并发解析依赖、CDN 多 IP 优选、文件级并发 + 大文件 Range 分块、本地同 hash 复用
 ipcMain.handle('mc-install-mod', async (event, payload) => {
     try {
-    const abortSignal = (mcInstallAbort = new AbortController()).signal;
-    const slug = payload && payload.slug ? String(payload.slug) : '';
-    const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
-    const gameVersion = payload && payload.gameVersion ? mcExtractMcVersion(payload.gameVersion) : '';
-    console.log('[mc-install] 收到请求: slug=' + slug, 'versionDir=' + versionDir, 'gameVersion=' + gameVersion);
-    if (!slug || !versionDir) { console.warn('[mc-install] 参数不完整'); return { ok: false, msg: '参数不完整' }; }
-    const modsRoot = path.join(versionDir, 'mods');
-    try { fs.mkdirSync(modsRoot, { recursive: true }); } catch (e) { return { ok: false, msg: '创建 mods 目录失败' }; }
-    const added = [];
-    const skipped = [];
-    const send = (phase, name, percent, index, total) => {
-        if (event.sender && !event.sender.isDestroyed()) {
-            event.sender.send('mc-mod-install-progress', { phase: phase, name: name, percent: phase === 'done' ? 100 : percent, index: index, total: total });
-        }
-    };
-    const installOne = async (projSlug, label, idx, total) => {
-        console.log('[mc-install] 处理中:', label, 'slug=' + projSlug);
-        if (abortSignal.aborted) { skipped.push(label + '（已取消）'); return { ok: false, label: label }; }
-        const pick = await mcModrinthPick(projSlug, gameVersion);
-        if (!pick || !pick.url) {
-            console.warn('[mc-install] 无匹配版本或无文件:', projSlug, '游戏版本=' + gameVersion);
-            skipped.push(label + '（无匹配版本或无文件）'); return { ok: false, label: label };
-        }
-        console.log('[mc-install] 选中:', pick.filename, '依赖数=' + ((pick.deps || []).length));
-        const dest = path.join(modsRoot, pick.filename);
-        if (fs.existsSync(dest)) {
-            let bak = dest + '.bak';
-            let n = 1;
-            while (fs.existsSync(bak)) { n++; bak = dest + '.bak' + n; }
-            try { fs.renameSync(dest, bak); } catch (e) {}
-            skipped.push(pick.filename + '（已备份旧文件为 ' + path.basename(bak) + '）');
-        }
-        send('download', pick.filename, 0, idx, total);
-        const dl = await mcDownloadStream(pick.url, dest, (p) => send('download', pick.filename, p, idx, total), pick.filename, abortSignal);
-        if (!dl.ok) {
-            console.warn('[mc-install] 下载失败:', pick.filename, dl.error);
-            try { fs.unlinkSync(dest); } catch (x) {}
-            skipped.push(pick.filename + '（' + dl.error + '）'); return { ok: false, label: label + ' - ' + pick.filename };
-        }
-        console.log('[mc-install] 下载完成:', pick.filename, dl.bytes + 'B');
-        added.push(pick.filename);
-        if (Array.isArray(pick.deps) && pick.deps.length) {
-            for (var i = 0; i < pick.deps.length; i++) {
-                await installOne(pick.deps[i].project_id, label + ' 依赖', i + 2, pick.deps.length + 1);
+        const abortSignal = (mcInstallAbort = new AbortController()).signal;
+        const slugs = payload && Array.isArray(payload.slugs)
+            ? payload.slugs.map((s) => String(s || '')).filter(Boolean)
+            : (payload && payload.slug ? [String(payload.slug)] : []);
+        const slug = slugs[0] || '';
+        const versionDir = payload && payload.versionDir ? String(payload.versionDir) : '';
+        const gameVersion = payload && payload.gameVersion ? mcExtractMcVersion(payload.gameVersion) : '';
+        const loader = mcDetectInstanceLoader(versionDir, payload && payload.gameVersion ? String(payload.gameVersion) : '');
+        console.log('[mc-install] 收到请求: slugs=' + slugs.join(', ') + ' versionDir=' + versionDir + ' gameVersion=' + gameVersion + ' loader=' + loader);
+        if (!slugs.length || !versionDir) { console.warn('[mc-install] 参数不完整'); return { ok: false, added: [], skipped: [], msg: '参数不完整' }; }
+        const modsRoot = path.join(versionDir, 'mods');
+        try { fs.mkdirSync(modsRoot, { recursive: true }); } catch (e) { return { ok: false, added: [], skipped: [], msg: '创建 mods 目录失败' }; }
+        const send = (evt) => {
+            if (event.sender && !event.sender.isDestroyed()) {
+                try { event.sender.send('mc-mod-install-progress', evt); } catch (x) {}
             }
-        }
-        return { ok: true, label: label };
-    };
-    send('start', slug, 0, 0, 1);
-    const r = await installOne(slug, slug, 1, 1);
-    send('done', slug, 100, 1, 1);
-    var skipTxt = skipped.length ? '（' + skipped.join('；') + '）' : '';
-    mcInstallAbort = null;
-    console.log('[mc-install] 结束:', slug, r.ok ? '成功' : '失败', 'added=' + added.length, 'skipped=' + skipped.length);
-    return { ok: r.ok, added: added, skipped: skipped, msg: r.ok ? ('安装完成' + skipTxt) : ('安装取消/失败' + skipTxt) };
+        };
+        const exclude = payload && Array.isArray(payload.exclude) ? payload.exclude.map((x) => String(x || '')).filter(Boolean) : [];
+        const r = await getMcModDownloader().install({
+            slug: slug,
+            slugs: slugs,
+            gameVersion: gameVersion,
+            loader: loader,
+            exclude: exclude,
+            modsRoot: modsRoot,
+            signal: abortSignal,
+            onEvent: send,
+            log: (m) => console.log('[mc-install] ' + m)
+        });
+        mcInstallAbort = null;
+        console.log('[mc-install] 结束:', slug, r.ok ? '成功' : '失败', 'added=' + (r.added || []).length, 'skipped=' + (r.skipped || []).length);
+        return r;
     } catch (e) {
         mcInstallAbort = null;
         console.error('[mc-install] 异常:', e && e.message ? e.message : e);
         try { event.sender.send('mc-mod-install-progress', { phase: 'done', name: (payload && payload.slug) || '', percent: 100 }); } catch (x) {}
-        return { ok: false, msg: '安装异常：' + ((e && e.message) || '未知错误') };
+        return { ok: false, added: [], skipped: [], msg: '安装异常：' + ((e && e.message) || '未知错误') };
     }
 });
 

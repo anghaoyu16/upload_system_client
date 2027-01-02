@@ -1,4 +1,4 @@
-//作业上传系统 小工具
+//作业上传系统 工具
 (function () {
   'use strict';
   function onReady(fn) { if (document.readyState !== 'loading') fn(); else document.addEventListener('DOMContentLoaded', fn); }
@@ -34,6 +34,8 @@
       '</div>';
     var wcv = page.querySelector('#w-entry-convert');
     if (wcv) wcv.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
+    var wllm = page.querySelector('#w-entry-llm');
+    if (wllm) wllm.addEventListener('click', function () { if (window.openLocalLlm) window.openLocalLlm(); });
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
     var wmusic = page.querySelector('#w-entry-music');
     if (wmusic) wmusic.addEventListener('click', function () { if (window.openMusicSynth) window.openMusicSynth(); });
@@ -386,68 +388,61 @@
 
   var GRID_SEL = '.widgets-grid';
 
+  function widgetsEntry(o) {
+    return '<div class="widget-entry" id="w-entry-' + o.w + '" data-w="' + o.w + '"' + (o.hidden ? ' style="display:none;"' : '') + '>' +
+      '<div class="widget-entry-icon"><i class="fa-solid ' + o.icon + '"></i></div>' +
+      '<div class="widget-entry-name">' + o.name + '</div>' +
+    '</div>';
+  }
+  function widgetsCat(key, title, icon, desc, entries) {
+    return '<section class="widgets-cat" data-cat="' + key + '">' +
+      '<div class="widgets-cat-title"><i class="fa-solid ' + icon + '"></i><span class="widgets-cat-name">' + title + '</span>' +
+        (desc ? '<span class="widgets-cat-desc">' + desc + '</span>' : '') +
+      '</div>' +
+      '<div class="widgets-grid">' + entries.join('') + '</div>' +
+    '</section>';
+  }
+  function updateWidgetCatCounts(page) {
+    if (!page) return;
+    var cats = page.querySelectorAll('.widgets-cat');
+    for (var i = 0; i < cats.length; i++) {
+      var cat = cats[i];
+      var all = cat.querySelectorAll('.widget-entry');
+      var vis = 0;
+      for (var j = 0; j < all.length; j++) if (all[j].style.display !== 'none') vis++;
+      cat.classList.toggle('empty', !vis);
+    }
+  }
   function buildGrid() {
     var page = el('page-widgets');
     if (!page) return;
-    page.innerHTML =
-      '<div class="widgets-grid">' +
-        '<div class="widget-entry" id="w-entry-convert" data-w="convert">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-right-left"></i></div>' +
-          '<div class="widget-entry-name">格式转化</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-screenshot" data-w="screenshot">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-expand"></i></div>' +
-          '<div class="widget-entry-name">截图工具</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-record" data-w="record">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-video"></i></div>' +
-          '<div class="widget-entry-name">录制工具</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-imageedit" data-w="imageedit">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
-          '<div class="widget-entry-name">图片编辑</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-ssh" data-w="ssh">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-network-wired"></i></div>' +
-          '<div class="widget-entry-name">SSH 管理</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-remote" data-w="remote">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-tower-broadcast"></i></div>' +
-          '<div class="widget-entry-name">远程协助</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-notify" data-w="notify">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-bell"></i></div>' +
-          '<div class="widget-entry-name">发送系统通知</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-soundlab" data-w="soundlab">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-wave-square"></i></div>' +
-          '<div class="widget-entry-name">音效合成器</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-music" data-w="music">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-music"></i></div>' +
-          '<div class="widget-entry-name">音乐合成器</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-calc" data-w="calc">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-calculator"></i></div>' +
-          '<div class="widget-entry-name">计算器</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-blocks" data-w="blocks">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-window-restore"></i></div>' +
-          '<div class="widget-entry-name">窗口控制工具(实验性)</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-survey" data-w="survey" style="display:none;">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-clipboard-list"></i></div>' +
-          '<div class="widget-entry-name">收集表管理</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-userlist" data-w="userlist" style="display:none;">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-users"></i></div>' +
-          '<div class="widget-entry-name">用户列表</div>' +
-        '</div>' +
-        '<div class="widget-entry" id="w-entry-devices" data-w="devices" style="display:none;">' +
-          '<div class="widget-entry-icon"><i class="fa-solid fa-network-wired"></i></div>' +
-          '<div class="widget-entry-name">查看其他设备状态</div>' +
-        '</div>' +
-      '</div>';
+    if (window.__widgetsCatObs) { try { window.__widgetsCatObs.disconnect(); } catch (eO) {} window.__widgetsCatObs = null; }
+    var tools = [
+      widgetsEntry({ w: 'convert', icon: 'fa-right-left', name: '格式转化' }),
+      widgetsEntry({ w: 'screenshot', icon: 'fa-expand', name: '截图工具' }),
+      widgetsEntry({ w: 'record', icon: 'fa-video', name: '录制工具' }),
+      widgetsEntry({ w: 'imageedit', icon: 'fa-pen-ruler', name: '图片编辑' }),
+      widgetsEntry({ w: 'llm', icon: 'fa-brain', name: '本地语言大模型' }),
+      widgetsEntry({ w: 'notify', icon: 'fa-bell', name: '发送系统通知' }),
+      widgetsEntry({ w: 'soundlab', icon: 'fa-wave-square', name: '音效合成器' }),
+      widgetsEntry({ w: 'music', icon: 'fa-music', name: '音乐合成器' }),
+      widgetsEntry({ w: 'calc', icon: 'fa-calculator', name: '计算器' }),
+      widgetsEntry({ w: 'blocks', icon: 'fa-window-restore', name: '窗口控制工具(Beta)' })
+    ];
+    var manage = [
+      widgetsEntry({ w: 'ssh', icon: 'fa-network-wired', name: 'ssh 终端' }),
+      widgetsEntry({ w: 'remote', icon: 'fa-tower-broadcast', name: '远程协助' })
+    ];
+    var dev = [
+      widgetsEntry({ w: 'survey', icon: 'fa-clipboard-list', name: '收集表管理', hidden: true }),
+      widgetsEntry({ w: 'userlist', icon: 'fa-users', name: '用户列表', hidden: true }),
+      widgetsEntry({ w: 'devices', icon: 'fa-network-wired', name: '查看其他设备状态', hidden: true })
+    ];
+    page.innerHTML = '<div class="widgets-cats">' +
+      widgetsCat('tools', '工具', 'fa-toolbox', '常用工具与创作、音效', tools) +
+      widgetsCat('manage', '管理', 'fa-shield-halved', 'ssh 与远程协助', manage) +
+      widgetsCat('dev', '开发者工具', 'fa-code', '仅开发者可用', dev) +
+    '</div>';
     page.querySelector('#w-entry-soundlab').addEventListener('click', openSoundLab);
     var wmusic = page.querySelector('#w-entry-music');
     if (wmusic) wmusic.addEventListener('click', function () { if (window.openMusicSynth) window.openMusicSynth(); });
@@ -459,6 +454,8 @@
     if (wie) wie.addEventListener('click', function () {
       if (window.electronAPI && window.electronAPI.imageEditorPickImage) window.electronAPI.imageEditorPickImage();
     });
+    var wllm2 = page.querySelector('#w-entry-llm');
+    if (wllm2) wllm2.addEventListener('click', function () { if (window.openLocalLlm) window.openLocalLlm(); });
     var wcv2 = page.querySelector('#w-entry-convert');
     if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     var wremote = page.querySelector('#w-entry-remote');
@@ -476,6 +473,12 @@
     if (wlu) wlu.addEventListener('click', function () { if (window.openUserList) window.openUserList(); });
     var wdv = page.querySelector('#w-entry-devices');
     if (wdv) wdv.addEventListener('click', function () { if (window.openDevicesStatus) window.openDevicesStatus(); });
+    updateWidgetCatCounts(page);
+    try {
+      var obs = new MutationObserver(function () { updateWidgetCatCounts(page); });
+      obs.observe(page, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], childList: true });
+      window.__widgetsCatObs = obs;
+    } catch (eObs) {}
     window.__widgetsBuildGrid = function () {
       buildGrid();
       var ret = window.__toolReturnPage;
@@ -499,7 +502,7 @@
     page.innerHTML =
       '<div class="widget-view open">' +
         '<div class="widget-view-head"><span class="back" id="wblk-back"><i class="fa-solid fa-arrow-left"></i></span>' +
-        '<span class="title"><i class="fa-solid fa-window-restore"></i> 窗口控制工具(实验性)</span></div>' +
+        '<span class="title"><i class="fa-solid fa-window-restore"></i> 窗口控制工具(Beta)</span></div>' +
         '<div class="widget-view-body wblk-body">' +
           '<div class="wblk-palette">' +
             '<div class="wblk-palette-title">积木分类</div>' +

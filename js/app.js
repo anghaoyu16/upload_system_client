@@ -729,7 +729,7 @@
       toast.classList.add('toast-download');
       toast.setAttribute('data-key', String(title));
     }
-    const icons = { error: 'fa-circle-exclamation', info: 'fa-circle-info', success: 'fa-circle-check', warning: 'fa-triangle-exclamation', download: 'fa-download' };
+    const icons = { error: 'fa-circle-exclamation', info: 'fa-circle-info', success: 'fa-circle-check', warning: 'fa-triangle-exclamation', download: 'fa-spinner fa-spin' };
     toast.innerHTML = '<div class="toast-timer"></div>' +
       '<div class="toast-icon"><i class="fa-solid ' + (icons[type] || icons.info) + '"></i></div>' +
       '<div class="toast-content"><div class="toast-title">' + escapeHtml(title) + '</div>' +
@@ -7422,7 +7422,7 @@
       var diskText = $('storage-disk-text');
       var disk = null;
       var clearBtn = $('storage-clear-btn');
-      var detailKeys = ['appfiles', 'cache', 'vpn', 'java', 'config', 'mmd', 'ai', 'bg', 'cookies', 'ffmpeg'];
+      var detailKeys = ['appfiles', 'cache', 'vpn', 'java', 'config', 'mmd', 'ai', 'bg', 'cookies', 'ffmpeg', 'llama'];
       var sliceMeta = [
         { key: 'appfiles', name: 'APP数据文件', color: '#4e8df5' },
         { key: 'cache', name: 'APP缓存', color: '#f5a623' },
@@ -7433,7 +7433,8 @@
         { key: 'ai', name: 'AI对话', color: '#f27ba8' },
         { key: 'bg', name: '背景文件', color: '#c9a227' },
         { key: 'cookies', name: 'Cookies', color: '#7c8fa6' },
-        { key: 'ffmpeg', name: 'ffmpeg', color: '#22c55e' }
+        { key: 'ffmpeg', name: 'ffmpeg', color: '#22c55e' },
+        { key: 'llama', name: '本地大模型', color: '#f97316' }
       ];
       var baseSize = '--', basePct = '--', baseSub = '--';
       var sliceInfo = {};
@@ -7553,6 +7554,7 @@
         setItem('bg', u.bg, total);
         setItem('cookies', u.cookies, total);
         setItem('ffmpeg', u.ffmpeg, total);
+        setItem('llama', u.llama, total);
         var appPct = (disk && disk.total > 0) ? (total / disk.total) * 100 : 0;
         if (sysAppArc && disk && disk.total > 0) sysAppArc.style.strokeDasharray = (appPct / 100 * C).toFixed(2) + ' ' + C.toFixed(2);
         baseSize = formatBytes(total);
@@ -8638,7 +8640,7 @@
       bodyEl.style.setProperty('--demo-pan-x', panX.toFixed(1) + 'px');
       bodyEl.style.setProperty('--demo-pan-y', panY.toFixed(1) + 'px');
     }
-    var AUTO_DEMO_PARTS = ['功能简介', '引导页面', '自定义主页', '小工具', '小游戏与外部应用', '内置VPN', '内置浏览器', '学习通', 'MMD与AI', '桌面分身', '设置', '关于项目'];
+    var AUTO_DEMO_PARTS = ['功能简介', '引导页面', '自定义主页', '工具', '小游戏与外部应用', '内置VPN', '内置浏览器', '学习通', 'MMD与AI', '桌面分身', '设置', '关于项目'];
     function autoDemoSetProgress(active, percent) {
       var pct = (typeof percent === 'number') ? Math.max(0, Math.min(100, percent)) : (active >= AUTO_DEMO_PARTS.length ? 100 : 0);
       try { if (API && API.demoStageUpdate) API.demoStageUpdate({ progress: { parts: AUTO_DEMO_PARTS, active: active, percent: pct } }); } catch (e) {}
@@ -9044,7 +9046,7 @@
           ['计算器', '常规 / 科学 / 程序员 / 函数图像', '算', '#14b8a6', function () { if (window.openProCalculator) window.openProCalculator(); }],
           ['收集表', '班级作业收集与统计', '表', '#6366f1', function () { if (window.openSurveyAdmin) window.openSurveyAdmin(); }],
           ['用户管理', '名单与昵称精确检索', '用', '#ec4899', function () { if (window.openUserList) window.openUserList(); }],
-          ['更多小工具', '仍在持续开发中…', '…', '#64748b', null]
+          ['更多工具', '仍在持续开发中…', '…', '#64748b', null]
         ];
         // 使用隐藏的虚拟 page-widgets 一次性渲染所有真实工具页面，不逐个在界面上闪过
         var realPage = document.getElementById('page-widgets');
@@ -9387,11 +9389,11 @@
         },
         {
           id: 'widgets',
-          label: '小工具',
+          label: '工具',
           duration: 15200,
           run: async function () {
             try { switchPage('widgets'); } catch (e) {}
-            stageCopy('小工具', '多种小工具，仍然在开发更多小工具', {});
+            stageCopy('工具', '多种工具，仍然在开发更多工具', {});
             await wait(700); if (!alive()) return;
             await cShow();
             await demoFanTools(); if (!alive()) return;
@@ -16547,7 +16549,7 @@
     { page: 'search', name: '搜索作业', icon: 'fa-magnifying-glass' },
     { page: 'games', name: '游戏', icon: 'fa-gamepad' },
     { page: 'minecraft', name: 'Minecraft 启动器', icon: 'fa-compass' },
-    { page: 'widgets', name: '小工具', icon: 'fa-pen-ruler' },
+    { page: 'widgets', name: '工具', icon: 'fa-pen-ruler' },
     { page: 'custom-home', name: '自定义主页', icon: 'fa-object-group' },
     { page: 'vpn', name: 'VPN', icon: 'fa-sitemap' },
     { page: 'downloads', name: '下载列表', icon: 'fa-download' },
@@ -17156,7 +17158,7 @@
             if (i === 0) xxtActiveTabId = id;
           });
           const chatId = Date.now() + 5;
-          const chatTab = { id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true };
+          const chatTab = { id: chatId, url: '', title: '消息(Beta)', isChat: true, isDefault: true };
           xxtTabs.push(chatTab);
           createXxtChatWebview(chatTab);
           renderXxtTabs();
@@ -17346,7 +17348,7 @@
       createXxtWebview(tab, false);
     });
     const chatId = Date.now() + urls.length + 2;
-    const chatTab = { id: chatId, url: '', title: '消息(实验性)', isChat: true, isDefault: true };
+    const chatTab = { id: chatId, url: '', title: '消息(Beta)', isChat: true, isDefault: true };
     xxtTabs.push(chatTab);
     createXxtChatWebview(chatTab);
     renderXxtTabs();

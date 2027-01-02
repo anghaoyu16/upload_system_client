@@ -2436,15 +2436,15 @@
   var CH_QTOOLS_LAYOUTS = { '1x1': '1 × 1（单个）', '1x4': '1 列 × 4 行', '4x1': '4 列 × 1 行', '2x2': '2 列 × 2 行' };
   var CH_QTOOLS = {
     screenshot: { name: '捕获截图', icon: 'fa-camera', desc: '直接触发自定义截图（不跳转页面）', direct: 'screenshot' },
-    remote: { name: '远程协助', icon: 'fa-tower-broadcast', desc: '打开远程协助小工具', fn: 'openRemoteAssist' },
+    remote: { name: '远程协助', icon: 'fa-tower-broadcast', desc: '打开远程协助', fn: 'openRemoteAssist' },
     record: { name: '录制工具', icon: 'fa-video', desc: '打开录制工具', fn: 'openRecordTool' },
     imageedit: { name: '图片编辑', icon: 'fa-pen-ruler', desc: '选择图片并打开图片编辑', direct: 'imageedit' },
-    notify: { name: '发送系统通知', icon: 'fa-bell', desc: '发送系统通知小工具', fn: 'openNotifyTool' },
+    notify: { name: '发送系统通知', icon: 'fa-bell', desc: '发送系统通知', fn: 'openNotifyTool' },
     convert: { name: '格式转化', icon: 'fa-right-left', desc: '音视频/文档格式转换', fn: 'openFormatConvert' },
     soundlab: { name: '音效合成器', icon: 'fa-wave-square', desc: '音效合成器 Sound Lab', fn: 'openSoundLab' },
     music: { name: '音乐合成器', icon: 'fa-music', desc: '多轨音乐合成器', fn: 'openMusicSynth' },
     calc: { name: '计算器', icon: 'fa-calculator', desc: '专业计算器', fn: 'openProCalculator' },
-    blocks: { name: '窗口控制工具', icon: 'fa-window-restore', desc: '窗口控制工具（实验性）', fn: 'openBlocksLab' },
+    blocks: { name: '窗口控制工具', icon: 'fa-window-restore', desc: '窗口控制工具（Beta）', fn: 'openBlocksLab' },
     devices: { name: '查看其他设备状态', icon: 'fa-network-wired', desc: '查看其他设备状态', fn: 'openDevicesStatus' },
     survey: { name: '收集表管理', icon: 'fa-clipboard-list', desc: '收集表管理', fn: 'openSurveyAdmin' },
     userlist: { name: '用户列表', icon: 'fa-users', desc: '用户列表', fn: 'openUserList' }
@@ -2548,7 +2548,7 @@
           '<div class="ch-quik-hover"><span class="ch-quik-launch-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i>打开</span></div>' +
           '<button type="button" class="ch-quik-x" title="移除"><i class="fa-solid fa-xmark"></i></button></div>';
       } else {
-        html += '<div class="ch-quik-slot ch-qtool-slot" data-i="' + i + '" title="选择小工具"><i class="fa-solid fa-plus"></i><span>选择小工具</span></div>';
+        html += '<div class="ch-quik-slot ch-qtool-slot" data-i="' + i + '" title="选择工具"><i class="fa-solid fa-plus"></i><span>选择工具</span></div>';
       }
     }
     gridEl.innerHTML = html;
@@ -2562,7 +2562,7 @@
     document.body.appendChild(wrap);
     var header = document.createElement('div');
     header.className = 'ch-quik-picker-head';
-    header.innerHTML = '<span><i class="fa-solid fa-toolbox"></i> 选择小工具</span><button type="button" class="ch-quik-picker-close"><i class="fa-solid fa-xmark"></i></button>';
+    header.innerHTML = '<span><i class="fa-solid fa-toolbox"></i> 选择工具</span><button type="button" class="ch-quik-picker-close"><i class="fa-solid fa-xmark"></i></button>';
     wrap.appendChild(header);
     var body = document.createElement('div');
     body.className = 'ch-quik-picker-body';
@@ -5225,7 +5225,7 @@
       ['快速启动（12 个）', 'fa-bolt', '1×12 / 2×6 / 3×4 等 6 种排列', function () { chAddQuickCard(12); }],
       ['快速启动（16 个）', 'fa-bolt', '1×16 / 2×8 / 4×4 等自适应', function () { chAddQuickCard(16); }]
     ]));
-    pc.appendChild(pcGroup('fa-toolbox', '小工具', [
+    pc.appendChild(pcGroup('fa-toolbox', '工具', [
       ['计算器', 'fa-calculator', '多种计算器，默认常规计算器', function () { chAddCalcCard(); chHidePc(); chRenderPcPos(btn); }],
       ['快捷小工具', 'fa-toolbox', '捕获截图 / 远程协助等快捷入口，支持 1×1 / 1×4 / 4×1', function () { chAddQtoolsCard(); chHidePc(); chRenderPcPos(btn); }]
     ]));
@@ -5548,8 +5548,27 @@
       if (card && card.dataset.type === 'mc-account') {
         var tb = e.target.closest ? e.target.closest('.mla-account-tab') : null;
         if (tb) {
-          try { localStorage.setItem('mcAccountTab', tb.getAttribute('data-id')); } catch (ex) {}
-          chRefreshAccounts();
+          var tabId = tb.getAttribute('data-id') || 'offline';
+          try { localStorage.setItem('mcAccountTab', tabId); } catch (ex) {}
+          // 就地切换，保留 .mla-account-thumb 的滑动过渡动画（与 Minecraft 启动器页面一致），不重建 DOM
+          var tabBtns = card.querySelectorAll('.mla-account-tab');
+          for (var ti = 0; ti < tabBtns.length; ti++) {
+            tabBtns[ti].classList.toggle('active', tabBtns[ti].getAttribute('data-id') === tabId);
+          }
+          var offPane = card.querySelector('.mla-account-offline');
+          var msPane = card.querySelector('.mla-account-microsoft');
+          if (offPane) offPane.style.display = (tabId === 'offline') ? '' : 'none';
+          if (msPane) msPane.style.display = (tabId === 'microsoft') ? '' : 'none';
+          if (tabId === 'microsoft') {
+            var curProf = null;
+            try { curProf = JSON.parse(localStorage.getItem('mcMsProfile') || 'null'); } catch (ep) {}
+            var msAv = card.querySelector('.mla-ms-avatar');
+            if (curProf && curProf.username && msAv) {
+              if (window.mlaMsSkin) window.mlaMsSkin(msAv, curProf.avatar || '');
+              else chAccAvatar(msAv, curProf.username);
+            }
+          }
+          try { window.dispatchEvent(new Event('mcAccountChanged')); } catch (eA) {}
           return;
         }
         var lg = e.target.closest ? e.target.closest('.mla-ms-login-btn') : null;

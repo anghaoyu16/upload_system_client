@@ -308,7 +308,7 @@
 }
 .ch-grid-card .ch-card-handle { cursor: grab; }
 .ch-grid-card.dragging .ch-card-handle { cursor: grabbing; }
-.ch-grid-card .mla-last-title { position: relative; padding-right: 20px; }
+#custom-home-root .ch-grid-card .mla-last-title { position: relative; padding-right: 20px; }
 .ch-card-remove {
   position: absolute;
   right: 0;
@@ -1342,23 +1342,23 @@ body.with-bg .ch-card-actions .ch-pick {
 }
 
 /* ============ 自定义主页：上次启动卡片 字体放大 + 放不下持续滚动 ============ */
-.ch-grid-card .mla-last-title {
+#custom-home-root .ch-grid-card .mla-last-title {
   font-size: calc(13px * var(--mla-gs, 1));
   margin-bottom: calc(8px * var(--mla-gs, 1));
   flex-shrink: 0;
 }
-.ch-grid-card .mla-last-name {
+#custom-home-root .ch-grid-card .mla-last-name {
   font-size: calc(15px * var(--mla-s, 1));
 }
-.ch-grid-card .mla-last-tag,
-.ch-grid-card .mla-last-time {
+#custom-home-root .ch-grid-card .mla-last-tag,
+#custom-home-root .ch-grid-card .mla-last-time {
   font-size: calc(13px * var(--mla-s, 1));
 }
-.ch-grid-card .mla-last-relaunch {
+#custom-home-root .ch-grid-card .mla-last-relaunch {
   font-size: calc(13px * var(--mla-s, 1));
   padding: calc(7px * var(--mla-s, 1)) calc(18px * var(--mla-s, 1));
 }
-.ch-grid-card .mla-last-empty {
+#custom-home-root .ch-grid-card .mla-last-empty {
   min-height: 0;
   position: relative;
   display: flex;
@@ -1367,19 +1367,19 @@ body.with-bg .ch-card-actions .ch-pick {
   justify-content: flex-start;
   text-align: left;
 }
-.ch-grid-card .mla-last-card {
+#custom-home-root .ch-grid-card .mla-last-card {
   justify-content: flex-start;
   overflow-y: auto;
   min-height: 0;
   zoom: var(--ch-work-zoom, 1);
 }
-.ch-grid-card .mla-last-actions {
+#custom-home-root .ch-grid-card .mla-last-actions {
   position: absolute;
   right: 0;
   bottom: 0;
   z-index: 2;
 }
-.ch-grid-card .mla-last-foot {
+#custom-home-root .ch-grid-card .mla-last-foot {
   padding-right: calc(80px * var(--mla-s, 1));
 }
 

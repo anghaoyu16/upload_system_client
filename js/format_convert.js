@@ -633,7 +633,7 @@
     if (!page) return;
     page.innerHTML =
       '<div class="widget-view open fc-root" id="fc-root">' +
-        '<div class="fc-topbar"><span class="fc-back" id="fc-back" title="返回小工具"><i class="fa-solid fa-arrow-left"></i></span></div>' +
+        '<div class="fc-topbar"><span class="fc-back" id="fc-back" title="返回工具"><i class="fa-solid fa-arrow-left"></i></span></div>' +
         '<div class="fc-empty" id="fc-empty">' +
           '<div class="fc-hero-wrap"><div class="fc-hero" id="fc-hero">作业上传系统 文件格式转化工具</div>' +
             '<div class="fc-hero-hint" id="fc-hero-hint">点击该页面 或者将文件拖动到页面进行格式转化</div></div>' +

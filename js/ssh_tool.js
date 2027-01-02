@@ -1,4 +1,4 @@
-/* SSH 管理 - 小工具子页面（类 WinSCP：本地/远程文件管理 + 预览编辑 + 交互终端） */
+/* ssh 终端 - 工具子页面（类 WinSCP：本地/远程文件管理 + 预览编辑 + 交互终端） */
 (function () {
   'use strict';
   var S = null;
@@ -1459,8 +1459,8 @@
   function template() {
     return '<div class="widget-view open ssh-view">' +
       '<div class="widget-view-head">' +
-        '<span class="back" id="ssh-back" title="返回小工具"><i class="fa-solid fa-arrow-left"></i></span>' +
-        '<span class="title"><i class="fa-solid fa-network-wired"></i> SSH 管理</span>' +
+        '<span class="back" id="ssh-back" title="返回工具"><i class="fa-solid fa-arrow-left"></i></span>' +
+        '<span class="title"><i class="fa-solid fa-network-wired"></i> ssh 终端</span>' +
         '<div class="ssh-tabs" role="tablist">' +
           '<button type="button" class="ssh-tab active" data-tab="files"><i class="fa-solid fa-folder-tree"></i><span>文件</span></button>' +
           '<button type="button" class="ssh-tab" data-tab="terminal"><i class="fa-solid fa-terminal"></i><span>终端</span></button>' +

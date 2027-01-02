@@ -16,6 +16,9 @@
   var mlaModPage = 1;
   var mlaModTotal = 0;
   var mlaModQuery = '';
+  var mlaPendingMods = [];
+  var mlaScanToken = 0;
+  var mlaPrefetchTimer = null;
 
   function readFolders() {
     try { mcFolderList = JSON.parse(localStorage.getItem('mcFolderList') || '[]') || []; }
@@ -795,10 +798,19 @@
       var nsig = sig.join('\u0001');
       if (window._mlaInstSig === nsig && list.children.length) return;
       window._mlaInstSig = nsig;
-      mcSelVid = '';
-      try { localStorage.removeItem('mcSelVid'); } catch (ex) {}
+      // 恢复上次选中的实例（若仍存在），否则清空
+      var savedSel = '';
+      try { savedSel = localStorage.getItem('mcSelVid') || mcSelVid || ''; } catch (ex) { savedSel = mcSelVid || ''; }
+      var selFound = false;
+      for (var fx = 0; fx < res.length; fx++) { if ((res[fx].id || '') === savedSel) { selFound = true; break; } }
+      var selId = selFound ? savedSel : '';
+      if (selId) {
+        mcSelVid = selId;
+      } else {
+        mcSelVid = '';
+        try { if (savedSel) localStorage.removeItem('mcSelVid'); } catch (ex2) {}
+      }
       var html = '';
-      var selId = mcSelVid || '';
       for (var i = 0; i < res.length; i++) {
         var v = res[i];
         var on = (v.id === selId) ? ' active' : '';
@@ -815,6 +827,7 @@
       list.innerHTML = html;
       try { applyRunningState(); } catch (e) {}
       renderInstanceMods();
+      if (selId && typeof refreshInstanceMods === 'function') { try { refreshInstanceMods(); } catch (e3) {} }
     }).catch(function () { if (box.isConnected) showMsg('读取实例失败'); });
   }
   function renderLast(forceW, forceH) {
@@ -830,16 +843,15 @@
     if (gridCards.last && gridCards.last.h) gh = gridCards.last.h;
     if (forceW) gw = forceW;
     if (forceH) gh = forceH;
-    var compact = (gh === 2 && (gw === 8 || gw === 7));
+    var compact = (gh <= 2);
     var swBtn = '<button type="button" class="mla-last-switch" title="切换实例"><i class="fa-solid fa-arrow-right-arrow-left"></i></button>';
     var rlBtn = '<button type="button" class="mla-last-relaunch" data-vid="' + (rec.version || '') + '" data-folder="' + (rec.folder || '') + '">继续游玩</button>';
-    var footB = compact ? swBtn + rlBtn : '';
-    var actR = compact ? '' : '<div class="mla-last-actions">' + swBtn + rlBtn + '</div>';
+    var actR = '<div class="mla-last-actions">' + swBtn + rlBtn + '</div>';
     empty.innerHTML = '<div class="mla-last-card' + (compact ? ' compact' : '') + '" data-vid="' + (rec.version || '') + '" data-folder="' + (rec.folder || '') + '">' +
       '<span class="mla-last-name" title="' + (rec.folder || '') + '">' + (rec.version || '') + '</span>' +
       '<div class="mla-last-foot">' +
         '<span class="mla-last-tag">上次启动:</span>' +
-        '<span class="mla-last-time">' + mlaFmtTime(rec.time) + '</span>' + footB +
+        '<span class="mla-last-time">' + mlaFmtTime(rec.time) + '</span>' +
       '</div>' + actR + '</div>';
     try { applyRunningState(); } catch (e) {}
   }
@@ -895,6 +907,7 @@
         mcSelVid = v;
         try { localStorage.setItem('mcSelVid', v); } catch (ex) {}
         if (mcVerDirMap[v]) mcSelDir = mcVerDirMap[v];
+        if (mlaPendingMods.length) { mlaPendingMods = []; renderPendingBar(); }
         renderLast();
         refreshInstanceMods();
         var box = $('mla-instances');
@@ -1109,21 +1122,304 @@
       renderInstanceMods();
     }).catch(function () { mlaInstalledMods = {}; renderInstanceMods(); });
   }
+  function mlaPendingHas(slug) {
+    for (var i = 0; i < mlaPendingMods.length; i++) if (mlaPendingMods[i].slug === slug) return true;
+    return false;
+  }
+  function mlaPendingToggle(m) {
+    if (!m || !m.slug) return;
+    for (var i = 0; i < mlaPendingMods.length; i++) {
+      if (mlaPendingMods[i].slug === m.slug) { mlaPendingMods.splice(i, 1); return; }
+    }
+    mlaPendingMods.push({ slug: m.slug, name: m.name || m.slug, icon: m.icon || '' });
+  }
+  function mlaPrefetchPendingScan() {
+    if (mlaPrefetchTimer) clearTimeout(mlaPrefetchTimer);
+    mlaPrefetchTimer = setTimeout(function () {
+      mlaPrefetchTimer = null;
+      if (!mlaPendingMods.length || !mcSelVid || !mcSelDir || !API.mcScanModDeps) return;
+      try {
+        API.mcScanModDeps({
+          slugs: mlaPendingMods.map(function (x) { return x.slug; }),
+          exclude: [],
+          versionDir: mcSelDir,
+          gameVersion: mcSelVid
+        }).catch(function () {});
+      } catch (e) {}
+    }, 250);
+  }
+  function renderPendingBar() {
+    var bar = $('mla-mod-pending');
+    if (!bar) {
+      var pg = $('page-minecraft');
+      if (!pg) return;
+      bar = document.createElement('div');
+      bar.id = 'mla-mod-pending';
+      bar.className = 'mla-mod-pending';
+      pg.appendChild(bar);
+    } else if (bar.parentNode && bar.parentNode.id !== 'page-minecraft') {
+      var pg2 = $('page-minecraft');
+      if (pg2) pg2.appendChild(bar);
+    }
+    if (!mlaPendingMods.length) { bar.classList.remove('show'); return; }
+    var show = mlaPendingMods.slice(0, 3);
+    var icons = '';
+    for (var i = 0; i < show.length; i++) {
+      var it = show[i];
+      var inner = it.icon
+        ? '<img src="' + mlaEsc(it.icon) + '" alt="" onerror="this.style.display=\'none\'">'
+        : '<i class="fa-solid fa-cube"></i>';
+      icons += '<span class="mla-mod-pending-icon" style="z-index:' + (10 - i) + '">' + inner + '</span>';
+    }
+    var first = mlaPendingMods[0];
+    var txt = mlaPendingMods.length > 1
+      ? ('将要安装 ' + (first.name || first.slug) + ' 等 ' + mlaPendingMods.length + ' 个模组')
+      : ('将要安装 ' + (first.name || first.slug));
+    var names = mlaPendingMods.map(function (x) { return x.name || x.slug; }).join('、');
+    bar.innerHTML = '<div class="mla-mod-pending-icons">' + icons + '</div>' +
+      '<div class="mla-mod-pending-text" title="' + mlaEsc(names) + '">' + mlaEsc(txt) + '</div>' +
+      '<button type="button" class="mla-mod-pending-cancel" id="mla-mod-pending-cancel">取消</button>' +
+      '<button type="button" class="mla-mod-pending-install" id="mla-mod-pending-install">安装</button>';
+    var btn = bar.querySelector('#mla-mod-pending-install');
+    if (btn) btn.addEventListener('click', function () { openModScanDialog(); });
+    var cbtn = bar.querySelector('#mla-mod-pending-cancel');
+    if (cbtn) cbtn.addEventListener('click', function () {
+      mlaPendingMods = [];
+      renderPendingBar();
+      if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+    });
+    bar.classList.add('show');
+  }
+  function closeModScanDialog() {
+    mlaScanToken++;
+    var ov = $('mla-mod-scan-ov');
+    if (!ov) return;
+    ov.classList.remove('show');
+    setTimeout(function () { try { ov.remove(); } catch (e) {} }, 220);
+  }
+  function mlaIsDependencyInstalled(m) {
+    if (!m) return false;
+    if (m.slug && mlaInstalledMods[m.slug]) return true;
+    if (m.filename && mlaNameToSlug && mlaNameToSlug[m.filename]) return true;
+    return false;
+  }
+  function mlaInstallMods(slugList, modsList, excludeList) {
+    if (!API.mcInstallMod || !slugList || !slugList.length) return;
+    API.mcInstallMod({ slug: slugList[0], slugs: slugList, exclude: excludeList || [], versionDir: mcSelDir, gameVersion: mcSelVid }).then(function (r) {
+      var fileSlug = {};
+      if (Array.isArray(modsList)) {
+        for (var mi = 0; mi < modsList.length; mi++) {
+          if (modsList[mi] && modsList[mi].filename && modsList[mi].slug) fileSlug[modsList[mi].filename] = modsList[mi].slug;
+        }
+      }
+      var added = (r && r.added) || [];
+      for (var ai = 0; ai < added.length; ai++) {
+        var sl = fileSlug[added[ai]];
+        if (sl) { mlaNameToSlug[added[ai]] = sl; mlaInstalledMods[sl] = true; }
+      }
+      if (r && r.ok) {
+        for (var i = 0; i < slugList.length; i++) mlaInstalledMods[slugList[i]] = true;
+        refreshInstanceMods();
+        if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+        toast('安装完成', (added.length ? ('已安装 ' + added.length + ' 个文件') : (r.msg || '安装完成')), 'success', 4000, false);
+      } else {
+        if (added.length) { refreshInstanceMods(); if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows); }
+        toast('安装失败', (r && r.msg) || '未知错误', 'error', 5000, true);
+      }
+    }).catch(function (err) {
+      toast('安装失败', (err && err.message) || '未知错误', 'error', 5000, true);
+    });
+  }
+  function openModScanDialog() {
+    if (!mlaPendingMods.length) return;
+    if (!mcSelVid || !mcSelDir) { toast('提示', '请先选择实例', 'warning', 3000, false); return; }
+    var oldOv = $('mla-mod-scan-ov');
+    if (oldOv) { try { oldOv.remove(); } catch (e) {} }
+    var token = ++mlaScanToken;
+    var scanRoots = mlaPendingMods.map(function (x) { return x.slug; });
+    var scanExclude = [];
+    var scanRes = null;
+    var scanning = false;
+    var ov = document.createElement('div');
+    ov.id = 'mla-mod-scan-ov';
+    ov.className = 'modal-overlay mla-scan-ov';
+    ov.innerHTML = '<div class="modal-content mla-scan-dlg">' +
+      '<h3>安装模组</h3>' +
+      '<div class="mla-scan-body" id="mla-scan-body"></div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-outline" id="mla-scan-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="mla-scan-confirm" disabled>安装</button>' +
+      '</div>' +
+    '</div>';
+    document.body.appendChild(ov);
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { if (token === mlaScanToken) ov.classList.add('show'); });
+    else ov.classList.add('show');
+    var body = ov.querySelector('#mla-scan-body');
+    var cancelBtn = ov.querySelector('#mla-scan-cancel');
+    var confirmBtn = ov.querySelector('#mla-scan-confirm');
+    cancelBtn.addEventListener('click', function () { closeModScanDialog(); });
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeModScanDialog(); });
+
+    function pendingRootsMods() {
+      var list = [];
+      for (var i = 0; i < mlaPendingMods.length; i++) {
+        if (scanRoots.indexOf(mlaPendingMods[i].slug) >= 0) list.push(mlaPendingMods[i]);
+      }
+      return list;
+    }
+    function isExcluded(m) {
+      var sl = String(m.slug || '').toLowerCase();
+      var pid = String(m.projectId || '').toLowerCase();
+      for (var ei = 0; ei < scanExclude.length; ei++) {
+        var ex = String(scanExclude[ei]).toLowerCase();
+        if (ex && (ex === sl || ex === pid)) return true;
+      }
+      return false;
+    }
+    function renderScanning(prev) {
+      var items = [];
+      if (prev && Array.isArray(prev.mods) && prev.mods.length) {
+        for (var i = 0; i < prev.mods.length; i++) {
+          var pm = prev.mods[i];
+          if (isExcluded(pm)) continue;
+          if (pm.isRoot && scanRoots.indexOf(pm.slug) < 0) continue;
+          items.push(pm);
+        }
+      }
+      if (!items.length) items = pendingRootsMods();
+      var html = '<div class="mla-scan-list">';
+      for (var k = 0; k < items.length; k++) {
+        var it = items[k];
+        html += '<div class="mla-scan-item scanning">' +
+          (it.icon ? '<img src="' + mlaEsc(it.icon) + '" alt="" onerror="this.style.display=\'none\'">' : '<i class="fa-solid fa-cube mla-scan-item-ph"></i>') +
+          '<span class="mla-scan-item-name">' + mlaEsc(it.name || it.slug) + '</span>' +
+          '</div>';
+      }
+      html += '</div><div class="mla-scan-scanning"><i class="fa-solid fa-spinner fa-spin"></i><span>正在扫描模组依赖...</span></div>';
+      body.innerHTML = html;
+    }
+    function renderScanResult(r) {
+      var mods = r.mods || [];
+      var depsN = r.deps || 0;
+      var loaderMap = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt', vanilla: '原版' };
+      var loaderTxt = loaderMap[String(r.loader || '').toLowerCase()] || String(r.loader || '');
+      var html = '<div class="mla-scan-summary"><i class="fa-solid fa-circle-check"></i><span>共 ' + mods.length + ' 个模组' + (depsN ? '（含 ' + depsN + ' 个前置）' : '') + (loaderTxt ? ' · 加载器: ' + mlaEsc(loaderTxt) : '') + '</span></div><div class="mla-scan-list">';
+      for (var i = 0; i < mods.length; i++) {
+        var m = mods[i];
+        var preIns = !!(m.dependency && mlaIsDependencyInstalled(m));
+        html += '<div class="mla-scan-item' + (m.dependency ? ' dep' : '') + (preIns ? ' pre-installed' : '') + (m.matched === false ? ' mismatch' : '') + '">' +
+          (m.icon ? '<img src="' + mlaEsc(m.icon) + '" alt="" onerror="this.style.display=\'none\'">' : '<i class="fa-solid fa-cube mla-scan-item-ph"></i>') +
+          '<span class="mla-scan-item-name" title="' + mlaEsc(m.filename || '') + '">' + mlaEsc(m.name || m.slug) + '</span>' +
+          (m.matched === false ? '<span class="mla-scan-mismatch-tag">不匹配</span>' : '') +
+          (m.dependency ? (preIns ? '<span class="mla-scan-dep-tag installed">前置已安装</span>' : '<span class="mla-scan-dep-tag">前置</span>') : '') +
+          (preIns ? '' : '<button type="button" class="mla-scan-remove" data-slug="' + mlaEsc(m.slug || '') + '" data-pid="' + mlaEsc(m.projectId || '') + '" data-root="' + (m.isRoot ? '1' : '0') + '" title="移除此模组，不安装"><i class="fa-solid fa-xmark"></i></button>') +
+          '</div>';
+      }
+      html += '</div>';
+      if (r.skipped && r.skipped.length) html += '<div class="mla-scan-warn">未找到：' + mlaEsc(r.skipped.join('；')) + '</div>';
+      body.innerHTML = html;
+    }
+    function startScan() {
+      if (token !== mlaScanToken) return;
+      if (!scanRoots.length) { closeModScanDialog(); return; }
+      scanning = true;
+      confirmBtn.disabled = true;
+      var prev = scanRes;
+      scanRes = null;
+      renderScanning(prev);
+      API.mcScanModDeps({ slugs: scanRoots.slice(), exclude: scanExclude.slice(), versionDir: mcSelDir, gameVersion: mcSelVid }).then(function (r) {
+        if (token !== mlaScanToken) return;
+        scanning = false;
+        if (!r || !r.ok) {
+          body.innerHTML = '<div class="mla-scan-error"><i class="fa-solid fa-circle-exclamation"></i><span>' + mlaEsc((r && r.msg) || '扫描依赖失败') + '</span></div>';
+          confirmBtn.disabled = true;
+          return;
+        }
+        scanRes = r;
+        renderScanResult(r);
+        confirmBtn.disabled = false;
+      }).catch(function (e) {
+        if (token !== mlaScanToken) return;
+        scanning = false;
+        body.innerHTML = '<div class="mla-scan-error"><i class="fa-solid fa-circle-exclamation"></i><span>扫描失败：' + mlaEsc((e && e.message) || '未知错误') + '</span></div>';
+        confirmBtn.disabled = true;
+      });
+    }
+
+    body.addEventListener('click', function (e) {
+      var rb = e.target.closest ? e.target.closest('.mla-scan-remove') : null;
+      if (!rb || scanning) return;
+      var slug = rb.getAttribute('data-slug') || '';
+      var pid = rb.getAttribute('data-pid') || '';
+      var isRoot = rb.getAttribute('data-root') === '1';
+      if (slug && scanExclude.indexOf(slug) < 0) scanExclude.push(slug);
+      if (pid && scanExclude.indexOf(pid) < 0) scanExclude.push(pid);
+      if (isRoot) {
+        mlaPendingMods = mlaPendingMods.filter(function (x) { return x.slug !== slug; });
+        scanRoots = scanRoots.filter(function (x) { return x !== slug; });
+        renderPendingBar();
+        if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+      }
+      if (!scanRoots.length) { closeModScanDialog(); return; }
+      startScan();
+    });
+
+    confirmBtn.addEventListener('click', function () {
+      if (confirmBtn.disabled || scanning || !scanRes) return;
+      var doInstall = function () {
+        if (confirmBtn.disabled || scanning) return;
+        confirmBtn.disabled = true;
+        var installSlugs = scanRoots.slice();
+        var installMods = (scanRes && scanRes.mods) || [];
+        var excludeList = scanExclude.slice();
+        for (var exi = 0; exi < installMods.length; exi++) {
+          var em = installMods[exi];
+          if (!em || !em.dependency || !mlaIsDependencyInstalled(em)) continue;
+          if (em.slug && excludeList.indexOf(em.slug) < 0) excludeList.push(em.slug);
+          if (em.projectId && excludeList.indexOf(em.projectId) < 0) excludeList.push(em.projectId);
+        }
+        closeModScanDialog();
+        mlaPendingMods = [];
+        renderPendingBar();
+        if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+        mlaInstallMods(installSlugs, installMods, excludeList);
+      };
+      var mism = (scanRes && scanRes.mismatched) || [];
+      if (mism.length) {
+        mlaConfirm('该模组没有与当前版本匹配的版本', '是否安装首选模组版本?(可能会导致你的实例启动出错)', '强制安装').then(function (ok) {
+          if (ok) doInstall();
+        });
+      } else {
+        doInstall();
+      }
+    });
+
+    if (!API.mcScanModDeps) {
+      body.innerHTML = '<div class="mla-scan-error"><i class="fa-solid fa-circle-exclamation"></i><span>当前环境不支持扫描依赖</span></div>';
+      return;
+    }
+    startScan();
+  }
   function renderModList(rows) {
     var list = $('mla-mod-list');
     if (!list) return;
+    renderPendingBar();
     if (!rows || !rows.length) { list.innerHTML = '<div class="mla-mod-empty">暂无模组</div>'; return; }
     var html = '';
     for (var i = 0; i < rows.length; i++) {
       var m = rows[i];
       var srcTxt = m.source === 'curseforge' ? 'CurseForge' : 'Modrinth';
       var isIns = !!m.slug && !!mlaInstalledMods[m.slug];
-      html += '<div class="mla-mod-item' + (isIns ? ' installed' : '') + '" data-slug="' + (m.slug || '') + '">' +
+      var isPend = !!m.slug && mlaPendingHas(m.slug);
+      var btnCls = 'mla-mod-install-btn' + (isIns ? ' installed' : (isPend ? ' selected' : ''));
+      var btnTxt = isIns ? '已安装' : (isPend ? '已选' : '安装');
+      var btnTitle = isIns ? '' : (isPend ? '点击取消选择' : '');
+      html += '<div class="mla-mod-item' + (isIns ? ' installed' : (isPend ? ' pending' : '')) + '" data-slug="' + (m.slug || '') + '">' +
         '<img src="' + (m.icon || '') + '" alt="" onerror="this.style.display=\'none\'">' +
         '<div class="mla-mod-item-main">' +
         '<div class="mla-mod-item-name">' + (m.name || '') + '<span class="mla-mod-item-srctag">' + srcTxt + '</span></div>' +
         '<div class="mla-mod-item-desc">' + (m.description || '') + '</div></div>' +
-        '<button type="button" class="mla-mod-install-btn' + (isIns ? ' installed' : '') + '" data-slug="' + (m.slug || '') + '"' + (isIns ? ' disabled' : '') + '>' + (isIns ? '已安装' : '安装') + '</button></div>';
+        '<button type="button" class="' + btnCls + '" data-slug="' + (m.slug || '') + '"' + (isIns ? ' disabled' : '') + (btnTitle ? ' title="' + btnTitle + '"' : '') + '>' + btnTxt + '</button></div>';
     }
     list.innerHTML = html;
   }
@@ -1217,8 +1513,18 @@
     running:  { minW: 4, minH: 2, maxW: 14, maxH: 4 },
     mods:     { minW: 4, minH: 4, maxW: 8, maxH: 10 },
     instmods: { minW: 4, minH: 4, maxW: 8, maxH: 10 },
-    skin3d:   { minW: 2, minH: 3, maxW: 8, maxH: 8 }
+    skin3d:   { minW: 2, minH: 3, maxW: 8, maxH: 12 }
   };
+  /* 默认排版：前两列等宽（继续游玩/模组列表、正在运行的实例/该实例中的模组），
+     第三列窄列为皮肤模型，最右留一列空位放添加卡片按钮 */
+  var GRID_DEFAULT = {
+    last:     { c: 1, r: 1, w: 5, h: 2 },
+    mods:     { c: 1, r: 3, w: 5, h: 10 },
+    running:  { c: 6, r: 1, w: 5, h: 3 },
+    instmods: { c: 6, r: 4, w: 5, h: 9 },
+    skin3d:   { c: 11, r: 1, w: 3, h: 10 }
+  };
+  var GRID_LAYOUT_VER = '2';
   var gridCards = {};
   function gridLoad() {
     gridCards = {};
@@ -1226,12 +1532,25 @@
       var raw = JSON.parse(localStorage.getItem('mlaGridCards') || 'null');
       if (raw && typeof raw === 'object') gridCards = raw;
     } catch (e) { gridCards = {}; }
-    var hadSavedGrid = Object.keys(gridCards).length > 0;
-    if (!gridCards.mods) gridCards.mods = { c: 1, r: 1, w: 6, h: 6 };
-    if (!gridCards.instmods) gridCards.instmods = { c: 8, r: 1, w: 6, h: 6 };
-    if (!gridCards.last) gridCards.last = { c: 1, r: 9, w: 6, h: 4 };
-    if (!gridCards.skin3d) gridCards.skin3d = { c: 8, r: 9, w: 6, h: 4 };
-    if (!gridCards.running) gridCards.running = hadSavedGrid ? { c: 1, r: 11, w: 14, h: 2 } : { c: 1, r: 7, w: 14, h: 2 };
+    var ver = '';
+    try { ver = localStorage.getItem('mlaGridLayoutVer') || ''; } catch (e) {}
+    var migrated = ver !== GRID_LAYOUT_VER;
+    if (migrated) {
+      // 升级到新的默认排版：保留卡片隐藏状态，其余位置/尺寸重置为默认
+      var hiddenMap = {};
+      for (var hk in gridCards) {
+        if (gridCards[hk] && gridCards[hk].hidden) hiddenMap[hk] = 1;
+      }
+      gridCards = {};
+      for (var hk2 in hiddenMap) gridCards[hk2] = { hidden: 1 };
+      try { localStorage.setItem('mlaGridLayoutVer', GRID_LAYOUT_VER); } catch (e2) {}
+    }
+    for (var id in GRID_DEFAULT) {
+      if (!gridCards[id]) {
+        gridCards[id] = { c: GRID_DEFAULT[id].c, r: GRID_DEFAULT[id].r, w: GRID_DEFAULT[id].w, h: GRID_DEFAULT[id].h };
+      }
+    }
+    if (migrated) gridSave();
   }
   function gridSave() { try { localStorage.setItem('mlaGridCards', JSON.stringify(gridCards)); } catch (e) {} }
   function gridSizeOf(card, id) {
@@ -1584,32 +1903,19 @@
     var modListEl = $('mla-mod-list');
     if (modListEl) modListEl.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.mla-mod-install-btn') : null;
-      if (!b || !API.mcInstallMod) return;
+      if (!b || b.disabled) return;
       var slug = b.getAttribute('data-slug');
       if (!slug) return;
       if (!mcSelVid || !mcSelDir) { toast('提示', '请先选择实例', 'warning', 3000, false); return; }
-      b.disabled = true;
-      b.textContent = '安装中...';
-      API.mcInstallMod({ slug: slug, versionDir: mcSelDir, gameVersion: mcSelVid }).then(function (r) {
-        b.disabled = false;
-        if (r && r.ok) {
-          if (slug) mlaInstalledMods[slug] = true;
-          b.textContent = '已安装';
-          b.disabled = true;
-          b.classList.add('installed');
-          var it2 = b.closest ? b.closest('.mla-mod-item') : null;
-          if (it2) it2.classList.add('installed');
-          toast('安装完成', (r.added || []).join(', ') || slug, 'success', 4000, false);
-          renderInstanceMods();
-        } else {
-          b.textContent = '安装';
-          toast('安装失败', (r && r.msg) || '未知错误', 'error', 5000, true);
-        }
-      }).catch(function (err) {
-        b.disabled = false;
-        b.textContent = '安装';
-        toast('安装失败', (err && err.message) || '未知错误', 'error', 5000, true);
-      });
+      if (mlaInstalledMods[slug]) return;
+      var row = null;
+      for (var ri = 0; ri < mlaModRows.length; ri++) {
+        if (mlaModRows[ri] && mlaModRows[ri].slug === slug) { row = mlaModRows[ri]; break; }
+      }
+      mlaPendingToggle(row || { slug: slug, name: slug, icon: '' });
+      if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+      else renderPendingBar();
+      mlaPrefetchPendingScan();
     });
     if (API.onModInstallProgress) API.onModInstallProgress(function (info) {
       if (!info || !info.name) return;
@@ -1620,7 +1926,7 @@
         mlaToastKey = 'mc:' + nm;
         mlaLastDl = '';
         if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(nm, 0);
-        if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey, nm, '', 0);
+        if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey, nm, '正在解析依赖...', 0);
       } else if (info.phase === 'error') {
         if (typeof toast === 'function') toast('部分文件下载超时', nm, 'error', 8000, true);
       } else if (info.phase === 'done') {
@@ -1630,30 +1936,16 @@
         mlaInstallBuf.length = 0;
         mlaToastKey = '';
         mlaLastDl = '';
+      } else if (info.resolving) {
+        if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey || ('mc:' + nm), nm, '正在解析依赖...', 0);
       } else {
-        mlaLastDl = nm;
+        var pct = Math.max(0, Math.min(100, Math.round(Number(info.overall != null ? info.overall : info.percent) || 0)));
+        var tot = Number(info.filesTotal != null ? info.filesTotal : info.total) || 0;
+        var doneN = Number(info.filesDone != null ? info.filesDone : info.index) || 0;
+        var msg = tot > 0 ? ('总进度 ' + pct + '% · 已完成 ' + doneN + '/' + tot + ' 个文件') : ('总进度 ' + pct + '%');
         var curKey = mlaToastKey ? mlaToastKey.replace(/^mc:/, '') : nm;
-        var idx = Number(info.index) || 0;
-        var tot = Number(info.total) || 1;
-        var pct = Number(info.percent) || 0;
-        if (mlaToastKey && idx > 0 && tot >= idx) {
-          mlaLibProg[idx] = Math.max(mlaLibProg[idx] || 0, pct);
-          var okN = 0, sum = 0;
-          for (var k in mlaLibProg) {
-            var ki = Number(k);
-            if (ki > tot) { delete mlaLibProg[k]; continue; }
-            if (mlaLibProg[k] >= 100) okN++;
-            sum += mlaLibProg[k];
-          }
-          var overall = Math.min(100, Math.round(sum / tot));
-          var mainT = mlaToastKey ? mlaToastKey.replace(/^mc:/, '') : nm;
-          if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey, mainT, '已完成 ' + okN + '/' + tot + ' 个文件', overall);
-          if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey + ':' + idx, nm, '正在下载 ' + nm + (pct > 0 ? ' · ' + pct + '%' : '...'), pct);
-        } else {
-          if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(curKey, pct);
-          var mainT2 = mlaToastKey ? mlaToastKey.replace(/^mc:/, '') : nm;
-          if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey || ('mc:' + nm), mainT2, '', pct);
-        }
+        if (typeof window.syncDownloadTask === 'function') window.syncDownloadTask(curKey, pct);
+        if (typeof updateDownloadToast === 'function') updateDownloadToast(mlaToastKey || ('mc:' + nm), nm, msg, pct);
       }
     });
     if (API.onCreateProgress) API.onCreateProgress(function (p) {
@@ -2001,6 +2293,7 @@
       mcSelVid = vid;
       try { localStorage.setItem('mcSelVid', vid); } catch (e) {}
       mcSelDir = mcVerDirMap[vid] || '';
+      if (mlaPendingMods.length) { mlaPendingMods = []; renderPendingBar(); }
       refreshInstanceMods();
       var all = box.querySelectorAll('.mla-instance-item');
       Array.prototype.forEach.call(all, function (el) { el.classList.remove('active'); });
@@ -2020,7 +2313,9 @@
             toast('提示', '模组已删除', 'success', 3000, false);
             renderInstanceMods();
             var dsl = mlaNameToSlug[f];
-            if (dsl && mlaInstalledMods[dsl]) { delete mlaInstalledMods[dsl]; if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows); }
+            if (dsl) { delete mlaInstalledMods[dsl]; delete mlaNameToSlug[f]; }
+            if ($('mla-mod-list') && mlaModRows.length) renderModList(mlaModRows);
+            if (!dsl) refreshInstanceMods();
           }).catch(function () {});
         });
       });
