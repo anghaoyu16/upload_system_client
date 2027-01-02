@@ -61,6 +61,7 @@
   let fetchAbortController = new AbortController();
   let autoStart = localStorage.getItem('autoStart') === 'true';
   let fullscreenStart = false;
+  let maximizeStart = false;
   let appTitle = localStorage.getItem('appTitle') || '作业上传系统';
   let appVersion = 'v1.4.4';
   let appbetaVersion = '1.4.4_beta_1';
@@ -99,6 +100,10 @@
   let _transitionBarTimer = null;
   let _transitionBarBrightness = 1;
   let downloadProgress = {};
+  let fileExistsCache = {};
+  let fileExistsPending = false;
+  let fileExistsLastCheck = 0;
+  let dlCompletedDelegated = false;
   let uploadProgress = {};
   let activeUploadNames = [];
   let activeUploadCount = 0;
@@ -2638,18 +2643,20 @@
       card.style.display = '';
       container.innerHTML = activeUploadNames.map(function(name) {
         var pct = uploadProgress[name] || 0;
-        return '<div class="download-item">' +
-        '<div style="flex:1;min-width:0;">' +
-        '<span><i class="fa-solid fa-upload" style="color:var(--theme);margin-right:6px;"></i>' + escapeHtml(name) + '</span>' +
-        (pct > 0 ? '<div class="download-progress-bar"><div class="download-progress-fill" style="width:' + pct + '%"></div></div>' : '<span style="font-size:11px;color:var(--text-secondary);">上传中...</span>') +
-        '</div>' +
-        '<span style="font-size:11px;color:var(--text-secondary);flex-shrink:0;margin-left:8px;">' + (pct > 0 ? pct + '%' : '') + '</span>' +
+        return '<div class="dl-active-item">' +
+          '<div class="dl-active-icon upload"><i class="fa-solid fa-cloud-arrow-up"></i></div>' +
+          '<div class="dl-active-main">' +
+            '<div class="dl-active-row"><span class="dl-active-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span><span class="dl-active-pct">' + (pct > 0 ? pct + '%' : '') + '</span></div>' +
+            (pct > 0 ? '<div class="dl-progress"><div class="dl-progress-fill" style="width:' + pct + '%"></div></div>' : '<div class="dl-progress"><div class="dl-progress-fill prep"></div></div>') +
+            '<div class="dl-active-sub">正在上传...</div>' +
+          '</div>' +
         '</div>';
       }).join('');
     } else {
       card.style.display = 'none';
       container.innerHTML = '';
     }
+    if (typeof updateDownloadHeader === 'function') updateDownloadHeader();
   }
   function uploadSingleFile(fileBlob, fileName, targetPath, fileType) {
     fileType = fileType || 'work';
@@ -3602,7 +3609,158 @@
     });
   }
 
+  function updateDownloadHeader() {
+    var items = downloadHistory.filter(function(item) { return item.category !== 'update'; });
+    var actN = activeDownloadNames.length + runningTasks.length + (activeUploadCount || 0);
+    var ac = $('dl-active-count'); if (ac) ac.textContent = String(actN);
+    var dc = $('dl-done-count'); if (dc) dc.textContent = String(items.length);
+    var ah = $('dl-active-hint'); if (ah) ah.textContent = actN > 0 ? (actN + ' 个任务进行中') : '';
+    var dh = $('dl-done-hint');
+    if (dh) {
+      var miss = 0;
+      for (var i = 0; i < items.length; i++) if (isDownloadMissing(items[i])) miss++;
+      dh.textContent = items.length ? (miss > 0 ? ('共 ' + items.length + ' 个 · ' + miss + ' 个已删除') : ('共 ' + items.length + ' 个文件')) : '';
+    }
+    var wrap = $('dl-active-wrap');
+    if (wrap) wrap.classList.toggle('dl-collapsed', actN === 0);
+  }
+  function dlFileUrl(p) {
+    var s = String(p || '').replace(/\\/g, '/');
+    if (!s) return '';
+    if (/^[A-Za-z]:\//.test(s)) {
+      var segs = s.split('/');
+      return 'file:///' + segs[0] + '/' + segs.slice(1).map(function(x) { return encodeURIComponent(x); }).join('/');
+    }
+    if (s.charAt(0) === '/') return 'file://' + s.split('/').map(function(x) { return encodeURIComponent(x); }).join('/');
+    return encodeURI('file:///' + s);
+  }
+  function isDownloadMissing(item) {
+    if (!item) return true;
+    if (!item.localPath) return true;
+    return fileExistsCache[item.localPath] === false;
+  }
+  function requestDownloadFileChecks(items) {
+    if (!API || !API.checkFilesExist) return;
+    var paths = [];
+    for (var i = 0; i < items.length; i++) {
+      var lp = items[i] && items[i].localPath;
+      if (lp && paths.indexOf(lp) < 0) paths.push(lp);
+    }
+    if (!paths.length) return;
+    if (fileExistsPending) return;
+    var now = Date.now();
+    var hasUnknown = false;
+    for (var j = 0; j < paths.length; j++) { if (!(paths[j] in fileExistsCache)) { hasUnknown = true; break; } }
+    if (!hasUnknown && now - fileExistsLastCheck < 3000) return;
+    fileExistsPending = true;
+    API.checkFilesExist(paths).then(function(res) {
+      fileExistsPending = false;
+      fileExistsLastCheck = Date.now();
+      var changed = false;
+      for (var k = 0; k < paths.length; k++) {
+        var v = !!(res && res[k]);
+        if (fileExistsCache[paths[k]] !== v) { fileExistsCache[paths[k]] = v; changed = true; }
+      }
+      if (changed) renderDownloadList();
+    }).catch(function() { fileExistsPending = false; });
+  }
+  async function retryDownloadRecord(item) {
+    if (!item) return;
+    if (activeDownloadNames.indexOf(item.name) >= 0) {
+      showToast('正在下载，请稍后...', item.name, 'info', 3000);
+      return;
+    }
+    var url = item.url || '';
+    var wasZipFolder = /\/api\/folder\/download_zip/.test(item.url || '') || (!item.url && /\.zip$/i.test(item.name || ''));
+    var type = item.category === 'material' ? 'resource' : 'work';
+    if ((item.category === 'homework' || item.category === 'material') && item.path && token) {
+      if (wasZipFolder) url = getBackend() + '/api/folder/download_zip?path=' + encodeURIComponent(item.path) + '&type=' + type + '&token=' + encodeURIComponent(token);
+      else url = getBackend() + (item.category === 'material' ? '/api/resource/download' : '/api/work/download') + '?path=' + encodeURIComponent(item.path) + '&token=' + encodeURIComponent(token);
+    }
+    if (!url) { showToast('无法重新下载', '该记录缺少下载地址', 'warning', 3000); return; }
+    if (!API || !API.downloadFile) { showToast('无法重新下载', '当前环境不支持直接下载', 'warning', 3000); return; }
+    activeDownloadCount++;
+    activeDownloadNames.push(item.name);
+    downloadProgress[item.name] = 0;
+    updateDownloadBadge();
+    renderDownloadList();
+    try {
+      const result = await API.downloadFile(url, item.name, token);
+      if (result && result.canceled) { showToast('下载取消', item.name, 'info'); return; }
+      if (result && result.error) {
+        const dlErr = new Error(result.error);
+        dlErr.status = result.status || 0;
+        throw dlErr;
+      }
+      if (result && result.filePath) {
+        item.localPath = result.filePath;
+        item.url = url;
+        item.time = Date.now();
+        fileExistsCache[result.filePath] = true;
+        localStorage.setItem('downloadHistory', JSON.stringify(downloadHistory));
+        showToast('重新下载成功', item.name, 'success', 3500);
+        renderDownloadList();
+      } else {
+        throw new Error('未获取到保存路径');
+      }
+    } catch (e) {
+      var dlMsg = (e && e.message) || '未知错误';
+      var dlStatus = (e && e.status) || 0;
+      if (!dlStatus) {
+        var stM = /\b(401|403|404)\b/.exec(dlMsg);
+        if (stM) dlStatus = parseInt(stM[1], 10);
+      }
+      var isAuthErr = dlStatus === 401 || dlStatus === 403 || /unauthorized|forbidden|认证|登录状态|token|未授权/i.test(dlMsg);
+      if (dlStatus === 404 || /not found/i.test(dlMsg)) {
+        showToast('重新下载失败', '服务器文件目录已失效，无法重新下载', 'error', 5000, true);
+      } else if (isAuthErr) {
+        showToast('重新下载失败', '服务器认证失败，无法重新下载\n请检测对应网站登录状态', 'error', 5500, true);
+      } else {
+        showToast('下载失败', dlMsg, 'error', 5000, true);
+      }
+    } finally {
+      activeDownloadCount = Math.max(0, activeDownloadCount - 1);
+      activeDownloadNames = activeDownloadNames.filter(function(n) { return n !== item.name; });
+      delete downloadProgress[item.name];
+      updateDownloadBadge();
+      renderDownloadList();
+    }
+  }
+  function ensureDownloadCompletedHandler() {
+    var mediaToggle = $('dl-render-media-toggle');
+    if (mediaToggle && !mediaToggle._dlBound) {
+      mediaToggle._dlBound = true;
+      mediaToggle.checked = localStorage.getItem('dlRenderMedia') === 'true';
+      mediaToggle.addEventListener('change', function() {
+        localStorage.setItem('dlRenderMedia', mediaToggle.checked ? 'true' : 'false');
+        renderDownloadList();
+      });
+    }
+    if (dlCompletedDelegated) return;
+    const container = $('download-completed-container');
+    if (!container) return;
+    dlCompletedDelegated = true;
+    container.addEventListener('click', function(e) {
+      const btn = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+      const idx = parseInt(btn.getAttribute('data-index'), 10);
+      const filtered = downloadHistory.filter(function(item) { return item.category !== 'update'; });
+      const item = filtered[idx];
+      if (!item) return;
+      if (action === 'open') {
+        if (item.localPath && API && API.openFile) API.openFile(item.localPath);
+      } else if (action === 'remove') {
+        downloadHistory = downloadHistory.filter(function(x) { return x !== item; });
+        localStorage.setItem('downloadHistory', JSON.stringify(downloadHistory));
+        renderDownloadList();
+      } else if (action === 'retry') {
+        retryDownloadRecord(item);
+      }
+    });
+  }
   function _renderDownloadList() {
+    ensureDownloadCompletedHandler();
     var runningCard = $('running-tasks-card');
     var runningContainer = $('running-tasks-container');
     if (runningCard && runningContainer) {
@@ -3610,13 +3768,13 @@
         runningCard.style.display = '';
         runningContainer.innerHTML = runningTasks.map(function(task) {
           var pct = task.progress || 0;
-          return '<div class="download-item">' +
-          '<div style="flex:1;min-width:0;">' +
-          '<span><i class="fa-solid fa-file-zipper" style="color:#9b59b6;margin-right:6px;"></i>' + escapeHtml(task.name) + '</span>' +
-          '<span style="font-size:11px;color:var(--text-secondary);">正在压缩... (' + task.totalFiles + ' 个文件, ' + formatFileSize(task.totalSize) + ')</span>' +
-          '<div class="download-progress-bar"><div class="download-progress-fill compress-progress-fill" style="width:' + pct + '%"></div></div>' +
-          '</div>' +
-          '<span style="font-size:11px;color:var(--text-secondary);flex-shrink:0;margin-left:8px;">' + pct + '%</span>' +
+          return '<div class="dl-active-item">' +
+            '<div class="dl-active-icon zip"><i class="fa-solid fa-file-zipper"></i></div>' +
+            '<div class="dl-active-main">' +
+              '<div class="dl-active-row"><span class="dl-active-name" title="' + escapeHtml(task.name) + '">' + escapeHtml(task.name) + '</span><span class="dl-active-pct">' + pct + '%</span></div>' +
+              '<div class="dl-progress"><div class="dl-progress-fill" style="width:' + pct + '%"></div></div>' +
+              '<div class="dl-active-sub">正在压缩... (' + task.totalFiles + ' 个文件, ' + formatFileSize(task.totalSize) + ')</div>' +
+            '</div>' +
           '</div>';
         }).join('');
       } else {
@@ -3626,63 +3784,94 @@
     }
 
     const activeContainer = $('download-active-container');
+    const activeCard = $('download-active-card');
     if (activeContainer) {
-      if (activeDownloadCount > 0 && activeDownloadNames.length > 0) {
-        activeContainer.innerHTML = activeDownloadNames.map(name => {
+      if (activeDownloadNames.length > 0) {
+        if (activeCard) activeCard.style.display = '';
+        activeContainer.innerHTML = activeDownloadNames.map(function(name) {
           const pct = downloadProgress[name] || 0;
-          return '<div class="download-item">' +
-          '<div style="flex:1;min-width:0;">' +
-          '<span><i class="fa-solid fa-spinner fa-spin" style="color:var(--theme);margin-right:6px;"></i>' + escapeHtml(name) + '</span>' +
-          (pct > 0 ? '<span style="font-size:11px;color:var(--text-secondary);">下载中...</span><div class="download-progress-bar"><div class="download-progress-fill" style="width:' + pct + '%"></div></div>' : '<span style="font-size:11px;color:var(--text-secondary);">正在准备...</span><div class="download-progress-bar"><div class="download-progress-fill prep-flow"></div></div>') +
-          '</div>' +
-          '<span style="font-size:11px;color:var(--text-secondary);flex-shrink:0;margin-left:8px;">' + (pct > 0 ? pct + '%' : '') + '</span>' +
-          '<button class="download-cancel-btn" data-name="' + escapeHtml(name) + '" title="取消下载"><i class="fa-solid fa-xmark"></i></button>' +
+          return '<div class="dl-active-item">' +
+            '<div class="dl-active-icon"><i class="fa-solid fa-download"></i></div>' +
+            '<div class="dl-active-main">' +
+              '<div class="dl-active-row"><span class="dl-active-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span><span class="dl-active-pct">' + (pct > 0 ? pct + '%' : '') + '</span></div>' +
+              (pct > 0 ? '<div class="dl-progress"><div class="dl-progress-fill" style="width:' + pct + '%"></div></div>' : '<div class="dl-progress"><div class="dl-progress-fill prep"></div></div>') +
+              '<div class="dl-active-sub">' + (pct > 0 ? '正在下载...' : '正在准备...') + '</div>' +
+            '</div>' +
+            '<button class="download-cancel-btn dl-active-cancel" data-name="' + escapeHtml(name) + '" title="取消下载"><i class="fa-solid fa-xmark"></i></button>' +
           '</div>';
         }).join('');
       } else {
-        activeContainer.innerHTML = '<div class="empty-state">暂无正在下载的任务</div>';
+        if (activeCard) activeCard.style.display = 'none';
+        activeContainer.innerHTML = '';
       }
     }
 
     const completedContainer = $('download-completed-container');
-    if (!completedContainer) return;
-    const items = downloadHistory.filter(item => item.category !== 'update');
+    if (!completedContainer) { updateDownloadHeader(); return; }
+    const items = downloadHistory.filter(function(item) { return item.category !== 'update'; });
+    requestDownloadFileChecks(items);
     if (!items.length) {
-      completedContainer.innerHTML = '<div class="empty-state">暂无下载记录</div>';
+      completedContainer.innerHTML = '<div class="dl-empty"><i class="fa-solid fa-inbox"></i><span>暂无下载记录</span></div>';
+      updateDownloadHeader();
       return;
     }
-    completedContainer.innerHTML = items.map((item, i) =>
-      '<div class="download-item">' +
-      '<span class="download-item-filename"><i class="fa-solid fa-file" style="color:var(--text-secondary);margin-right:6px;"></i>' + escapeHtml(item.name) + '</span>' +
-      '<span class="download-item-date">' + new Date(item.time).toLocaleString() + '</span>' +
-      '<div class="file-actions">' +
-      (item.localPath ? '<button data-action="open" data-index="' + i + '" title="打开文件夹"><i class="fa-solid fa-folder-open"></i></button>' : '') +
-      '<button data-action="remove" data-index="' + i + '" title="删除记录"><i class="fa-solid fa-xmark"></i></button>' +
-      '</div></div>'
-    ).join('');
-    completedContainer.querySelectorAll('[data-action="open"]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.index);
-        const filtered = downloadHistory.filter(item => item.category !== 'update');
-        const item = filtered[idx];
-        if (item && item.localPath && API && API.openFile) {
-          API.openFile(item.localPath);
-        }
-      });
-    });
-    completedContainer.querySelectorAll('[data-action="remove"]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.index);
-        const filtered = downloadHistory.filter(item => item.category !== 'update');
-        const target = filtered[idx];
-        if (target) {
-          downloadHistory = downloadHistory.filter(item => item !== target);
-          localStorage.setItem('downloadHistory', JSON.stringify(downloadHistory));
-          renderDownloadList();
-        }
-      });
-    });
-
+    const catMeta = {
+      homework: ['作业', 'fa-file-pen'],
+      material: ['资料', 'fa-book-open'],
+      browser: ['浏览器下载', 'fa-globe']
+    };
+    const renderMedia = localStorage.getItem('dlRenderMedia') === 'true';
+    completedContainer.innerHTML = items.map(function(item, i) {
+      const meta = catMeta[item.category] || ['文件', 'fa-file'];
+      const missing = isDownloadMissing(item);
+      const dateTxt = item.time ? new Date(item.time).toLocaleString() : '';
+      const pathTxt = item.localPath || '';
+      const canRetry = !!(item.url || item.path || (item.category === 'homework' || item.category === 'material'));
+      var extM = /\.([A-Za-z0-9]+)$/.exec(String(item.name || ''));
+      var fileExt = extM ? extM[1].toLowerCase() : '';
+      var isImgFile = ['jpg','jpeg','png','gif','webp','bmp','svg','avif','ico'].indexOf(fileExt) >= 0;
+      var isVidFile = ['mp4','webm','mov','m4v','ogv','mkv'].indexOf(fileExt) >= 0;
+      var showThumb = renderMedia && !missing && (isImgFile || isVidFile);
+      var thumbHtml = '';
+      if (showThumb) {
+        var fileUrl = dlFileUrl(pathTxt);
+        if (fileUrl) {
+          if (isImgFile) {
+            thumbHtml = '<div class="dl-card-thumb">' +
+              '<img src="' + escapeHtml(fileUrl) + '" alt="" loading="lazy" onerror="this.parentNode.classList.add(\'dl-thumb-failed\')">' +
+              '<span class="dl-thumb-fallback"><i class="fa-solid fa-image"></i></span>' +
+              '<span class="dl-thumb-badge"><i class="fa-solid fa-image"></i></span>' +
+            '</div>';
+          } else {
+            thumbHtml = '<div class="dl-card-thumb">' +
+              '<video src="' + escapeHtml(fileUrl + '#t=0.1') + '" muted preload="metadata" playsinline onerror="this.parentNode.classList.add(\'dl-thumb-failed\')"></video>' +
+              '<span class="dl-thumb-fallback"><i class="fa-solid fa-film"></i></span>' +
+              '<span class="dl-thumb-badge"><i class="fa-solid fa-play"></i></span>' +
+            '</div>';
+          }
+        } else { showThumb = false; }
+      }
+      return '<div class="dl-card dl-cat-' + escapeHtml(item.category || 'other') + (missing ? ' deleted' : '') + (showThumb ? ' has-thumb' : '') + '">' +
+        thumbHtml +
+        '<div class="dl-card-head">' +
+          '<div class="dl-card-icon"><i class="fa-solid ' + meta[1] + '"></i></div>' +
+          '<div class="dl-card-info">' +
+            '<div class="dl-card-name" title="' + escapeHtml(item.name || '') + '">' + escapeHtml(item.name || '') + '</div>' +
+            '<div class="dl-card-meta">' + meta[0] + (dateTxt ? ' · ' + escapeHtml(dateTxt) : '') + '</div>' +
+          '</div>' +
+        '</div>' +
+        (missing
+          ? '<div class="dl-card-state deleted-tag" title="' + escapeHtml(pathTxt) + '"><i class="fa-solid fa-triangle-exclamation"></i><span>(文件已被删除)</span></div>'
+          : '<div class="dl-card-state ok" title="' + escapeHtml(pathTxt) + '"><i class="fa-solid fa-circle-check"></i><span>' + escapeHtml(pathTxt || '文件已保存') + '</span></div>') +
+        '<div class="dl-card-actions">' +
+          (missing
+            ? '<button type="button" class="dl-card-btn primary" data-action="retry" data-index="' + i + '"' + (canRetry ? '' : ' disabled') + '><i class="fa-solid fa-rotate-right"></i> 尝试重新下载</button>'
+            : '<button type="button" class="dl-card-btn" data-action="open" data-index="' + i + '"><i class="fa-solid fa-folder-open"></i> 打开文件夹</button>') +
+          '<button type="button" class="dl-card-btn icon" data-action="remove" data-index="' + i + '" title="删除记录"><i class="fa-solid fa-xmark"></i></button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    updateDownloadHeader();
   }
 
   let downloadCancelDelegated = false;
@@ -4257,9 +4446,32 @@
     showToast(autoStart ? '已开启开机自启' : '已关闭开机自启', '', 'info');
   }
 
+  function toggleMaximizeStart() {
+    maximizeStart = $('maximize-start-toggle').checked;
+    localStorage.setItem('maximizeStart', maximizeStart);
+    if (maximizeStart && fullscreenStart) {
+      fullscreenStart = false;
+      localStorage.setItem('fullscreenStart', false);
+      var fEl = $('fullscreen-start-toggle');
+      if (fEl) fEl.checked = false;
+      if (API && API.setFullscreenStart) API.setFullscreenStart(false);
+    }
+    if (API && API.setMaximizeStart) {
+      API.setMaximizeStart(maximizeStart);
+    }
+    showToast(maximizeStart ? '已开启每次启动最大化启动' : '已关闭每次启动最大化启动', '', 'info');
+  }
+
   function toggleFullscreenStart() {
     fullscreenStart = $('fullscreen-start-toggle').checked;
     localStorage.setItem('fullscreenStart', fullscreenStart);
+    if (fullscreenStart && maximizeStart) {
+      maximizeStart = false;
+      localStorage.setItem('maximizeStart', false);
+      var mEl = $('maximize-start-toggle');
+      if (mEl) mEl.checked = false;
+      if (API && API.setMaximizeStart) API.setMaximizeStart(false);
+    }
     if (API && API.setFullscreenStart) {
       API.setFullscreenStart(fullscreenStart);
     }
@@ -5183,6 +5395,7 @@
     }
 
     ensureDownloadCancelHandler();
+    ensureDownloadCompletedHandler();
 
     if (!_networkDeferred) {
       setNetworkOverlayMode('checking');
@@ -5509,12 +5722,30 @@
       API.getFullscreenStart().then(function(v) {
         fullscreenStart = !!v;
         $('fullscreen-start-toggle').checked = fullscreenStart;
-        if (fullscreenStart && typeof toggleBigScreen === 'function') toggleBigScreen();
+        if (fullscreenStart) {
+          maximizeStart = false;
+          var mxEl0 = $('maximize-start-toggle');
+          if (mxEl0) mxEl0.checked = false;
+          if (API.setMaximizeStart) API.setMaximizeStart(false);
+          if (typeof toggleBigScreen === 'function') toggleBigScreen();
+        }
       });
     } else {
       fullscreenStart = localStorage.getItem('fullscreenStart') === 'true';
       $('fullscreen-start-toggle').checked = fullscreenStart;
       if (fullscreenStart && typeof toggleBigScreen === 'function') toggleBigScreen();
+    }
+    if (API && API.getMaximizeStart) {
+      API.getMaximizeStart().then(function(v) {
+        maximizeStart = !!v && !fullscreenStart;
+        if (v && fullscreenStart && API.setMaximizeStart) API.setMaximizeStart(false);
+        var mxEl = $('maximize-start-toggle');
+        if (mxEl) mxEl.checked = maximizeStart;
+      }).catch(function () {});
+    } else {
+      maximizeStart = localStorage.getItem('maximizeStart') === 'true' && !fullscreenStart;
+      var mxEl2 = $('maximize-start-toggle');
+      if (mxEl2) mxEl2.checked = maximizeStart;
     }
 
     $('btn-back').addEventListener('click', () => {
@@ -7231,6 +7462,7 @@
         showToast('失败', (e && e.message) || '设置右键菜单失败', 'error', 7000, true);
       });
     });
+    $('maximize-start-toggle').addEventListener('change', toggleMaximizeStart);
     $('fullscreen-start-toggle').addEventListener('change', toggleFullscreenStart);
 
     initLocalXxtCredsEditor();
@@ -13447,6 +13679,13 @@
 
     renderDownloadList();
     renderAppearancePage();
+    if (!window.__dlExistPoll) {
+      window.__dlExistPoll = setInterval(function () {
+        if (currentPage !== 'downloads') return;
+        var _items = downloadHistory.filter(function(item) { return item.category !== 'update'; });
+        if (_items.length) requestDownloadFileChecks(_items);
+      }, 4000);
+    }
 
     if (document.documentElement.classList.contains('chaoxing-skin')) {
       window.initChaoxingSkinDOM && window.initChaoxingSkinDOM();

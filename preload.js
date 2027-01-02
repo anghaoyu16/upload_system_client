@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAutoStart: () => ipcRenderer.invoke('get-auto-start'),
     setFullscreenStart: (enable) => ipcRenderer.send('set-fullscreen-start', enable),
     getFullscreenStart: () => ipcRenderer.invoke('get-fullscreen-start'),
+    setMaximizeStart: (enable) => ipcRenderer.send('set-maximize-start', enable),
+    getMaximizeStart: () => ipcRenderer.invoke('get-maximize-start'),
     getAppVersion: () => ipcRenderer.invoke('get-app-version'),
     setTitle: (title) => ipcRenderer.send('set-title', title),
 
@@ -107,6 +109,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cancelDownload: () => ipcRenderer.send('cancel-download'),
     selectFile: () => ipcRenderer.invoke('select-file'),
     openFile: (filePath) => ipcRenderer.invoke('open-file', filePath),
+    checkFilesExist: (paths) => ipcRenderer.invoke('files-exist', paths),
     gamesPickExe: () => ipcRenderer.invoke('games-pick-exe'),
     gamesPickUrl: () => ipcRenderer.invoke('games-pick-url'),
     gamesPickScript: () => ipcRenderer.invoke('games-pick-script'),

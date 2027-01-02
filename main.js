@@ -3814,6 +3814,12 @@ ipcMain.handle('open-file', async (event, filePath) => {
     const { shell } = require('electron');
     shell.showItemInFolder(filePath);
 });
+ipcMain.handle('files-exist', async (event, paths) => {
+    if (!Array.isArray(paths)) return [];
+    return paths.map((p) => {
+        try { return !!(p && fs.existsSync(String(p))); } catch (e) { return false; }
+    });
+});
 // 解析 .lnk 快捷方式的目标路径（通过 PowerShell 读取 TargetPath）
 function resolveLnkTarget(lnkPath) {
     return new Promise((resolve) => {
@@ -5192,7 +5198,11 @@ if (!gotTheLock) {
             if (token) headers['Authorization'] = 'Bearer ' + token;
             headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
             const response = await fetch(url, { headers, signal: abortController.signal });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (!response.ok) {
+                const httpErr = new Error(`HTTP ${response.status}`);
+                httpErr.httpStatus = response.status;
+                throw httpErr;
+            }
             const total = parseInt(response.headers.get('content-length'), 10);
             let received = 0;
             const fileStream = fs.createWriteStream(finalPath);
@@ -5220,7 +5230,7 @@ if (!gotTheLock) {
                 return { canceled: true };
             }
             mainWindow.webContents.send('download-error', err.message);
-            return { error: err.message };
+            return { error: err.message, status: err.httpStatus || 0 };
         }
     });
 
@@ -5482,6 +5492,15 @@ if (!gotTheLock) {
                 fullscreenStart = JSON.parse(fs.readFileSync(fullscreenPath, 'utf-8')).enabled === true;
             }
         } catch (e) {}
+        let maximizeStart = false;
+        try {
+            const maximizePath = path.join(app.getPath('userData'), 'maximize-start.json');
+            if (fs.existsSync(maximizePath)) {
+                maximizeStart = JSON.parse(fs.readFileSync(maximizePath, 'utf-8')).enabled === true;
+            }
+        } catch (e) {}
+        if (fullscreenStart) maximizeStart = false;
+        const wantMaximizeStart = shouldShow && maximizeStart && !fullscreenStart;
         const effTransparent = windowTransparent || demoTransparentOverride || window3dEnabled;
         mainWindow = new BrowserWindow({
             frame: false, 
@@ -5510,10 +5529,16 @@ if (!gotTheLock) {
         if (_relaunch && _relaunch.query) mainWindow.loadFile('index.html', { query: _relaunch.query });
         else mainWindow.loadFile('index.html');
         mainWindow.once('ready-to-show', () => {
-            if (shouldShow) mainWindow.show();
+            if (shouldShow) {
+                if (wantMaximizeStart) { mainWindow.maximize(); mainWindow.show(); }
+                else mainWindow.show();
+            }
         });
         setTimeout(() => {
-            if (shouldShow && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
+            if (shouldShow && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+                if (wantMaximizeStart) mainWindow.maximize();
+                mainWindow.show();
+            }
         }, 100);
         mainWindow.setOpacity(windowOpacity);
         if (clickThroughEnabled) {
@@ -8922,6 +8947,25 @@ if (process.argv.includes('--hidden')) {
         ipcMain.on('set-fullscreen-start', (event, enable) => {
             const configPath = path.join(app.getPath('userData'), 'fullscreen-start.json');
             fs.writeFileSync(configPath, JSON.stringify({ enabled: !!enable }));
+            if (enable) {
+                try { fs.writeFileSync(path.join(app.getPath('userData'), 'maximize-start.json'), JSON.stringify({ enabled: false })); } catch (e) {}
+            }
+        });
+        ipcMain.on('set-maximize-start', (event, enable) => {
+            const configPath = path.join(app.getPath('userData'), 'maximize-start.json');
+            fs.writeFileSync(configPath, JSON.stringify({ enabled: !!enable }));
+            if (enable) {
+                try { fs.writeFileSync(path.join(app.getPath('userData'), 'fullscreen-start.json'), JSON.stringify({ enabled: false })); } catch (e) {}
+            }
+        });
+        ipcMain.handle('get-maximize-start', () => {
+            const configPath = path.join(app.getPath('userData'), 'maximize-start.json');
+            try {
+                if (fs.existsSync(configPath)) {
+                    return JSON.parse(fs.readFileSync(configPath, 'utf-8')).enabled === true;
+                }
+            } catch (e) {}
+            return false;
         });
 
         ipcMain.handle('get-fullscreen-start', () => {

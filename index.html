@@ -203,36 +203,62 @@
       </div>
 
       <div class="page" id="page-downloads">
-        <div class="card" id="running-tasks-card" style="display:none;">
-          <div class="card-header">
-            <span><i class="fa-solid fa-gear fa-spin"></i> 正在运行的任务</span>
+        <div class="dl-page">
+          <div class="dl-head">
+            <div class="dl-head-title">
+              <span class="dl-head-icon"><i class="fa-solid fa-cloud-arrow-down"></i></span>
+              <span>下载中心</span>
+            </div>
+            <div class="dl-head-stats">
+              <span class="dl-stat-pill active"><i class="fa-solid fa-download"></i> 进行中 <b id="dl-active-count">0</b></span>
+              <span class="dl-stat-pill done"><i class="fa-solid fa-circle-check"></i> 已完成 <b id="dl-done-count">0</b></span>
+              <button class="dl-clear-btn" id="clear-downloads" title="清空下载记录"><i class="fa-solid fa-trash-can"></i> 清空</button>
+            </div>
           </div>
-          <div class="card-body download-list" id="running-tasks-container">
+
+          <div class="dl-active-wrap dl-collapsed" id="dl-active-wrap">
+            <div class="dl-active-clip">
+              <section class="dl-section dl-active-section">
+                <div class="dl-section-head">
+                  <div class="dl-section-title"><i class="fa-solid fa-bolt"></i> 进行中</div>
+                  <div class="dl-section-hint" id="dl-active-hint"></div>
+                </div>
+                <div class="dl-active-scroll">
+                  <div class="dl-panel" id="running-tasks-card" style="display:none;">
+                    <div class="dl-panel-title"><i class="fa-solid fa-gear"></i> 正在运行的任务</div>
+                    <div class="dl-panel-body" id="running-tasks-container"></div>
+                  </div>
+                  <div class="dl-panel" id="download-active-card" style="display:none;">
+                    <div class="dl-panel-title"><i class="fa-solid fa-download"></i> 正在下载</div>
+                    <div class="dl-panel-body" id="download-active-container"></div>
+                  </div>
+                  <div class="dl-panel" id="upload-active-card" style="display:none;">
+                    <div class="dl-panel-title"><i class="fa-solid fa-cloud-arrow-up"></i> 正在上传</div>
+                    <div class="dl-panel-body" id="upload-active-container"></div>
+                  </div>
+                </div>
+              </section>
+            </div>
           </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <span><i class="fa-solid fa-spinner"></i> 正在下载</span>
-          </div>
-          <div class="card-body download-list" id="download-active-container">
-            <div class="empty-state">暂无正在下载的任务</div>
-          </div>
-        </div>
-        <div class="card" id="upload-active-card" style="display:none;">
-          <div class="card-header">
-            <span><i class="fa-solid fa-cloud-arrow-up" style="color:var(--theme);"></i> 正在上传</span>
-          </div>
-          <div class="card-body download-list" id="upload-active-container">
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <span><i class="fa-solid fa-circle-check"></i> 下载完成</span>
-            <button class="btn btn-sm btn-outline" id="clear-downloads"><i class="fa-solid fa-trash-can"></i> 清空</button>
-          </div>
-          <div class="card-body download-list" id="download-completed-container">
-            <div class="empty-state">暂无下载记录</div>
-          </div>
+
+          <section class="dl-section dl-done-section">
+            <div class="dl-section-head">
+              <div class="dl-section-title"><i class="fa-solid fa-box-archive"></i> 下载完成</div>
+              <div class="dl-done-tools">
+                <span class="dl-section-hint" id="dl-done-hint"></span>
+                <label class="dl-media-toggle" title="在卡片上显示图片/视频封面预览">
+                  <input type="checkbox" id="dl-render-media-toggle">
+                  <span class="slider"></span>
+                  <span class="dl-media-toggle-label">渲染图片与视频</span>
+                </label>
+              </div>
+            </div>
+            <div class="dl-done-scroll">
+              <div class="dl-done-grid" id="download-completed-container">
+                <div class="dl-empty"><i class="fa-solid fa-inbox"></i><span>暂无下载记录</span></div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -1139,6 +1165,16 @@
               </div>
               <label class="switch">
                 <input type="checkbox" id="auto-start-toggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="settings-item">
+              <div>
+                <div class="settings-label">每次启动最大化启动</div>
+                <div class="settings-desc">程序启动后自动最大化窗口</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="maximize-start-toggle">
                 <span class="slider"></span>
               </label>
             </div>

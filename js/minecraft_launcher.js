@@ -1559,11 +1559,27 @@
     var h = save.h ? save.h : (parseInt(card.getAttribute('data-h') || '4', 10) || 4);
     return { w: w, h: h };
   }
+  // 窗口分辨率缩放因子：网格单元像素尺寸相对 80px 基准变化（类似自定义主页的自动缩放）
+  function gridWindowFactor() {
+    var box = document.querySelector('.mla-side-left');
+    if (!box) return 1;
+    var cw = box.clientWidth, ch = box.clientHeight;
+    if (!cw || !ch) return 1;
+    var cellW = cw / GRID_COLS;
+    var cellH = ch / GRID_ROWS;
+    var wf = Math.sqrt(cellW * cellH) / 80;
+    if (!isFinite(wf) || wf <= 0) return 1;
+    return Math.max(0.5, Math.min(1.75, wf));
+  }
   function gridScaleOf(id, card, w, h) {
-    if (id === 'mods' || id === 'instmods') return 1;
+    var wf = gridWindowFactor();
+    if (id === 'mods' || id === 'instmods') {
+      var def = GRID_DEFAULT[id] || { w: 5, h: 10 };
+      return Math.sqrt((w / def.w) * (h / def.h)) * wf;
+    }
     var dW = parseInt(card.getAttribute('data-w') || '2', 10) || 2;
     var dH = parseInt(card.getAttribute('data-h') || '4', 10) || 4;
-    return Math.sqrt((w / dW) * (h / dH));
+    return Math.sqrt((w / dW) * (h / dH)) * wf;
   }
   function gridLimit(id, w, h, curCol, curRow) {
     var range = GRID_RANGE[id] || { minW: 2, minH: 4, maxW: GRID_COLS, maxH: GRID_ROWS };
@@ -1595,7 +1611,7 @@
       card.style.gridColumn = col + ' / span ' + w;
       card.style.gridRow = row + ' / span ' + h;
       var scPct = gridCards[id] && gridCards[id].s ? gridCards[id].s : null;
-      var sc = scPct ? (scPct / 100) : gridScaleOf(id, card, w, h);
+      var sc = gridScaleOf(id, card, w, h) * (scPct ? (scPct / 100) : 1);
       card.style.setProperty('--mla-s', sc.toFixed(3));
     });
   }
@@ -1671,7 +1687,8 @@
         lastW = lim.w; lastH = lim.h;
         card.style.gridColumn = curCol + ' / span ' + lastW;
         card.style.gridRow = curRow + ' / span ' + lastH;
-        card.style.setProperty('--mla-s', gridScaleOf(id, card, lastW, lastH).toFixed(3));
+        var sMul = gridCards[id] && gridCards[id].s ? (gridCards[id].s / 100) : 1;
+        card.style.setProperty('--mla-s', (gridScaleOf(id, card, lastW, lastH) * sMul).toFixed(3));
         if (id === 'last' && typeof renderLast === 'function') renderLast(lastW, lastH);
       }
       function onUp() {
@@ -1727,7 +1744,8 @@
       gridCards[id] = gridCards[id] || {};
       gridCards[id].s = v;
       gridSave();
-      card.style.setProperty('--mla-s', (v / 100).toFixed(3));
+      var szCfg = gridSizeOf(card, id);
+      card.style.setProperty('--mla-s', (gridScaleOf(id, card, szCfg.w, szCfg.h) * (v / 100)).toFixed(3));
     });
     dlg.querySelector('[data-mla-close]').addEventListener('click', function () {
       ov.classList.remove('show');
