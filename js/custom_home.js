@@ -29,6 +29,8 @@
     'tip': { minW: 3, minH: 2, maxW: 32, maxH: 16 },
     'countdown': { minW: 3, minH: 3, maxW: 32, maxH: 20 },
     'music': { minW: 3, minH: 3, maxW: 32, maxH: 16 },
+    'calc': { minW: 2, minH: 2, maxW: 16, maxH: 14 },
+    'qtools': { minW: 2, minH: 2, maxW: 20, maxH: 12 },
   };
   var CH_SET_META = {
     theme: { name: '主题颜色', icon: 'fa-palette', desc: '主题色与深色模式' },
@@ -116,8 +118,9 @@
       var sz = chGridSize(c);
       var den = c.dataset.type === 'mc-account' ? 6 : 4;
       c.style.setProperty('--mla-s', chMlaScale(sz.w, sz.h, den));
-      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd' || c.dataset.type === 'quik' || c.dataset.type === 'svc' || c.dataset.type === 'tip' || c.dataset.type === 'countdown' || c.dataset.type === 'music') chTreeZoom(c);
+      if (c.dataset.type === 'work-tree' || c.dataset.type === 'resource-tree' || c.dataset.type === 'search' || c.dataset.type === 'opacity' || c.dataset.type === 'setting' || c.dataset.type === 'desktop-clone' || c.dataset.type === 'weather' || c.dataset.type === 'calendar' || c.dataset.type === 'memo' || c.dataset.type === 'cmd' || c.dataset.type === 'quik' || c.dataset.type === 'svc' || c.dataset.type === 'tip' || c.dataset.type === 'countdown' || c.dataset.type === 'music' || c.dataset.type === 'calc' || c.dataset.type === 'qtools') chTreeZoom(c);
       if (c.dataset.type === 'quik') chQuikRelayout(c);
+      else if (c.dataset.type === 'calc') chCalcRelayout(c);
       else if (c.dataset.type === 'games') {
         var gst = c.querySelector('.ch-games-stage');
         var szG = chGridSize(c);
@@ -1991,6 +1994,632 @@
     wrap.classList.add('closing');
     setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 180);
   }
+  // ========== 计算器卡片 ==========
+  var CH_CALC_TYPES = { standard: '常规计算器', scientific: '科学计算器', programmer: '程序员计算器', graph: '函数绘图' };
+  var chCalcStates = {};
+  function chCalcType(card) {
+    var saved = chGridCards[card.dataset.cardId] || {};
+    return CH_CALC_TYPES[saved.calcType] ? saved.calcType : 'standard';
+  }
+  function chCalcFmt(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '错误';
+    if (n === 0) return '0';
+    var r = Math.round(n * 1e10) / 1e10;
+    if (Math.abs(r) >= 1e12 || Math.abs(r) < 1e-9) return r.toExponential(8).replace(/\.?0+e/, 'e');
+    return String(r);
+  }
+  function chCalcSym(k) { return ({ '*': '×', '/': '÷', '-': '−' })[k] || k; }
+  function chCalcApply(a, b, op) {
+    if (op === '+') return a + b;
+    if (op === '-') return a - b;
+    if (op === '*') return a * b;
+    if (op === '/') return b === 0 ? NaN : a / b;
+    return NaN;
+  }
+  function chCalcEvalExpr(src, deg, ans, xVal) {
+    var s = String(src == null ? '' : src)
+      .replace(/[，,]/g, '.')
+      .replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
+      .replace(/√/g, 'sqrt').replace(/\s+/g, '');
+    if (!s) throw new Error('空表达式');
+    var pos = 0;
+    function peek() { return s.charAt(pos); }
+    function parseExpr() {
+      var v = parseTerm();
+      while (true) {
+        var c = peek();
+        if (c === '+') { pos++; v += parseTerm(); }
+        else if (c === '-') { pos++; v -= parseTerm(); }
+        else break;
+      }
+      return v;
+    }
+    function parseTerm() {
+      var v = parsePow();
+      while (true) {
+        var c = peek();
+        if (c === '*') { pos++; v *= parsePow(); }
+        else if (c === '/') { pos++; v /= parsePow(); }
+        else if (c === '%') { pos++; v %= parsePow(); }
+        else break;
+      }
+      return v;
+    }
+    function parsePow() {
+      var v = parseUnary();
+      if (peek() === '^') { pos++; var r = parsePow(); return Math.pow(v, r); }
+      return v;
+    }
+    function parseUnary() {
+      var c = peek();
+      if (c === '+') { pos++; return parseUnary(); }
+      if (c === '-') { pos++; return -parseUnary(); }
+      return parsePrimary();
+    }
+    function parsePrimary() {
+      var c = peek();
+      if (c === '') throw new Error('表达式不完整');
+      if (c === '(') { pos++; var v = parseExpr(); if (peek() !== ')') throw new Error('缺少右括号'); pos++; return v; }
+      if ((c >= '0' && c <= '9') || c === '.') {
+        var m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(pos));
+        if (!m) throw new Error('数字格式错误');
+        pos += m[0].length;
+        return parseFloat(m[0]);
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        var id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(pos))[0];
+        pos += id.length;
+        var name = id.toLowerCase();
+        if (name === 'pi') return Math.PI;
+        if (name === 'e') return Math.E;
+        if (name === 'ans') return Number(ans) || 0;
+        if (name === 'x') { if (xVal === undefined) throw new Error('此处不支持 x'); return xVal; }
+        var FN = { sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sinh: 1, cosh: 1, tanh: 1, sqrt: 1, cbrt: 1, ln: 1, log: 1, log2: 1, log10: 1, abs: 1, exp: 1, floor: 1, ceil: 1, round: 1, sign: 1 };
+        if (FN[name]) {
+          if (peek() !== '(') throw new Error(name + ' 后需要括号');
+          pos++;
+          var arg = parseExpr();
+          if (peek() !== ')') throw new Error('缺少右括号');
+          pos++;
+          var d = deg ? Math.PI / 180 : 1;
+          if (name === 'sin') return Math.sin(arg * d);
+          if (name === 'cos') return Math.cos(arg * d);
+          if (name === 'tan') return Math.tan(arg * d);
+          if (name === 'asin') return Math.asin(arg) / d;
+          if (name === 'acos') return Math.acos(arg) / d;
+          if (name === 'atan') return Math.atan(arg) / d;
+          if (name === 'sinh') return Math.sinh(arg);
+          if (name === 'cosh') return Math.cosh(arg);
+          if (name === 'tanh') return Math.tanh(arg);
+          if (name === 'sqrt') return Math.sqrt(arg);
+          if (name === 'cbrt') return Math.cbrt(arg);
+          if (name === 'ln') return Math.log(arg);
+          if (name === 'log' || name === 'log10') return Math.log(arg) / Math.LN10;
+          if (name === 'log2') return Math.log(arg) / Math.LN2;
+          if (name === 'abs') return Math.abs(arg);
+          if (name === 'exp') return Math.exp(arg);
+          if (name === 'floor') return Math.floor(arg);
+          if (name === 'ceil') return Math.ceil(arg);
+          if (name === 'round') return Math.round(arg);
+          if (name === 'sign') return Math.sign(arg);
+        }
+        throw new Error('未知符号：' + id);
+      }
+      throw new Error('无法识别：' + c);
+    }
+    var val = parseExpr();
+    if (pos < s.length) throw new Error('表达式语法错误');
+    return val;
+  }
+  function chCalcState(card) {
+    var cid = card.dataset.cardId;
+    var st = chCalcStates[cid];
+    if (!st) {
+      st = {
+        mode: chCalcType(card),
+        std: { cur: '0', acc: null, op: null, fresh: true, expr: '', err: false },
+        sci: { expr: '', result: '', ans: 0, deg: true, done: false },
+        prog: { base: 'DEC', raw: '0', acc: null, op: null, fresh: true, expr: '', err: false },
+        graph: { expr: 'sin(x)' }
+      };
+      chCalcStates[cid] = st;
+    }
+    st.mode = chCalcType(card);
+    return st;
+  }
+  function chAddCalcCard() {
+    var grid = root(); if (!grid) return;
+    var cid = 'calc-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeCalcCard(cid, true);
+    chHidePc(); chRenderPcPos(document.getElementById('ch-add-btn'));
+    toast('已添加 计算器 卡片', '已添加卡片', 'success');
+  }
+  function chMakeCalcCard(cid, silent) {
+    var grid = root(); if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card ch-calc-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'calc';
+    var saved = chGridCards[cid] || {};
+    if (!CH_CALC_TYPES[saved.calcType]) saved.calcType = 'standard';
+    var rc = chPlaceRect(saved, 3, 3, 2, 2, 32, 20);
+    saved.c = rc.col; saved.r = rc.row; saved.w = rc.w; saved.h = rc.h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.dataset.dw = '3'; card.dataset.dh = '3';
+    card.style.gridColumn = rc.col + ' / span ' + rc.w;
+    card.style.gridRow = rc.row + ' / span ' + rc.h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-calculator"></i> 计算器<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-calc-body"></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    card.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-ck]') : null;
+      if (b) { e.stopPropagation(); chCalcPress(card, b.getAttribute('data-ck')); return; }
+      var gd = e.target.closest ? e.target.closest('[data-calc-draw]') : null;
+      if (gd) { e.stopPropagation(); chCalcDrawGraph(card); }
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('ch-calc-graph-inp')) {
+        var st = chCalcState(card);
+        st.graph.expr = e.target.value;
+        chCalcDrawGraph(card);
+      }
+    });
+    chRenderCalcBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 计算器 卡片', '已添加卡片', 'success');
+  }
+  function chCalcKeyHtml(k, cls, label) {
+    return '<button type="button" class="ch-calc-key' + (cls ? ' ' + cls : '') + '" data-ck="' + k.replace(/"/g, '&quot;') + '">' + (label || k) + '</button>';
+  }
+  function chRenderCalcBody(card) {
+    if (!card || card.dataset.type !== 'calc') return;
+    var body = card.querySelector('.ch-calc-body'); if (!body) return;
+    var st = chCalcState(card);
+    var mode = chCalcType(card);
+    if (mode === 'standard') {
+      var keys = [['C', 'fn'], ['BS', 'fn', '⌫'], ['%', 'fn'], ['/', 'op'],
+        ['7', ''], ['8', ''], ['9', ''], ['*', 'op'],
+        ['4', ''], ['5', ''], ['6', ''], ['-', 'op'],
+        ['1', ''], ['2', ''], ['3', ''], ['+', 'op'],
+        ['±', ''], ['0', ''], ['.', ''], ['=', 'eq']];
+      var html = '';
+      keys.forEach(function (k) { html += chCalcKeyHtml(k[0], k[1], k[2]); });
+      body.innerHTML =
+        '<div class="ch-calc-screen"><div class="ch-calc-expr"></div><div class="ch-calc-row"><span class="ch-calc-tag"></span><span class="ch-calc-display">0</span></div></div>' +
+        '<div class="ch-calc-keys ch-calc-keys-std">' + html + '</div>';
+    } else if (mode === 'scientific') {
+      var sk = ['C', 'BS', '(', ')', 'DEG', 'sin(', 'cos(', 'tan(', 'sqrt(', '^', '7', '8', '9', '/', '%', '4', '5', '6', '*', 'π', '1', '2', '3', '-', 'e', '0', '.', 'ans', '+', '='];
+      var h2 = '';
+      sk.forEach(function (k) {
+        var cls = k === '=' ? 'eq' : (/^[0-9.]$/.test(k) ? '' : (k === 'C' || k === 'BS' || k === 'DEG' || k === 'π' || k === 'e' || k === 'ans' || k === '(' || k === ')' || /\($/.test(k) ? 'fn' : 'op'));
+        var lbl = k === 'BS' ? '⌫' : (k === 'sqrt(' ? '√(' : k);
+        h2 += chCalcKeyHtml(k, cls, lbl);
+      });
+      body.innerHTML =
+        '<div class="ch-calc-screen"><div class="ch-calc-expr"></div><div class="ch-calc-row"><span class="ch-calc-tag"></span><span class="ch-calc-display">0</span></div></div>' +
+        '<div class="ch-calc-keys ch-calc-keys-sci">' + h2 + '</div>';
+    } else if (mode === 'programmer') {
+      var bases = ['HEX', 'DEC', 'BIN', 'OCT'];
+      var bh = '';
+      bases.forEach(function (b) { bh += chCalcKeyHtml('base:' + b, 'base' + (st.prog.base === b ? ' active' : ''), b); });
+      var pk = [['A', ''], ['B', ''], ['C', ''], ['D', ''], ['E', ''], ['F', ''],
+        ['7', ''], ['8', ''], ['9', ''], ['&', 'op'], ['|', 'op'], ['^', 'op'],
+        ['4', ''], ['5', ''], ['6', ''], ['<<', 'op'], ['>>', 'op'], ['BS', 'fn', '⌫'],
+        ['1', ''], ['2', ''], ['3', ''], ['/', 'op'], ['*', 'op'], ['CLR', 'fn', 'C'],
+        ['0', ''], ['%', 'op'], ['~', 'op'], ['=', 'eq'], ['-', 'op'], ['+', 'op']];
+      var h3 = '';
+      pk.forEach(function (k) { h3 += chCalcKeyHtml(k[0], k[1], k[2]); });
+      body.innerHTML =
+        '<div class="ch-calc-screen"><div class="ch-calc-expr"></div><div class="ch-calc-row"><span class="ch-calc-tag"></span><span class="ch-calc-display">0</span></div></div>' +
+        '<div class="ch-calc-prog-bases">' + bh + '</div>' +
+        '<div class="ch-calc-keys ch-calc-keys-prog">' + h3 + '</div>';
+    } else {
+      body.innerHTML =
+        '<div class="ch-calc-graph-head">' +
+          '<input type="text" class="ch-calc-graph-inp" spellcheck="false" placeholder="例如 sin(x) 或 x^2" value="' + chEsc(st.graph.expr || '') + '">' +
+          '<button type="button" class="ch-calc-graph-go" data-calc-draw="1">绘制</button>' +
+        '</div>' +
+        '<canvas class="ch-calc-graph-cv"></canvas>';
+    }
+    chCalcSync(card);
+    if (mode === 'graph') { chCalcRelayout(card); }
+  }
+  function chCalcSync(card) {
+    var st = chCalcState(card);
+    var mode = chCalcType(card);
+    var ex = card.querySelector('.ch-calc-expr');
+    var disp = card.querySelector('.ch-calc-display');
+    var tag = card.querySelector('.ch-calc-tag');
+    if (!disp) return;
+    if (mode === 'standard') {
+      var s = st.std;
+      if (ex) ex.textContent = s.expr || '';
+      if (tag) tag.textContent = '';
+      disp.textContent = s.cur;
+    } else if (mode === 'scientific') {
+      var s2 = st.sci;
+      if (ex) ex.textContent = s2.expr || '';
+      if (tag) tag.textContent = '';
+      disp.textContent = s2.result !== '' ? s2.result : '0';
+      var db = card.querySelector('[data-ck="DEG"]');
+      if (db) db.textContent = s2.deg ? 'DEG' : 'RAD';
+    } else if (mode === 'programmer') {
+      var s3 = st.prog;
+      if (ex) ex.textContent = s3.expr || '';
+      if (tag) tag.textContent = s3.base;
+      disp.textContent = s3.raw + (s3.err ? ' 错误' : '');
+      var bs = card.querySelectorAll('.ch-calc-key.base');
+      for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('active', bs[i].getAttribute('data-ck') === 'base:' + s3.base);
+    }
+  }
+  function chCalcRelayout(card) {
+    if (!card || card.dataset.type !== 'calc') return;
+    if (chCalcType(card) === 'graph') chCalcDrawGraph(card);
+  }
+  function chCalcDrawGraph(card) {
+    if (!card || card.dataset.type !== 'calc' || chCalcType(card) !== 'graph') return;
+    var cv = card.querySelector('.ch-calc-graph-cv'); if (!cv) return;
+    var w = cv.clientWidth, h = cv.clientHeight;
+    if (w < 10 || h < 10) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    var c = cv.getContext('2d'); if (!c) return;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    var st = chCalcState(card);
+    var expr = String(st.graph.expr || '').trim();
+    var cx = w / 2, cy = h / 2;
+    var sc = Math.max(12, Math.min(w, h) / 8);
+    c.strokeStyle = 'rgba(127,127,127,.22)'; c.lineWidth = 1;
+    for (var gx = cx % sc; gx < w; gx += sc) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, h); c.stroke(); }
+    for (var gy = cy % sc; gy < h; gy += sc) { c.beginPath(); c.moveTo(0, gy); c.lineTo(w, gy); c.stroke(); }
+    c.strokeStyle = 'rgba(127,127,127,.5)'; c.beginPath(); c.moveTo(cx, 0); c.lineTo(cx, h); c.moveTo(0, cy); c.lineTo(w, cy); c.stroke();
+    if (!expr) return;
+    var theme = '#3b82f6';
+    try { theme = getComputedStyle(document.documentElement).getPropertyValue('--theme').trim() || theme; } catch (e) {}
+    c.strokeStyle = theme; c.lineWidth = 2; c.beginPath();
+    var started = false, prevY = null;
+    for (var px = 0; px <= w; px++) {
+      var xv = (px - cx) / sc;
+      var yv;
+      try { yv = chCalcEvalExpr(expr, true, 0, xv); } catch (e2) { yv = NaN; }
+      if (!isFinite(yv) || Math.abs(yv) > 1e6) { started = false; prevY = null; continue; }
+      var py = cy - yv * sc;
+      if (!started || (prevY !== null && Math.abs(py - prevY) > h)) { c.moveTo(px, py); started = true; }
+      else c.lineTo(px, py);
+      prevY = py;
+    }
+    c.stroke();
+  }
+  function chCalcPress(card, k) {
+    var st = chCalcState(card);
+    var mode = chCalcType(card);
+    if (mode === 'standard') {
+      var s = st.std;
+      if (/^[0-9]$/.test(k)) {
+        if (s.fresh || s.err) { s.cur = k; s.fresh = false; s.err = false; }
+        else s.cur = (s.cur === '0' ? k : s.cur + k).slice(0, 15);
+      } else if (k === '.') {
+        if (s.fresh || s.err) { s.cur = '0.'; s.fresh = false; s.err = false; }
+        else if (s.cur.indexOf('.') < 0) s.cur += '.';
+      } else if (k === 'C') {
+        s.cur = '0'; s.acc = null; s.op = null; s.fresh = true; s.expr = ''; s.err = false;
+      } else if (k === 'BS') {
+        if (!s.fresh && !s.err) { s.cur = s.cur.length > 1 ? s.cur.slice(0, -1) : '0'; if (s.cur === '' || s.cur === '-') s.cur = '0'; }
+      } else if (k === '±') {
+        if (s.cur !== '0' && s.cur !== '错误') s.cur = s.cur.charAt(0) === '-' ? s.cur.slice(1) : '-' + s.cur;
+      } else if (k === '%') {
+        var vp = parseFloat(s.cur);
+        if (!isFinite(vp)) return;
+        var pv = (s.acc != null && s.op) ? s.acc * vp / 100 : vp / 100;
+        s.cur = chCalcFmt(pv); s.fresh = true;
+      } else if (k === '+' || k === '-' || k === '*' || k === '/') {
+        var v = parseFloat(s.cur);
+        if (s.err || !isFinite(v)) { s.cur = '0'; s.err = false; v = 0; }
+        if (s.op != null && !s.fresh) { s.acc = chCalcApply(s.acc, v, s.op); s.cur = chCalcFmt(s.acc); if (s.cur === '错误') s.err = true; }
+        else if (s.acc == null || !s.fresh) s.acc = v;
+        s.op = k; s.fresh = true;
+        s.expr = (s.acc != null ? chCalcFmt(s.acc) : '') + ' ' + chCalcSym(k);
+      } else if (k === '=') {
+        if (s.op != null && s.acc != null) {
+          var rhs = parseFloat(s.cur);
+          if (!isFinite(rhs)) rhs = 0;
+          var res = chCalcApply(s.acc, rhs, s.op);
+          var ex2 = chCalcFmt(s.acc) + ' ' + chCalcSym(s.op) + ' ' + chCalcFmt(rhs) + ' =';
+          s.cur = chCalcFmt(res);
+          s.expr = ex2; s.acc = null; s.op = null; s.fresh = true;
+          s.err = s.cur === '错误';
+        }
+      }
+      chCalcSync(card);
+      return;
+    }
+    if (mode === 'scientific') {
+      var s2 = st.sci;
+      if (k === '=') {
+        if (!s2.expr.trim()) return;
+        try { var val = chCalcEvalExpr(s2.expr, s2.deg, s2.ans, undefined); s2.result = chCalcFmt(val); s2.ans = isFinite(val) ? val : s2.ans; }
+        catch (e) { s2.result = '错误'; }
+        s2.done = true; chCalcSync(card); return;
+      }
+      if (k === 'C') { s2.expr = ''; s2.result = ''; s2.done = false; chCalcSync(card); return; }
+      if (k === 'DEG') { s2.deg = !s2.deg; chCalcSync(card); return; }
+      if (k === 'BS') {
+        if (s2.done) { s2.expr = ''; s2.result = ''; s2.done = false; }
+        else { var m = /(sin\(|cos\(|tan\(|asin\(|acos\(|atan\(|sqrt\(|ln\(|log\(|abs\()$/.exec(s2.expr); if (m) s2.expr = s2.expr.slice(0, -m[0].length); else s2.expr = s2.expr.slice(0, -1); }
+        chCalcSync(card); return;
+      }
+      if (s2.done) { s2.expr = ''; s2.result = ''; s2.done = false; }
+      s2.expr += k;
+      chCalcSync(card);
+      return;
+    }
+    if (mode === 'programmer') {
+      var s3 = st.prog;
+      function baseNum(b) { return b === 'HEX' ? 16 : (b === 'OCT' ? 8 : (b === 'BIN' ? 2 : 10)); }
+      function parseRaw(raw, b) { var n = parseInt(String(raw).replace(/^-/, ''), baseNum(b)); if (isNaN(n)) n = 0; return String(raw).charAt(0) === '-' ? -n : n; }
+      function fmtVal(n, b) {
+        if (!isFinite(n)) return '错误';
+        var neg = n < 0; var x = Math.trunc(Math.abs(n));
+        var str = x.toString(baseNum(b)).toUpperCase();
+        return (neg ? '-' : '') + str;
+      }
+      if (k.indexOf('base:') === 0) {
+        var nb = k.slice(5);
+        if (['HEX', 'DEC', 'BIN', 'OCT'].indexOf(nb) < 0) return;
+        var v3 = parseRaw(s3.raw, s3.base);
+        if (!s3.err) s3.raw = fmtVal(v3, nb);
+        s3.base = nb; s3.err = false;
+        if (s3.acc != null) s3.expr = fmtVal(s3.acc, nb) + ' ' + chCalcSym(s3.op);
+        chCalcSync(card); return;
+      }
+      function applyProg(a, b, op) {
+        if (op === '+') return a + b;
+        if (op === '-') return a - b;
+        if (op === '*') return a * b;
+        if (op === '/') return b === 0 ? NaN : Math.trunc(a / b);
+        if (op === '&') return a & b;
+        if (op === '|') return a | b;
+        if (op === '^') return a ^ b;
+        if (op === '<<') return a << b;
+        if (op === '>>') return a >> b;
+        if (op === '%') return a % b;
+        return NaN;
+      }
+      var bnum = baseNum(s3.base);
+      if (/^[0-9A-F]$/.test(k)) {
+        var dv = parseInt(k, 16);
+        if (dv >= bnum) { chCalcSync(card); return; }
+        if (s3.fresh || s3.err) { s3.raw = k; s3.fresh = false; s3.err = false; }
+        else s3.raw = (s3.raw === '0' ? k : s3.raw + k);
+        if (s3.raw.length > 32) s3.raw = s3.raw.slice(-32);
+        chCalcSync(card); return;
+      }
+      if (k === 'CLR') { s3.raw = '0'; s3.acc = null; s3.op = null; s3.fresh = true; s3.expr = ''; s3.err = false; chCalcSync(card); return; }
+      if (k === 'BS') {
+        if (!s3.fresh && !s3.err) { s3.raw = s3.raw.length > 1 ? s3.raw.slice(0, -1) : '0'; if (s3.raw === '' || s3.raw === '-') s3.raw = '0'; }
+        chCalcSync(card); return;
+      }
+      if (k === '~') { if (!s3.err) { var cv3 = parseRaw(s3.raw, s3.base); s3.raw = fmtVal(~cv3, s3.base); s3.fresh = true; } chCalcSync(card); return; }
+      if (['+', '-', '*', '/', '&', '|', '^', '<<', '>>', '%'].indexOf(k) >= 0) {
+        var cv = parseRaw(s3.raw, s3.base);
+        if (s3.err || !isFinite(cv)) { cv = 0; s3.err = false; }
+        if (s3.op != null && !s3.fresh) { s3.acc = applyProg(s3.acc, cv, s3.op); if (!isFinite(s3.acc)) { s3.err = true; s3.acc = 0; } s3.raw = fmtVal(s3.acc, s3.base); }
+        else if (s3.acc == null || !s3.fresh) s3.acc = cv;
+        s3.op = k; s3.fresh = true;
+        s3.expr = fmtVal(s3.acc, s3.base) + ' ' + k;
+        chCalcSync(card); return;
+      }
+      if (k === '=') {
+        if (s3.op != null && s3.acc != null) {
+          var rv = parseRaw(s3.raw, s3.base);
+          var res2 = applyProg(s3.acc, rv, s3.op);
+          var ex3 = fmtVal(s3.acc, s3.base) + ' ' + s3.op + ' ' + fmtVal(rv, s3.base) + ' =';
+          if (!isFinite(res2)) { s3.err = true; s3.raw = '错误'; }
+          else s3.raw = fmtVal(res2, s3.base);
+          s3.expr = ex3; s3.acc = null; s3.op = null; s3.fresh = true;
+        }
+        chCalcSync(card); return;
+      }
+    }
+  }
+
+  // ========== 快捷小工具卡片 ==========
+  var CH_QTOOLS_LAYOUTS = { '1x1': '1 × 1（单个）', '1x4': '1 列 × 4 行', '4x1': '4 列 × 1 行', '2x2': '2 列 × 2 行' };
+  var CH_QTOOLS = {
+    screenshot: { name: '捕获截图', icon: 'fa-camera', desc: '直接触发自定义截图（不跳转页面）', direct: 'screenshot' },
+    remote: { name: '远程协助', icon: 'fa-tower-broadcast', desc: '打开远程协助小工具', fn: 'openRemoteAssist' },
+    record: { name: '录制工具', icon: 'fa-video', desc: '打开录制工具', fn: 'openRecordTool' },
+    imageedit: { name: '图片编辑', icon: 'fa-pen-ruler', desc: '选择图片并打开图片编辑', direct: 'imageedit' },
+    notify: { name: '发送系统通知', icon: 'fa-bell', desc: '发送系统通知小工具', fn: 'openNotifyTool' },
+    convert: { name: '格式转化', icon: 'fa-right-left', desc: '音视频/文档格式转换', fn: 'openFormatConvert' },
+    soundlab: { name: '音效合成器', icon: 'fa-wave-square', desc: '音效合成器 Sound Lab', fn: 'openSoundLab' },
+    music: { name: '音乐合成器', icon: 'fa-music', desc: '多轨音乐合成器', fn: 'openMusicSynth' },
+    calc: { name: '计算器', icon: 'fa-calculator', desc: '专业计算器', fn: 'openProCalculator' },
+    blocks: { name: '窗口控制工具', icon: 'fa-window-restore', desc: '窗口控制工具（实验性）', fn: 'openBlocksLab' },
+    devices: { name: '查看其他设备状态', icon: 'fa-network-wired', desc: '查看其他设备状态', fn: 'openDevicesStatus' },
+    survey: { name: '收集表管理', icon: 'fa-clipboard-list', desc: '收集表管理', fn: 'openSurveyAdmin' },
+    userlist: { name: '用户列表', icon: 'fa-users', desc: '用户列表', fn: 'openUserList' }
+  };
+  var CH_QTOOLS_ORDER = ['screenshot', 'remote', 'record', 'imageedit', 'notify', 'convert', 'soundlab', 'music', 'calc', 'blocks', 'devices', 'survey', 'userlist'];
+  function chQtoolsLayout(card) {
+    var saved = chGridCards[card.dataset.cardId] || {};
+    var l = saved.qtLayout;
+    return (l === '1x4' || l === '4x1' || l === '2x2') ? l : '1x1';
+  }
+  function chQtoolGo(fnName) {
+    var cur = 'custom-home';
+    try {
+      var act = document.querySelector('.page.active');
+      if (act && act.id && act.id.indexOf('page-') === 0) cur = act.id.slice(5);
+    } catch (e0) {}
+    try { if (typeof window.switchPage === 'function') window.switchPage('widgets'); } catch (e) {}
+    try { window.__toolReturnPage = cur; } catch (e1) {}
+    setTimeout(function () {
+      try { var fn = window[fnName]; if (typeof fn === 'function') fn(); } catch (e2) {}
+    }, 0);
+  }
+  function chQtoolRun(id) {
+    var def = CH_QTOOLS[id];
+    if (!def) return;
+    var apiObj = window.electronAPI || API || {};
+    if (def.direct === 'screenshot') {
+      try { if (apiObj.screenshotStart) { apiObj.screenshotStart(); return; } } catch (e) {}
+      chQtoolGo('openScreenshotTool'); return;
+    }
+    if (def.direct === 'imageedit') {
+      try { if (apiObj.imageEditorPickImage) { apiObj.imageEditorPickImage(); return; } } catch (e2) {}
+      chQtoolGo('openScreenshotTool'); return;
+    }
+    if (def.fn) chQtoolGo(def.fn);
+  }
+  function chAddQtoolsCard() {
+    var grid = root(); if (!grid) return;
+    var cid = 'qtools-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+    chMakeQtoolsCard(cid, true);
+    chHidePc(); chRenderPcPos(document.getElementById('ch-add-btn'));
+    toast('已添加 快捷小工具 卡片', '已添加卡片', 'success');
+  }
+  function chMakeQtoolsCard(cid, silent) {
+    var grid = root(); if (!grid) return;
+    if (document.getElementById('ch-card-' + cid)) return;
+    var card = document.createElement('div');
+    card.className = 'ch-grid-card ch-qtools-card';
+    card.id = 'ch-card-' + cid;
+    card.dataset.cardId = cid;
+    card.dataset.type = 'qtools';
+    var saved = chGridCards[cid] || {};
+    if (!Array.isArray(saved.tools)) saved.tools = [];
+    while (saved.tools.length < 4) saved.tools.push(null);
+    if (saved.qtLayout !== '1x4' && saved.qtLayout !== '4x1' && saved.qtLayout !== '2x2') saved.qtLayout = '1x1';
+    var rc = chPlaceRect(saved, 2, 2, 2, 2, 32, 20);
+    saved.c = rc.col; saved.r = rc.row; saved.w = rc.w; saved.h = rc.h;
+    chGridCards[cid] = saved;
+    chGridSave();
+    card.dataset.dw = '2'; card.dataset.dh = '2';
+    card.style.gridColumn = rc.col + ' / span ' + rc.w;
+    card.style.gridRow = rc.row + ' / span ' + rc.h;
+    card.style.setProperty('--ch-work-zoom', saved.zoom !== undefined ? saved.zoom : 1);
+    card.innerHTML =
+      '<div class="ch-card-handle mla-last-title"><i class="fa-solid fa-toolbox"></i> 快捷小工具<button type="button" class="ch-card-config" title="卡片设置"><i class="fa-solid fa-gear"></i></button><button type="button" class="ch-card-remove" title="移除卡片"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ch-quik-grid ch-qtool-grid"></div>' +
+      '<i class="ch-resize-handle"></i>';
+    grid.appendChild(card);
+    chRenderQtoolsBody(card);
+    chCardsAdd(cid);
+    if (!silent) toast('已添加 快捷小工具 卡片', '已添加卡片', 'success');
+  }
+  function chRenderQtoolsBody(card) {
+    if (!card || card.dataset.type !== 'qtools') return;
+    var cid = card.dataset.cardId || '';
+    var saved = chGridCards[cid] || {};
+    var tools = Array.isArray(saved.tools) ? saved.tools.slice() : [];
+    while (tools.length < 4) tools.push(null);
+    saved.tools = tools;
+    chGridCards[cid] = saved;
+    var gridEl = card.querySelector('.ch-qtool-grid');
+    if (!gridEl) return;
+    var layout = chQtoolsLayout(card);
+    var n = layout === '1x1' ? 1 : 4;
+    var cols = layout === '4x1' ? 4 : (layout === '2x2' ? 2 : 1);
+    var rows = layout === '1x4' ? 4 : (layout === '2x2' ? 2 : 1);
+    gridEl.setAttribute('data-layout', layout);
+    gridEl.setAttribute('data-count', String(n));
+    gridEl.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+    gridEl.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0, 1fr))';
+    var html = '';
+    for (var i = 0; i < n; i++) {
+      var it = tools[i];
+      if (it && it.id) {
+        var def = CH_QTOOLS[it.id];
+        var nm = def ? def.name : (it.name || it.id);
+        var ic = def ? def.icon : (it.icon || 'fa-toolbox');
+        html += '<div class="ch-quik-slot has ch-qtool-slot" data-i="' + i + '" title="' + chEsc(nm) + '（点击打开）">' +
+          '<span class="ch-quik-ico"><i class="fa-solid ' + ic + '"></i></span>' +
+          '<span class="ch-quik-name">' + chEsc(nm) + '</span>' +
+          '<div class="ch-quik-hover"><span class="ch-quik-launch-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i>打开</span></div>' +
+          '<button type="button" class="ch-quik-x" title="移除"><i class="fa-solid fa-xmark"></i></button></div>';
+      } else {
+        html += '<div class="ch-quik-slot ch-qtool-slot" data-i="' + i + '" title="选择小工具"><i class="fa-solid fa-plus"></i><span>选择小工具</span></div>';
+      }
+    }
+    gridEl.innerHTML = html;
+  }
+  function chQtoolsOpenPicker(card, idx) {
+    var mask = document.createElement('div');
+    mask.className = 'ch-quik-mask';
+    var wrap = document.createElement('div');
+    wrap.className = 'ch-quik-picker ch-qtool-picker';
+    document.body.appendChild(mask);
+    document.body.appendChild(wrap);
+    var header = document.createElement('div');
+    header.className = 'ch-quik-picker-head';
+    header.innerHTML = '<span><i class="fa-solid fa-toolbox"></i> 选择小工具</span><button type="button" class="ch-quik-picker-close"><i class="fa-solid fa-xmark"></i></button>';
+    wrap.appendChild(header);
+    var body = document.createElement('div');
+    body.className = 'ch-quik-picker-body';
+    var picked = null;
+    var cells = [];
+    var updatePick = function () {
+      for (var ci = 0; ci < cells.length; ci++) cells[ci].classList.toggle('selected', cells[ci] === picked);
+      var okBtn0 = wrap.querySelector('.ch-quik-confirm');
+      if (okBtn0) okBtn0.disabled = !picked;
+    };
+    for (var i = 0; i < CH_QTOOLS_ORDER.length; i++) (function (tid) {
+      var def = CH_QTOOLS[tid];
+      var d = document.createElement('div');
+      d.className = 'ch-quik-pick-app';
+      d.title = def.desc || def.name;
+      d.innerHTML = '<span class="ch-quik-ico"><i class="fa-solid ' + def.icon + '"></i></span><span class="ch-quik-name">' + def.name + '</span>';
+      d.addEventListener('click', function () { picked = (picked === d) ? null : d; updatePick(); });
+      cells.push(d);
+      body.appendChild(d);
+    })(CH_QTOOLS_ORDER[i]);
+    wrap.appendChild(body);
+    var foot = document.createElement('div');
+    foot.className = 'ch-quik-picker-foot';
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ch-quik-cancel';
+    cancelBtn.textContent = '取消';
+    cancelBtn.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+    foot.appendChild(cancelBtn);
+    var okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'ch-quik-confirm';
+    okBtn.disabled = true;
+    okBtn.textContent = '确定选择';
+    okBtn.addEventListener('click', function () {
+      if (!picked) return;
+      var di = cells.indexOf(picked);
+      if (di < 0) return;
+      var tid = CH_QTOOLS_ORDER[di];
+      var def = CH_QTOOLS[tid];
+      var saved = chGridCards[card.dataset.cardId] || {};
+      var arr = Array.isArray(saved.tools) ? saved.tools.slice() : [];
+      while (arr.length < 4) arr.push(null);
+      arr[idx] = { id: tid, name: def.name };
+      saved.tools = arr;
+      chGridCards[card.dataset.cardId] = saved;
+      chGridSave();
+      chQuikClosePicker(wrap, mask);
+      chRenderQtoolsBody(card);
+    });
+    foot.appendChild(okBtn);
+    wrap.appendChild(foot);
+    var close = wrap.querySelector('.ch-quik-picker-close');
+    if (close) close.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+    mask.addEventListener('click', function () { chQuikClosePicker(wrap, mask); });
+  }
+
   // ========== 服务管理卡片 ==========
   function chAddSvcCard() {
     var grid = root();
@@ -3802,6 +4431,8 @@
     var isAi = card.dataset.type === 'ai';
     var isCmd = card.dataset.type === 'cmd';
     var isQuik = card.dataset.type === 'quik';
+    var isCalc = card.dataset.type === 'calc';
+    var isQtools = card.dataset.type === 'qtools';
     var CH_SHELL_NAMES = { cmd: '命令提示符 (CMD)', powershell: 'PowerShell' };
     var CH_CFG_TITLES = {
       'resource-tree': '素材库设置',
@@ -3819,7 +4450,9 @@
       'cmd': '命令行设置',
       'quik': '快速启动设置',
       'tip': '小提示设置',
-      'music': '音乐播放器设置'
+      'music': '音乐播放器设置',
+      'calc': '计算器设置',
+      'qtools': '快捷小工具设置'
     };
     var title = CH_CFG_TITLES[card.dataset.type] || (isAi ? 'AI智能体设置' : (isSet ? (CH_SET_META[card.dataset.set] || CH_SET_META.opacity).name + '设置' : '作业文件夹设置'));
     var typeRow = '';
@@ -3894,6 +4527,17 @@
         '<div class="ch-config-row"><span>槽位数量</span><span class="ch-quik-count-val" style="opacity:.7">' + qnCfg + ' 个（固定，不可修改）</span></div>' +
         '<div class="ch-config-row"><span>排列布局</span><div class="ip-selector-w ch-cfg-ipw ch-quik-layout-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + chQuikLayoutLabel(qlCur) + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
     }
+    var calcRow = '';
+    if (isCalc) {
+      var ctCur = chCalcType(card);
+      calcRow = '<div class="ch-config-row"><span>计算器类型</span><div class="ip-selector-w ch-calc-type-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + CH_CALC_TYPES[ctCur] + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>';
+    }
+    var qtoolsRow = '';
+    if (isQtools) {
+      var qtlCur = chQtoolsLayout(card);
+      qtoolsRow = '<div class="ch-config-row"><span>排列布局</span><div class="ip-selector-w ch-qtools-layout-ipw"><button type="button" class="ip-selector-btn"><span class="ip-selector-val">' + CH_QTOOLS_LAYOUTS[qtlCur] + '</span><i class="fa-solid fa-chevron-down"></i></button></div></div>' +
+        '<div class="ch-config-row"><span>数据保留</span><span style="opacity:.65;font-size:12px;flex:1;text-align:right;white-space:normal;">固定保存 4 个快捷方式，切回 1×1 不丢失其他数据</span></div>';
+    }
     dlg.innerHTML =
       '<h3>' + title + '</h3>' +
       '<div class="ch-config-body">' +
@@ -3903,6 +4547,8 @@
         calendarRow +
         musicRow +
         quikRow +
+        calcRow +
+        qtoolsRow +
         '<div class="ch-config-row"><span>卡片内容缩放</span><input type="range" min="25" max="200" step="5" class="ch-config-range"><span class="ch-config-val">100%</span></div>' +
         (card.dataset.type === 'browser' ? '<div class="ch-config-row"><span>浏览器网页缩放</span><input type="range" min="10" max="200" step="5" class="ch-config-brw-range"><span class="ch-config-brw-val">100%</span></div>' : '') +
       '</div>' +
@@ -3999,6 +4645,7 @@
       }
       else if (card.dataset.type === 'ai') chRenderAiBody(card);
       else if (card.dataset.type === 'sys') chSysRelayout(card);
+      else if (card.dataset.type === 'calc') { chTreeZoom(card); chCalcRelayout(card); }
       else chTreeZoom(card);
     }
     var ipw = isQuik ? null : dlg.querySelector('.ch-cfg-ipw');
@@ -4247,6 +4894,101 @@
         if (qlMenu && !qlw.contains(e.target) && !qlMenu.contains(e.target)) qlMenu.style.display = 'none';
       });
     }
+    var calcMenu = null;
+    var calcw = dlg.querySelector('.ch-calc-type-ipw');
+    if (calcw) {
+      var calcBtn = calcw.querySelector('.ip-selector-btn');
+      calcMenu = document.createElement('div');
+      calcMenu.className = 'ip-selector-menu ch-cfg-float-menu';
+      calcMenu.style.display = 'none';
+      var ctNow = chCalcType(card);
+      for (var ctk in CH_CALC_TYPES) {
+        var cto = document.createElement('div');
+        cto.className = 'ip-selector-opt' + (ctk === ctNow ? ' active' : '');
+        cto.setAttribute('data-ctype', ctk);
+        cto.textContent = CH_CALC_TYPES[ctk];
+        calcMenu.appendChild(cto);
+      }
+      document.body.appendChild(calcMenu);
+      calcBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var r = calcBtn.getBoundingClientRect();
+        calcMenu.style.position = 'fixed';
+        calcMenu.style.top = (r.bottom + 4) + 'px';
+        calcMenu.style.left = r.left + 'px';
+        calcMenu.style.width = Math.max(r.width, 130) + 'px';
+        calcMenu.style.maxHeight = '220px';
+        calcMenu.style.overflowY = 'auto';
+        calcMenu.style.display = calcMenu.style.display === 'none' ? 'block' : 'none';
+      });
+      calcMenu.addEventListener('click', function (e) {
+        var opt = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
+        if (!opt) return;
+        var nct = opt.getAttribute('data-ctype');
+        if (!CH_CALC_TYPES[nct]) return;
+        var cidC = card.dataset.cardId || '';
+        var sC = chGridCards[cidC] || {};
+        sC.calcType = nct;
+        chGridCards[cidC] = sC;
+        chGridSave();
+        calcBtn.querySelector('.ip-selector-val').textContent = CH_CALC_TYPES[nct];
+        var ocs = calcMenu.querySelectorAll('.ip-selector-opt');
+        for (var ict = 0; ict < ocs.length; ict++) ocs[ict].classList.toggle('active', ocs[ict] === opt);
+        calcMenu.style.display = 'none';
+        chRenderCalcBody(card);
+        chCalcRelayout(card);
+      });
+      document.addEventListener('click', function (e) {
+        if (calcMenu && !calcw.contains(e.target) && !calcMenu.contains(e.target)) calcMenu.style.display = 'none';
+      });
+    }
+    var qtMenu = null;
+    var qtw = dlg.querySelector('.ch-qtools-layout-ipw');
+    if (qtw) {
+      var qtBtn = qtw.querySelector('.ip-selector-btn');
+      qtMenu = document.createElement('div');
+      qtMenu.className = 'ip-selector-menu ch-cfg-float-menu';
+      qtMenu.style.display = 'none';
+      var qtlNow = chQtoolsLayout(card);
+      for (var qtk in CH_QTOOLS_LAYOUTS) {
+        var qto = document.createElement('div');
+        qto.className = 'ip-selector-opt' + (qtk === qtlNow ? ' active' : '');
+        qto.setAttribute('data-qtlayout', qtk);
+        qto.textContent = CH_QTOOLS_LAYOUTS[qtk];
+        qtMenu.appendChild(qto);
+      }
+      document.body.appendChild(qtMenu);
+      qtBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var r = qtBtn.getBoundingClientRect();
+        qtMenu.style.position = 'fixed';
+        qtMenu.style.top = (r.bottom + 4) + 'px';
+        qtMenu.style.left = r.left + 'px';
+        qtMenu.style.width = Math.max(r.width, 150) + 'px';
+        qtMenu.style.maxHeight = '220px';
+        qtMenu.style.overflowY = 'auto';
+        qtMenu.style.display = qtMenu.style.display === 'none' ? 'block' : 'none';
+      });
+      qtMenu.addEventListener('click', function (e) {
+        var opt = e.target.closest ? e.target.closest('.ip-selector-opt') : null;
+        if (!opt) return;
+        var nqt = opt.getAttribute('data-qtlayout');
+        if (!CH_QTOOLS_LAYOUTS[nqt]) return;
+        var cidQ2 = card.dataset.cardId || '';
+        var sQ2 = chGridCards[cidQ2] || {};
+        sQ2.qtLayout = nqt;
+        chGridCards[cidQ2] = sQ2;
+        chGridSave();
+        qtBtn.querySelector('.ip-selector-val').textContent = CH_QTOOLS_LAYOUTS[nqt];
+        var oqt = qtMenu.querySelectorAll('.ip-selector-opt');
+        for (var iqt = 0; iqt < oqt.length; iqt++) oqt[iqt].classList.toggle('active', oqt[iqt] === opt);
+        qtMenu.style.display = 'none';
+        chRenderQtoolsBody(card);
+      });
+      document.addEventListener('click', function (e) {
+        if (qtMenu && !qtw.contains(e.target) && !qtMenu.contains(e.target)) qtMenu.style.display = 'none';
+      });
+    }
     function close() {
       if (isAi) {
         var nb2 = dlg.querySelector('.ch-ai-cfg-base');
@@ -4265,6 +5007,8 @@
       if (imenu) { imenu.remove(); imenu = null; }
       if (mfxMenu) { mfxMenu.remove(); mfxMenu = null; }
       if (qlMenu) { qlMenu.remove(); qlMenu = null; }
+      if (calcMenu) { calcMenu.remove(); calcMenu = null; }
+      if (qtMenu) { qtMenu.remove(); qtMenu = null; }
       document.removeEventListener('keydown', onKey);
       ov.classList.remove('show');
       setTimeout(function () {
@@ -4318,7 +5062,9 @@
     pc = document.createElement('div');
     pc.className = 'ch-pick-wrap';
     pc.id = 'ch-pick-wrap';
-    document.body.appendChild(pc);
+    var appEl = document.getElementById('app');
+    var host = (document.body.classList.contains('demo-auto-3d') && appEl) ? appEl : document.body;
+    host.appendChild(pc);
     return pc;
   }
   function chPickInstance(btn) {
@@ -4479,6 +5225,10 @@
       ['快速启动（12 个）', 'fa-bolt', '1×12 / 2×6 / 3×4 等 6 种排列', function () { chAddQuickCard(12); }],
       ['快速启动（16 个）', 'fa-bolt', '1×16 / 2×8 / 4×4 等自适应', function () { chAddQuickCard(16); }]
     ]));
+    pc.appendChild(pcGroup('fa-toolbox', '小工具', [
+      ['计算器', 'fa-calculator', '多种计算器，默认常规计算器', function () { chAddCalcCard(); chHidePc(); chRenderPcPos(btn); }],
+      ['快捷小工具', 'fa-toolbox', '捕获截图 / 远程协助等快捷入口，支持 1×1 / 1×4 / 4×1', function () { chAddQtoolsCard(); chHidePc(); chRenderPcPos(btn); }]
+    ]));
     pc.appendChild(pcItem('fa-robot', 'AI智能体', '与AI智能体对话', function () { chAddAiCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-note-sticky', '便签', '随手记录文本内容', function () { chAddMemoCard(); chHidePc(); chRenderPcPos(btn); }));
     pc.appendChild(pcItem('fa-lightbulb', '你知道吗', '随机冷知识，随机字体', function () { chAddTipCard(); chHidePc(); chRenderPcPos(btn); }));
@@ -4527,6 +5277,17 @@
   }
   function chRenderPcPos(btn) {
     var pc = chEnsurePc();
+    if (btn) pc._anchorBtn = btn;
+    var appEl = document.getElementById('app');
+    if (appEl && pc.parentElement === appEl) {
+      var vwA = appEl.clientWidth || window.innerWidth;
+      var vhA = appEl.clientHeight || window.innerHeight;
+      var wA = Math.min(pc.offsetWidth || 320, vwA - 16);
+      var hA = pc.offsetHeight;
+      pc.style.left = Math.max(8, vwA - wA - 8) + 'px';
+      pc.style.top = Math.max(8, vhA - 8 - 48 - 8 - hA) + 'px';
+      return;
+    }
     var vw = document.documentElement.clientWidth || window.innerWidth;
     var vh = document.documentElement.clientHeight || window.innerHeight;
     var w = Math.min(pc.offsetWidth || 320, vw - 16);
@@ -4537,6 +5298,13 @@
     if (top < 8) top = 8;
     pc.style.left = left + 'px';
     pc.style.top = top + 'px';
+  }
+  if (!window._chPcResizeBound) {
+    window._chPcResizeBound = true;
+    window.addEventListener('resize', function () {
+      var pc = document.getElementById('ch-pick-wrap');
+      if (pc && pc.classList.contains('show') && pc._anchorBtn) { try { chRenderPcPos(pc._anchorBtn); } catch (e) {} }
+    });
   }
   function chHidePc() {
     var pc = document.getElementById('ch-pick-wrap');
@@ -4576,6 +5344,7 @@
     if (card.dataset.type === 'svc' && card.__svcTimer) { clearInterval(card.__svcTimer); card.__svcTimer = null; }
     if (card.dataset.type === 'countdown' && card.__cdTimer) { clearInterval(card.__cdTimer); card.__cdTimer = null; }
     if (card.dataset.type === 'music' && card.__msTimer) { clearInterval(card.__msTimer); card.__msTimer = null; }
+    if (card.dataset.type === 'calc' && cid && chCalcStates[cid]) { delete chCalcStates[cid]; }
     card.parentNode && card.parentNode.removeChild(card);
     if (cid && chGridCards[cid]) { delete chGridCards[cid]; chGridSave(); }
     var arr = [];
@@ -4615,6 +5384,8 @@
       else if (cid.indexOf('tip-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeTipCard(cid, true);
       else if (cid.indexOf('cmd-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCmdCard(cid, true);
       else if (cid.indexOf('quik-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeQuickCard(cid, true);
+      else if (cid.indexOf('calc-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeCalcCard(cid, true);
+      else if (cid.indexOf('qtools-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeQtoolsCard(cid, true);
       else if (cid.indexOf('svc-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeSvcCard(cid, true);
       else if (cid.indexOf('desktop-clone-') === 0 && !document.getElementById('ch-card-' + cid)) chMakeDesktopCloneCard(cid, true);
       else if (cid.indexOf('opacity-') === 0) {
@@ -4665,6 +5436,26 @@
             if (ok) chRemoveCard(card);
           });
         } else { chRemoveCard(card); }
+        return;
+      }
+      var qtslot = e.target.closest ? e.target.closest('.ch-qtool-slot') : null;
+      if (qtslot && card && card.dataset.type === 'qtools') {
+        e.stopPropagation();
+        var qtx2 = e.target.closest ? e.target.closest('.ch-quik-x') : null;
+        var qti = parseInt(qtslot.getAttribute('data-i'), 10) || 0;
+        var qtsaved = chGridCards[card.dataset.cardId] || {};
+        var qtarr = Array.isArray(qtsaved.tools) ? qtsaved.tools.slice() : [];
+        while (qtarr.length < 4) qtarr.push(null);
+        if (qtx2) {
+          qtarr[qti] = null;
+          qtsaved.tools = qtarr;
+          chGridCards[card.dataset.cardId] = qtsaved;
+          chGridSave();
+          chRenderQtoolsBody(card);
+          return;
+        }
+        if (qtarr[qti] && qtarr[qti].id) { chQtoolRun(qtarr[qti].id); return; }
+        chQtoolsOpenPicker(card, qti);
         return;
       }
       var qslot = e.target.closest ? e.target.closest('.ch-quik-slot') : null;
@@ -4832,8 +5623,9 @@
             var sDen = card.dataset.type === 'mc-account' ? 6 : 4;
             card.style.setProperty('--mla-s', chMlaScale(nw, nh, sDen));
           }
-          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'tip' || card.dataset.type === 'countdown' || card.dataset.type === 'music') chTreeZoom(card);
+          if (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'tip' || card.dataset.type === 'countdown' || card.dataset.type === 'music' || card.dataset.type === 'calc' || card.dataset.type === 'qtools') chTreeZoom(card);
           if (card.dataset.type === 'quik') chQuikRelayout(card, nw, nh);
+          if (card.dataset.type === 'calc') chCalcRelayout(card);
           if (card.dataset.type === 'games' && window.chGames) window.chGames.fit();
           if (card.dataset.type === 'browser') { var bf1 = card.querySelector('.ch-games-stage'); if (bf1 && bf1.__chGame && bf1.__chGame.fit) bf1.__chGame.fit(); }
         } else {
@@ -4858,7 +5650,8 @@
         chGridSave();
         if (hd && card.dataset.type === 'mc-last') chRenderMcLastBody(card, parseInt(mw, 10), parseInt(mh, 10));
         if (hd && card.dataset.type === 'mc-account') chRenderMcAccountBody(card);
-        if (hd && (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'countdown' || card.dataset.type === 'music')) chTreeZoom(card);
+        if (hd && (card.dataset.type === 'work-tree' || card.dataset.type === 'resource-tree' || card.dataset.type === 'search' || card.dataset.type === 'opacity' || card.dataset.type === 'setting' || card.dataset.type === 'countdown' || card.dataset.type === 'music' || card.dataset.type === 'calc' || card.dataset.type === 'qtools')) chTreeZoom(card);
+        if (hd && card.dataset.type === 'calc') chCalcRelayout(card);
         if (hd && (card.dataset.type === 'desktop-clone' || card.dataset.type === 'weather' || card.dataset.type === 'calendar' || card.dataset.type === 'memo' || card.dataset.type === 'svc' || card.dataset.type === 'tip' || card.dataset.type === 'cmd')) chTreeZoom(card);
         if (hd && card.dataset.type === 'games' && window.chGames) window.chGames.fit();
         if (hd && card.dataset.type === 'browser') { var bf2 = card.querySelector('.ch-games-stage'); if (bf2 && bf2.__chGame && bf2.__chGame.fit) bf2.__chGame.fit(); }
@@ -4964,6 +5757,7 @@
           else toast('提示', '当前环境不支持导入整合包', 'warning', 3000, true);
         } else if (act === 'convert') {
           try { if (typeof window.switchPage === 'function') window.switchPage('widgets'); } catch (err2) {}
+          try { window.__toolReturnPage = 'custom-home'; } catch (err3) {}
           setTimeout(function () {
             if (typeof window.openFormatConvertWithFiles === 'function') window.openFormatConvertWithFiles(files);
             else if (typeof window.openFormatConvert === 'function') window.openFormatConvert();

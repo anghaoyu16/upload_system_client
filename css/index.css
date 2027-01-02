@@ -7373,3 +7373,67 @@ body.dark .mmd-ai-cfg-field select {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
 }
+
+/* ============ 自动演示模式：窗口 3D 倾斜展示 ============ */
+@property --demo-breath-y { syntax: '<length>'; inherits: false; initial-value: 0px; }
+html:has(body.demo-auto-3d) { background: transparent !important; }
+body.demo-auto-3d {
+  border: 0 !important;
+  border-left: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  transition: none !important;
+  perspective: 1600px;
+  perspective-origin: 50% 46%;
+}
+body.demo-auto-3d #app {
+  background: var(--bg-secondary);
+  transform-origin: var(--demo-origin-x, 50%) var(--demo-origin-y, 50%);
+  transform: translateY(var(--demo-breath-y, 0px)) rotateY(calc(-15deg + var(--demo-tilt-y, 0deg))) rotateX(calc(5deg + var(--demo-tilt-x, 0deg))) rotateZ(0.6deg) scale(calc(.88 * var(--demo-zoom, 1)));
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.30);
+  transition: transform .28s ease-out, box-shadow .8s;
+  will-change: transform;
+}
+body.demo-auto-breath #app { animation: demoAutoBreath 4.5s ease-in-out infinite alternate; transition: box-shadow .8s; }
+body.demo-zoom-anim #app { transition: transform .5s cubic-bezier(.22,.61,.36,1), transform-origin .5s cubic-bezier(.22,.61,.36,1), box-shadow .8s; }
+html:has(body.demo-auto-2d), body.demo-auto-2d { border-radius: 16px !important; overflow: hidden !important; }
+body.demo-auto-2d { perspective: none; }
+body.demo-auto-2d #app { -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+body.demo-auto-2d #app > * { transition: opacity .55s ease; }
+body.demo-auto-2d #ch-pick-wrap { transition: left .5s cubic-bezier(.22,.61,.36,1), top .5s cubic-bezier(.22,.61,.36,1), max-height .5s cubic-bezier(.22,.61,.36,1), width .5s cubic-bezier(.22,.61,.36,1), opacity .25s ease, transform .3s ease; scrollbar-width: none; }
+body.demo-auto-2d #ch-pick-wrap::-webkit-scrollbar { width: 0; height: 0; display: none; }
+body.demo-orient-left.demo-auto-3d #app {
+  transform: translateY(var(--demo-breath-y, 0px)) rotateY(calc(15deg + var(--demo-tilt-y, 0deg))) rotateX(calc(-5deg + var(--demo-tilt-x, 0deg))) rotateZ(-0.6deg) scale(calc(.88 * var(--demo-zoom, 1)));
+}
+body.demo-tools-fanout #app {
+  transform: scale(.5) !important;
+  transform-origin: 50% 0 !important;
+  transition: transform .6s cubic-bezier(.22,.61,.36,1), opacity .5s ease !important;
+  opacity: .96;
+}
+body.demo-auto-2d.demo-auto-3d #app {
+  transform-origin: 0 0;
+  transform: translate(var(--demo-pan-x, 0px), var(--demo-pan-y, 0px)) scale(var(--demo-zoom, 1));
+  border-radius: 12px;
+  will-change: auto;
+  transition: transform .5s cubic-bezier(.22,.61,.36,1), transform-origin .5s cubic-bezier(.22,.61,.36,1), background-color .45s ease, border-radius .8s ease, box-shadow .8s;
+}
+body.demo-auto-2d.demo-auto-breath #app { animation: none; }
+body.demo-pick-focus.demo-auto-2d #app { background: transparent !important; }
+body.demo-pick-focus.demo-auto-2d #app > :not(#ch-pick-wrap):not(#toast-container):not(#first-guide-root):not(.modal-overlay):not(#network-overlay) { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; transition: opacity .5s ease, visibility 0s linear .5s !important; }
+body.demo-pick-focus #ch-pick-wrap { border-radius: 22px !important; box-shadow: none !important; }
+body.demo-pick-focus #ch-pick-wrap > .ch-pick-inner { display: flex; flex-direction: column; gap: 8px; zoom: 0.82; width: 100%; }
+body.demo-pick-overview #ch-pick-wrap { display: block !important; column-gap: 8px; overflow: hidden !important; }
+body.demo-pick-overview #ch-pick-wrap > * { break-inside: avoid; -webkit-column-break-inside: avoid; margin-bottom: 8px; }
+body.demo-pick-overview #ch-pick-wrap > .ch-pick-sub { display: flex; flex-direction: column; gap: 6px; }
+body.demo-pick-overview #ch-pick-wrap > .ch-pick-title,
+body.demo-pick-overview #ch-pick-wrap > .ch-pick-note { column-span: all; }
+body.demo-about-hide #app { opacity: 0 !important; pointer-events: none !important; }
+body.demo-temp-no-bg #bg-image, body.demo-temp-no-bg #bg-video { opacity: 0 !important; }
+body.demo-auto-running .user-name, body.demo-auto-running .user-nick { filter: blur(5px) !important; -webkit-filter: blur(5px) !important; }
+@keyframes demoAutoBreath {
+  from { --demo-breath-y: 0px; }
+  to { --demo-breath-y: -16px; }
+}

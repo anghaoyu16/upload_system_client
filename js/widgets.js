@@ -367,9 +367,10 @@
         '<span class="title"><i class="fa-solid fa-wave-square"></i> 音效合成器 · Sound Lab</span></div>' +
         '<div class="widget-view-body">' + buildSoundLabHTML() + '</div>' +
       '</div>';
-    el('slab-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); buildGrid(); });
+    el('slab-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); window.__widgetsBuildGrid ? window.__widgetsBuildGrid() : buildGrid(); });
     bindSoundLab();
   }
+  window.openSoundLab = openSoundLab;
 
   onReady(function () {
     buildGrid();
@@ -405,6 +406,10 @@
         '<div class="widget-entry" id="w-entry-imageedit" data-w="imageedit">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-pen-ruler"></i></div>' +
           '<div class="widget-entry-name">图片编辑</div>' +
+        '</div>' +
+        '<div class="widget-entry" id="w-entry-ssh" data-w="ssh">' +
+          '<div class="widget-entry-icon"><i class="fa-solid fa-network-wired"></i></div>' +
+          '<div class="widget-entry-name">SSH 管理</div>' +
         '</div>' +
         '<div class="widget-entry" id="w-entry-remote" data-w="remote">' +
           '<div class="widget-entry-icon"><i class="fa-solid fa-tower-broadcast"></i></div>' +
@@ -458,6 +463,8 @@
     if (wcv2) wcv2.addEventListener('click', function () { if (window.openFormatConvert) window.openFormatConvert(); });
     var wremote = page.querySelector('#w-entry-remote');
     if (wremote) wremote.addEventListener('click', function () { if (window.openRemoteAssist) window.openRemoteAssist(); });
+    var wssh = page.querySelector('#w-entry-ssh');
+    if (wssh) wssh.addEventListener('click', function () { if (window.openSshTool) window.openSshTool(); });
     var wnf = page.querySelector('#w-entry-notify');
     if (wnf) wnf.addEventListener('click', function () { if (window.openNotifyTool) window.openNotifyTool(); });
     var wcalc = page.querySelector('#w-entry-calc');
@@ -469,7 +476,14 @@
     if (wlu) wlu.addEventListener('click', function () { if (window.openUserList) window.openUserList(); });
     var wdv = page.querySelector('#w-entry-devices');
     if (wdv) wdv.addEventListener('click', function () { if (window.openDevicesStatus) window.openDevicesStatus(); });
-    window.__widgetsBuildGrid = buildGrid;
+    window.__widgetsBuildGrid = function () {
+      buildGrid();
+      var ret = window.__toolReturnPage;
+      if (ret) {
+        window.__toolReturnPage = null;
+        try { if (typeof window.switchPage === 'function') window.switchPage(ret); } catch (e) {}
+      }
+    };
   }
 
   /* ============ Blocks Lab · 窗口控制工具（主体结构，积木逻辑待实现） ============ */
@@ -523,9 +537,10 @@
           '</div>' +
         '</div>' +
       '</div>';
-    el('wblk-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); removeBlkQ(); stopBlk(); buildGrid(); });
+    el('wblk-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); removeBlkQ(); stopBlk(); window.__widgetsBuildGrid ? window.__widgetsBuildGrid() : buildGrid(); });
     bindBlocksLab();
   }
+  window.openBlocksLab = openBlocksLab;
 
   function stopBlk() {
     blkStop = true;
@@ -1161,9 +1176,10 @@
         '<span class="title"><i class="fa-solid fa-wave-square"></i> 音效合成器 · Sound Lab</span></div>' +
         '<div class="widget-view-body">' + buildSoundLabHTML() + '</div>' +
       '</div>';
-    el('slab-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); buildGrid(); });
+    el('slab-back').addEventListener('click', function () { if (window.playSoundFx) window.playSoundFx('dialogOut'); window.__widgetsBuildGrid ? window.__widgetsBuildGrid() : buildGrid(); });
     bindSoundLab();
   }
+  window.openSoundLab = openSoundLab;
 
   onReady(function () {
     buildGrid();

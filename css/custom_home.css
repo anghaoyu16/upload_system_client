@@ -1215,7 +1215,7 @@ body.with-bg .ch-quik-pick-app:hover { border-color: #3d8bfd; }
   opacity: 0;
   transform: translateY(16px) scale(0.98);
   pointer-events: none;
-  transition: opacity 0.2s, transform 0.25s;
+  transition: opacity 0.2s, transform 0.25s, left 0.32s ease, top 0.32s ease, max-height 0.42s ease;
 }
 .ch-pick-wrap.show {
   opacity: 1;
@@ -1619,6 +1619,11 @@ body.with-bg .ch-card-actions .ch-pick {
   padding: 4px 8px 8px;
   border-top: 1px solid var(--border);
   margin-top: 2px;
+  animation: chPickSubIn .28s cubic-bezier(.22,.61,.36,1) both;
+}
+@keyframes chPickSubIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .ch-pick-subitem {
   padding: 10px 12px;
@@ -2438,3 +2443,127 @@ body.with-bg .ch-music-bar {
 .ch-drop-opt-left i:first-child { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--theme, #409eff); background: rgba(255, 255, 255, .1); flex: 0 0 26px; }
 .ch-drop-opt-arrow { font-size: 12px; color: rgba(255, 255, 255, .55); flex: 0 0 auto; transition: transform .15s, color .15s; }
 .ch-drop-opt:hover .ch-drop-opt-arrow { transform: translateX(3px); color: var(--theme, #409eff); }
+
+/* ============ 自定义主页：计算器卡片 ============ */
+.ch-calc-card { padding: 8px; }
+.ch-calc-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  container-type: size;
+}
+.ch-calc-screen {
+  flex: 0 0 auto;
+  min-height: 22%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card-text, #999) 10%, transparent);
+  overflow: hidden;
+}
+.ch-calc-expr {
+  font-size: min(calc(10px * var(--ch-work-scale, 1)), 7cqh);
+  color: var(--text-secondary, #999);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1em;
+  line-height: 1.2;
+}
+.ch-calc-row { display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; min-width: 0; }
+.ch-calc-tag {
+  font-size: min(calc(10px * var(--ch-work-scale, 1)), 7cqh);
+  color: var(--theme, #3b82f6);
+  font-weight: 800;
+}
+.ch-calc-display {
+  font-size: min(calc(18px * var(--ch-work-scale, 1)), 13cqh);
+  font-weight: 800;
+  color: var(--text, #e8e8e8);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.ch-calc-keys {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 4px;
+}
+.ch-calc-keys-std { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); }
+.ch-calc-keys-sci { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 3px; }
+.ch-calc-keys-prog { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 3px; }
+.ch-calc-key {
+  border: 1px solid var(--border, rgba(127,127,127,.25));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--card-text, #999) 8%, transparent);
+  color: var(--text, #e8e8e8);
+  font-size: min(calc(12px * var(--ch-work-scale, 1)), 6.5cqh, 9cqw);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  transition: background .12s, border-color .12s, transform .08s;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ch-calc-key:hover { border-color: var(--theme, #3b82f6); background: color-mix(in srgb, var(--theme, #3b82f6) 16%, transparent); }
+.ch-calc-key:active { transform: scale(.96); }
+.ch-calc-key.op { color: var(--theme, #3b82f6); }
+.ch-calc-key.fn { color: var(--text-secondary, #999); }
+.ch-calc-key.eq { background: var(--theme, #3b82f6); border-color: var(--theme, #3b82f6); color: #fff; }
+.ch-calc-prog-bases { display: flex; gap: 4px; flex: 0 0 auto; }
+.ch-calc-key.base { flex: 1 1 0; height: min(22px, 8cqh); font-size: min(calc(10px * var(--ch-work-scale, 1)), 6cqh); }
+.ch-calc-key.base.active { background: var(--theme, #3b82f6); border-color: var(--theme, #3b82f6); color: #fff; }
+.ch-calc-graph-head { display: flex; gap: 6px; flex: 0 0 auto; }
+.ch-calc-graph-inp {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(127,127,127,.3));
+  background: transparent;
+  color: var(--text, #e8e8e8);
+  font-size: 11px;
+  padding: 0 8px;
+  outline: none;
+  font-family: inherit;
+}
+.ch-calc-graph-inp:focus { border-color: var(--theme, #3b82f6); }
+.ch-calc-graph-go {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: none;
+  background: var(--theme, #3b82f6);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ch-calc-graph-cv {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: block;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card-text, #999) 6%, transparent);
+}
+.ch-qtool-grid { min-height: 0; }
+.ch-qtools-card .ch-quik-slot { cursor: pointer; }

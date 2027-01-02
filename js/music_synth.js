@@ -20,7 +20,8 @@
   var draftTimer = null;
 
   // 实时播放
-  var live = { ctx: null, playing: false, master: null, nodes: [], sched: 0, iter: 0, startAt: 0, loopLen: 0, totalIters: 1, raf: 0 };
+  var live = { ctx: null, playing: false, master: null, nodes: [], sched: 0, iter: 0, startAt: 0, loopLen: 0, totalIters: 1, raf: 0, tgByTrack: {}, groups: [], maxTail: 0.5 };
+  var liveReschedTimer = 0;
   var dragState = null;
   var playPos = 0;
   var followPlayhead = false;
@@ -276,11 +277,14 @@
   }
   function serialize() { return JSON.stringify(stateObj()); }
   function isDirty() { return serialize() !== savedJson; }
-  function afterChange(structural) {
+  function afterChange(structural, skipAudioRefresh) {
     try { localStorage.setItem(DRAFT, serialize()); } catch (e) {}
     if (structural) { if (pageEl()) { renderTimeline(); renderPanel(); updateInfo(); } }
     else { if (pageEl()) updateInfo(); }
     updateDirtyHint();
+    // 播放中即时生效：静音/独奏平滑改增益；其它修改（片段/参数/增删）无缝从当前位置重排
+    try { updateLiveTrackGains(); } catch (e) {}
+    if (!skipAudioRefresh && live.playing) { try { scheduleLiveReschedule(); } catch (e2) {} }
   }
   function updateDirtyHint() {
     var d = el('ms-dirty'); if (!d) return;
@@ -452,6 +456,11 @@
       tg.gain.value = tgv;
       tg.connect(dest);
       if (arr) arr.push(tg);
+      if (live.playing && live.ctx === ctx) {
+        if (!live.tgByTrack) live.tgByTrack = {};
+        if (!live.tgByTrack[t.id]) live.tgByTrack[t.id] = [];
+        live.tgByTrack[t.id].push(tg);
+      }
       proj.clips.forEach(function (c) {
         if (c.trackId !== t.id) return;
         var oscs = buildClip(ctx, c, t0 + Math.max(0, Number(c.start) || 0), tg);
@@ -1100,16 +1109,48 @@
   }
 
   /* ================= 播放 ================= */
+  function attachLiveGroup(arr, ctx, endAt) {
+    var g = { nodes: arr, timer: 0 };
+    if (!live.groups) live.groups = [];
+    live.groups.push(g);
+    var wait = Math.max(50, (endAt - ctx.currentTime) * 1000);
+    g.timer = setTimeout(function () {
+      g.timer = 0;
+      var i, n, tid, a, idx;
+      for (i = 0; i < g.nodes.length; i++) {
+        n = g.nodes[i];
+        try { if (n && n.disconnect) n.disconnect(); } catch (e) {}
+        if (live.tgByTrack) {
+          for (tid in live.tgByTrack) {
+            a = live.tgByTrack[tid];
+            if (!a) continue;
+            idx = a.indexOf(n);
+            if (idx >= 0) a.splice(idx, 1);
+          }
+        }
+      }
+      var gi = live.groups ? live.groups.indexOf(g) : -1;
+      if (gi >= 0) live.groups.splice(gi, 1);
+    }, wait);
+  }
   function scheduleNext() {
     if (!live.playing || !live.ctx) return;
     var ctx = live.ctx;
-    if (live.iter >= live.totalIters) return;
-    var t0 = live.startAt + live.iter * live.loopLen;
-    scheduleIteration(ctx, t0, live.master, live.nodes);
-    live.iter++;
-    var nextStart = live.startAt + live.iter * live.loopLen;
+    // 提前 1.6 秒调度即将到来的所有循环迭代，避免循环交界处临时创建节点卡顿
+    var horizon = ctx.currentTime + 1.6;
+    while (live.iter < live.totalIters) {
+      var t0 = live.startAt + live.iter * live.loopLen;
+      if (live.iter > 0 && t0 > horizon) break;
+      var arr = [];
+      try { scheduleIteration(ctx, t0, live.master, arr); } catch (e) {}
+      // 迭代结束后延迟一段时间断开旧节点，防止无限循环累积节点导致卡顿/无声
+      var cleanAt = t0 + Math.max(live.loopLen, 0.25) + (live.maxTail || 0.5) + 2.2;
+      attachLiveGroup(arr, ctx, cleanAt);
+      live.iter++;
+    }
     if (live.iter < live.totalIters) {
-      var ms = Math.max(20, (nextStart - ctx.currentTime - 0.25) * 1000);
+      var nextStart = live.startAt + live.iter * live.loopLen;
+      var ms = Math.max(50, Math.min(500, (nextStart - ctx.currentTime - 1.2) * 1000));
       live.sched = setTimeout(scheduleNext, ms);
     } else {
       var endAt = live.startAt + live.totalIters * live.loopLen + 0.7;
@@ -1117,7 +1158,7 @@
       live.sched = setTimeout(function () { if (live.playing) stopPlay(); }, ms2);
     }
   }
-  function startPlay() {
+  function startPlay(leadSec) {
     stopPlay(true);
     if (!proj.clips.length) return;
     var Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1130,22 +1171,75 @@
     var master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
     var from = Math.max(0, Math.min(playPos || 0, Math.max(0, len - 0.005)));
     if ((playPos || 0) >= len - 0.005) from = 0;
-    live.master = master; live.nodes = []; live.iter = 0; live.totalIters = iters; live.loopLen = len;
-    live.startAt = ctx.currentTime + 0.08 - from; live.playing = true;
+    var maxTail = 0.5;
+    proj.clips.forEach(function (c2) { maxTail = Math.max(maxTail, clipTail(c2)); });
+    live.master = master; live.nodes = []; live.groups = []; live.maxTail = maxTail;
+    live.iter = 0; live.totalIters = iters; live.loopLen = len;
+    live.startAt = ctx.currentTime + (leadSec == null ? 0.08 : leadSec) - from; live.playing = true;
+    live.tgByTrack = {};
     followPlayhead = true;
     scheduleNext();
     updateInfo();
     tickPlayhead();
   }
+  function updateLiveTrackGains() {
+    if (!live.playing || !live.ctx || !live.tgByTrack) return;
+    var ctx = live.ctx;
+    var anySolo = proj.tracks.some(function (t) { return t.solo; });
+    proj.tracks.forEach(function (t) {
+      var arr = live.tgByTrack[t.id] || [];
+      var target = (t.mute || (anySolo && !t.solo)) ? 0 : (t.gain == null ? 1 : Number(t.gain));
+      for (var i = 0; i < arr.length; i++) {
+        try { arr[i].gain.setTargetAtTime(target, ctx.currentTime, 0.015); } catch (e) {}
+      }
+    });
+    // 已删除的音轨：淡出到 0
+    Object.keys(live.tgByTrack).forEach(function (tid) {
+      var exists = false;
+      for (var k = 0; k < proj.tracks.length; k++) if (proj.tracks[k].id === tid) { exists = true; break; }
+      if (exists) return;
+      var arr = live.tgByTrack[tid] || [];
+      for (var i = 0; i < arr.length; i++) {
+        try { arr[i].gain.setTargetAtTime(0, ctx.currentTime, 0.02); } catch (e) {}
+      }
+    });
+  }
+  function scheduleLiveReschedule() {
+    if (!live.playing) return;
+    if (liveReschedTimer) clearTimeout(liveReschedTimer);
+    liveReschedTimer = setTimeout(function () {
+      liveReschedTimer = 0;
+      if (!live.playing || !live.ctx) return;
+      var pos = playheadSec();
+      var wasFollow = followPlayhead;
+      stopPlay(true);
+      playPos = pos;
+      startPlay(0.02);
+      followPlayhead = wasFollow;
+    }, 90);
+  }
   function stopPlayNodes() {
+    if (liveReschedTimer) { clearTimeout(liveReschedTimer); liveReschedTimer = 0; }
     if (live.sched) { clearTimeout(live.sched); live.sched = 0; }
     if (live.raf) { cancelAnimationFrame(live.raf); live.raf = 0; }
-    var nodes = live.nodes || [];
-    for (var i = 0; i < nodes.length; i++) { try { if (nodes[i] && nodes[i].stop) nodes[i].stop(); } catch (e) {} }
+    var groups = live.groups || [];
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi];
+      if (g.timer) { try { clearTimeout(g.timer); } catch (e0) {} g.timer = 0; }
+      var nodes = g.nodes || [];
+      for (var i = 0; i < nodes.length; i++) {
+        try { if (nodes[i] && nodes[i].stop) nodes[i].stop(); } catch (e) {}
+        try { if (nodes[i] && nodes[i].disconnect) nodes[i].disconnect(); } catch (e1) {}
+      }
+    }
+    live.groups = [];
+    var legacy = live.nodes || [];
+    for (var j = 0; j < legacy.length; j++) { try { if (legacy[j] && legacy[j].stop) legacy[j].stop(); } catch (e) {} }
     live.nodes = [];
     try { if (live.master) live.master.disconnect(); } catch (e) {}
     live.master = null;
     live.playing = false;
+    live.tgByTrack = {};
   }
   function pausePlay() {
     if (!live.playing) return;
@@ -1348,9 +1442,9 @@
     el('ms-rows').addEventListener('click', function (e) {
       var t = e.target;
       var m = t.closest ? t.closest('[data-tmute]') : null;
-      if (m) { var tr = findTrack(m.getAttribute('data-tmute')); if (tr) { tr.mute = !tr.mute; afterChange(true); } return; }
+      if (m) { var tr = findTrack(m.getAttribute('data-tmute')); if (tr) { tr.mute = !tr.mute; afterChange(true, true); } return; }
       var s2 = t.closest ? t.closest('[data-tsolo]') : null;
-      if (s2) { var tr2 = findTrack(s2.getAttribute('data-tsolo')); if (tr2) { tr2.solo = !tr2.solo; afterChange(true); } return; }
+      if (s2) { var tr2 = findTrack(s2.getAttribute('data-tsolo')); if (tr2) { tr2.solo = !tr2.solo; afterChange(true, true); } return; }
       var d = t.closest ? t.closest('[data-tdel]') : null;
       if (d) { deleteTrack(d.getAttribute('data-tdel')); return; }
       var h = t.closest ? t.closest('.ms-track-head') : null;
@@ -1777,7 +1871,7 @@
       if (!path) return;
       var val = e.target.type === 'checkbox' ? e.target.checked : (e.target.tagName === 'SELECT' ? e.target.value : e.target.value);
       setPath(clip, path, val);
-      updateClipDom(clip); waveRefreshFor(clip); afterChange(false);
+      updateClipDom(clip); waveRefreshFor(clip); afterChange(false, path === 'clip.name');
       if (path === 'clip.start' || path === 'clip.duration') { var ne = document.querySelector('.ms-panel-head .ms-ph-note'); if (ne) ne.textContent = clip.start.toFixed(2) + 's – ' + (clip.start + clip.duration).toFixed(2) + 's'; }
       if (path === 'clip.name') { var hb = document.querySelector('.ms-panel-head b'); if (hb) hb.innerHTML = (clip.kind === 'sfx' ? '<i class="fa-solid fa-volume-high"></i> ' : '<i class="fa-solid fa-sliders"></i> ') + esc(clipName(clip)) + ' · ' + (clip.kind === 'sfx' ? '音效片段' : '片段参数'); }
     });

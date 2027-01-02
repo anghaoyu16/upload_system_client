@@ -117,6 +117,21 @@ function saveTransparentConfig(enabled) {
 }
 let windowTransparent = loadTransparentConfig();
 
+// 单独窗口立体效果配置（透明窗口 + 3D 倾斜）
+const window3dConfigPath = path.join(app.getPath('userData'), 'window3d-config.json');
+function loadWindow3dConfig() {
+    try {
+        if (fs.existsSync(window3dConfigPath)) {
+            return JSON.parse(fs.readFileSync(window3dConfigPath, 'utf-8')).enabled === true;
+        }
+    } catch (e) {}
+    return false;
+}
+function saveWindow3dConfig(enabled) {
+    try { fs.writeFileSync(window3dConfigPath, JSON.stringify({ enabled: !!enabled })); } catch (e) {}
+}
+let window3dEnabled = loadWindow3dConfig();
+
 // 窗口透明度配置（默认10%）
 const opacityConfigPath = path.join(app.getPath('userData'), 'opacity-config.json');
 function loadOpacityConfig() {
@@ -3060,6 +3075,626 @@ ipcMain.handle('shell-close', async (event, { shellId }) => {
     try { shell.kill(); chShells.delete(shellId); return { success: true }; }
     catch (e) { return { error: e.message }; }
 });
+/* ============ SSH 工具：优先系统 ssh，缺失时下载便携版 OpenSSH ============ */
+let sshCachedPath = '';
+let sshEnsurePromise = null;
+function findSystemSshExe() {
+    if (sshCachedPath && fs.existsSync(sshCachedPath)) return sshCachedPath;
+    const cands = [];
+    try {
+        const tdir = path.join(app.getPath('userData'), 'tools', 'openssh');
+        try {
+            const walk = (dir, depth) => {
+                if (depth > 3) return;
+                let ents = [];
+                try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+                for (const en of ents) {
+                    const fp = path.join(dir, en.name);
+                    if (en.isDirectory()) walk(fp, depth + 1);
+                    else if (/^ssh\.exe$/i.test(en.name)) { cands.push(fp); return; }
+                }
+            };
+            walk(tdir, 0);
+        } catch (e) {}
+    } catch (e) {}
+    if (process.env.WINDIR) cands.push(path.join(process.env.WINDIR, 'System32', 'OpenSSH', 'ssh.exe'));
+    cands.push('C:\\Windows\\System32\\OpenSSH\\ssh.exe', 'C:\\Program Files\\OpenSSH\\bin\\ssh.exe');
+    for (const c of cands) { try { if (c && fs.existsSync(c)) { sshCachedPath = c; return c; } } catch (e) {} }
+    try {
+        const r = require('child_process').spawnSync('where', ['ssh'], { encoding: 'utf-8', windowsHide: true, timeout: 4000 });
+        if (r && r.status === 0 && r.stdout) {
+            const line = String(r.stdout).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean)[0];
+            if (line && fs.existsSync(line)) { sshCachedPath = line; return line; }
+        }
+    } catch (e) {}
+    return '';
+}
+function sshDownloadFile(url, dest, redirects) {
+    if (redirects == null) redirects = 5;
+    return new Promise(function (resolve, reject) {
+        let mod;
+        try { mod = /^https:/i.test(url) ? https : http; } catch (e) { reject(e); return; }
+        let req;
+        try {
+            req = mod.get(url, { headers: { 'User-Agent': 'upload-system-client' } }, function (res) {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+                    res.resume();
+                    let next;
+                    try { next = res.headers.location.indexOf('http') === 0 ? res.headers.location : new URL(res.headers.location, url).toString(); } catch (e) { reject(e); return; }
+                    sshDownloadFile(next, dest, redirects - 1).then(resolve, reject);
+                    return;
+                }
+                if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return; }
+                const out = fs.createWriteStream(dest);
+                res.pipe(out);
+                out.on('finish', function () { out.close(function () { resolve(); }); });
+                out.on('error', reject);
+                res.on('error', reject);
+            });
+        } catch (e) { reject(e); return; }
+        req.on('error', reject);
+        req.setTimeout(30000, function () { try { req.destroy(new Error('下载超时')); } catch (e) {} });
+    });
+}
+async function ensureSshAvailable() {
+    const sys = findSystemSshExe();
+    if (sys) {
+        let isDownloaded = false;
+        try { isDownloaded = /[\\\/]tools[\\\/]openssh/i.test(sys); } catch (e) {}
+        return { ok: true, path: sys, source: isDownloaded ? 'downloaded' : 'system' };
+    }
+    if (sshEnsurePromise) return sshEnsurePromise;
+    sshEnsurePromise = (async function () {
+        try {
+            const baseDir = path.join(app.getPath('userData'), 'tools', 'openssh');
+            fs.mkdirSync(baseDir, { recursive: true });
+            const urls = [
+                'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p1-Beta/OpenSSH-Win64.zip',
+                'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.5.0.0p1-Beta/OpenSSH-Win64.zip',
+                'https://gh-proxy.com/https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p1-Beta/OpenSSH-Win64.zip',
+                'https://ghfast.top/https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p1-Beta/OpenSSH-Win64.zip'
+            ];
+            let lastErr = '';
+            for (let i = 0; i < urls.length; i++) {
+                const zipPath = path.join(baseDir, 'openssh_' + Date.now() + '.zip');
+                try {
+                    await sshDownloadFile(urls[i], zipPath);
+                    const extDir = path.join(baseDir, 'pkg_' + Date.now());
+                    fs.mkdirSync(extDir, { recursive: true });
+                    await new Promise(function (resolve, reject) {
+                        const cmd = "Expand-Archive -LiteralPath '" + zipPath.replace(/'/g, "''") + "' -DestinationPath '" + extDir.replace(/'/g, "''") + "' -Force";
+                        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', cmd], { windowsHide: true, timeout: 120000 }, function (err) {
+                            if (err) reject(err); else resolve();
+                        });
+                    });
+                    try { fs.unlinkSync(zipPath); } catch (e) {}
+                    let found = '';
+                    const walk2 = function (dir, depth) {
+                        if (found || depth > 3) return;
+                        let ents = [];
+                        try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+                        for (const en of ents) {
+                            const fp = path.join(dir, en.name);
+                            if (en.isDirectory()) walk2(fp, depth + 1);
+                            else if (/^ssh\.exe$/i.test(en.name)) { found = fp; return; }
+                        }
+                    };
+                    walk2(extDir, 0);
+                    if (!found) throw new Error('压缩包内未找到 ssh.exe');
+                    sshCachedPath = found;
+                    return { ok: true, path: found, source: 'downloaded' };
+                } catch (e) {
+                    lastErr = (e && e.message) || String(e);
+                    try { fs.unlinkSync(zipPath); } catch (e2) {}
+                }
+            }
+            return { ok: false, error: '系统未安装 SSH 且自动下载失败：' + lastErr };
+        } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+    })();
+    try { return await sshEnsurePromise; } finally { sshEnsurePromise = null; }
+}
+ipcMain.handle('ssh-ensure', async function () { return await ensureSshAvailable(); });
+ipcMain.handle('ssh-pick-key', async function () {
+    try {
+        const r = await dialog.showOpenDialog(mainWindow, {
+            title: '选择 SSH 私钥文件',
+            properties: ['openFile'],
+            filters: [{ name: '私钥文件', extensions: ['*'] }]
+        });
+        if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+        return { ok: true, path: r.filePaths[0] };
+    } catch (e) { return { ok: false, canceled: true }; }
+});
+ipcMain.handle('ssh-spawn', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const host = String(opt.host || '').trim();
+        const username = String(opt.username || '').trim();
+        const port = parseInt(opt.port, 10) || 22;
+        if (!host) return { error: '请输入主机地址' };
+        if (/\s/.test(host)) return { error: '主机地址格式不正确' };
+        const ens = await ensureSshAvailable();
+        if (!ens || !ens.ok) return { error: (ens && ens.error) || 'SSH 组件不可用' };
+        const sshPath = ens.path;
+        const args = ['-tt'];
+        if (port && port !== 22) args.push('-p', String(port));
+        if (opt.keyPath) args.push('-i', String(opt.keyPath));
+        args.push('-o', 'StrictHostKeyChecking=accept-new');
+        args.push('-o', 'ServerAliveInterval=30');
+        if (opt.extraArgs) {
+            String(opt.extraArgs).trim().split(/\s+/).filter(Boolean).forEach(function (a) { args.push(a); });
+        }
+        args.push(username ? (username + '@' + host) : host);
+        if (opt.command) args.push(String(opt.command));
+        const cols = Math.max(20, parseInt(opt.cols, 10) || 100);
+        const rows = Math.max(5, parseInt(opt.rows, 10) || 28);
+        let cwd = process.cwd();
+        try { cwd = app.getPath('home') || cwd; } catch (e) {}
+        const shell = pty.spawn(sshPath, args, {
+            cwd: cwd,
+            env: Object.assign({}, process.env, { TERM: 'xterm-256color' }),
+            cols: cols,
+            rows: rows,
+            useConpty: true,
+            name: 'xterm-256color'
+        });
+        const shellId = 'ssh-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4);
+        chShells.set(shellId, shell);
+        const push = function (text) {
+            try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell-output', { shellId: shellId, data: text }); } catch (e) {}
+        };
+        shell.onData(push);
+        shell.onExit(function (ev) {
+            chShells.delete(shellId);
+            try {
+                if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell-close', { shellId: shellId, code: ev && ev.exitCode });
+            } catch (e) {}
+        });
+        shell.on('error', function (e2) { push('\r\n\x1b[31m[SSH 错误] ' + ((e2 && e2.message) || e2) + '\x1b[0m\r\n'); });
+        return { success: true, shellId: shellId, sshPath: sshPath, source: ens.source };
+    } catch (e) { return { error: (e && e.message) || String(e) }; }
+});
+
+/* ============ SSH 文件管理（SFTP via ssh2）与本地文件浏览 ============ */
+const ssh2Sessions = new Map();
+function getSsh2ClientCtor() { return require('ssh2').Client; }
+function sshErrMsg(e) {
+    let m = (e && e.message) || String(e);
+    if (/All configured authentication methods failed/i.test(m)) return '认证失败：请检查用户名、密码、私钥或口令';
+    if (/Cannot parse privateKey|Unsupported key format|Encrypted private key/i.test(m)) return '私钥无法解析或需要口令';
+    if (/ECONNREFUSED/i.test(m)) return '连接被拒绝：请检查主机和端口';
+    if (/ENOTFOUND|EAI_AGAIN/i.test(m)) return '无法解析主机地址';
+    if (/ETIMEDOUT|Timed out/i.test(m)) return '连接超时';
+    if (/No such file|ENOENT/i.test(m)) return '文件或目录不存在';
+    if (/Permission denied|EACCES/i.test(m)) return '没有权限访问该路径';
+    if (/Failure/i.test(m) && /SSH_FX_FAILURE/.test(m)) return '远程操作失败（可能已存在同名项或无权限）';
+    return m;
+}
+function localErrMsg(e) {
+    const m = (e && e.message) || String(e);
+    if (e && e.code === 'ENOENT') return '路径不存在';
+    if (e && (e.code === 'EACCES' || e.code === 'EPERM')) return '没有权限访问';
+    if (e && e.code === 'EEXIST') return '同名文件或文件夹已存在';
+    if (e && e.code === 'EBUSY') return '文件正在被占用';
+    if (e && e.code === 'ENOTEMPTY') return '目录不为空';
+    return m;
+}
+function sftpNormPath(p) {
+    let s = String(p == null || p === '' ? '/' : p).replace(/\\/g, '/');
+    if (s[0] !== '/') s = '/' + s;
+    let n = path.posix.normalize(s);
+    if (n.length > 1 && n.endsWith('/')) n = n.slice(0, -1);
+    return n;
+}
+function sftpSession(sessionId) {
+    const s = ssh2Sessions.get(String(sessionId || ''));
+    if (!s) { const e = new Error('SSH 会话已断开，请重新连接'); e.__noSession = true; throw e; }
+    if (!s.sftp) { const e = new Error(s.sftpError || '远程主机未提供 SFTP 子系统'); e.__noSftp = true; throw e; }
+    return s;
+}
+function sftpCall(sftp, method, ...args) {
+    return new Promise(function (resolve, reject) {
+        try {
+            sftp[method].apply(sftp, args.concat([function (err, ...res) {
+                if (err) reject(err); else resolve(res.length > 1 ? res : res[0]);
+            }]));
+        } catch (e) { reject(e); }
+    });
+}
+function sftpModeStr(mode) {
+    mode = mode || 0;
+    const chars = 'rwxrwxrwx';
+    let out = '';
+    for (let i = 0; i < 9; i++) out += (mode & (1 << (8 - i))) ? chars[i] : '-';
+    return out;
+}
+function sftpReadDir(sftp, dir) {
+    return new Promise(function (resolve, reject) {
+        sftp.readdir(dir, function (err, list) {
+            if (err) return reject(err);
+            const entries = [];
+            const pending = [];
+            for (const it of (list || [])) {
+                const name = String(it.filename || '');
+                if (!name || name === '.' || name === '..') continue;
+                const a = it.attrs || {};
+                const mode = a.mode || 0;
+                const isDir = typeof a.isDirectory === 'function' ? a.isDirectory() : ((mode & 0o170000) === 0o040000);
+                const isLink = typeof a.isSymbolicLink === 'function' ? a.isSymbolicLink() : ((mode & 0o170000) === 0o120000);
+                const ent = { name: name, isDir: !!isDir, isLink: !!isLink, size: a.size || 0, mtime: (a.mtime || 0) * 1000, mode: mode, perm: sftpModeStr(mode) };
+                entries.push(ent);
+                if (isLink && !isDir) {
+                    pending.push(new Promise(function (res) {
+                        sftp.stat(path.posix.join(dir, name), function (se, st) {
+                            if (!se && st && typeof st.isDirectory === 'function' && st.isDirectory()) { ent.isDir = true; ent.isLink = true; }
+                            res();
+                        });
+                    }));
+                }
+            }
+            Promise.all(pending).then(function () { resolve(entries); });
+        });
+    });
+}
+function sendSshEvent(channel, payload) {
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload); } catch (e) {}
+}
+function ssh2OpenConnection(cfg) {
+    return new Promise(function (resolve, reject) {
+        const Client = getSsh2ClientCtor();
+        const conn = new Client();
+        let settled = false;
+        conn.on('ready', function () {
+            if (settled) return;
+            conn.sftp(function (err, sftp) {
+                if (settled) { try { conn.end(); } catch (e0) {} return; }
+                settled = true;
+                if (err) resolve({ conn: conn, sftp: null, sftpError: 'SFTP 子系统不可用：' + ((err && err.message) || err) });
+                else resolve({ conn: conn, sftp: sftp, sftpError: '' });
+            });
+        });
+        conn.on('error', function (e) {
+            if (!settled) { settled = true; reject(e); }
+        });
+        conn.on('close', function () {
+            if (!settled) { settled = true; reject(new Error('连接已关闭')); }
+        });
+        try { conn.connect(cfg); } catch (e) { if (!settled) { settled = true; reject(e); } }
+    });
+}
+ipcMain.handle('ssh-connect', async function (event, opt) {
+    opt = opt || {};
+    const host = String(opt.host || '').trim();
+    const username = String(opt.username || '').trim();
+    const port = parseInt(opt.port, 10) || 22;
+    const password = opt.password != null ? String(opt.password) : '';
+    const keyPath = String(opt.keyPath || '').trim();
+    if (!host) return { ok: false, error: '请输入主机地址' };
+    if (/\s/.test(host)) return { ok: false, error: '主机地址格式不正确' };
+    if (!password && !keyPath) return { ok: false, needCred: true, error: '未提供密码或私钥' };
+    let priv = null;
+    if (keyPath) {
+        try { priv = fs.readFileSync(keyPath); } catch (e) { return { ok: false, error: '无法读取私钥文件：' + localErrMsg(e) }; }
+    }
+    const baseCfg = { host: host, port: port, username: username || undefined, readyTimeout: 20000, keepaliveInterval: 20000 };
+    let opened = null;
+    let firstErr = null;
+    try {
+        if (priv) {
+            const cfg = Object.assign({}, baseCfg, { privateKey: priv });
+            if (password) cfg.passphrase = password;
+            try { opened = await ssh2OpenConnection(cfg); } catch (e1) { firstErr = e1; }
+            if (!opened && password) {
+                try { opened = await ssh2OpenConnection(Object.assign({}, baseCfg, { password: password })); } catch (e2) {}
+            }
+        } else {
+            try { opened = await ssh2OpenConnection(Object.assign({}, baseCfg, { password: password })); } catch (e3) { firstErr = e3; }
+        }
+    } catch (e) { firstErr = e; }
+    if (!opened) return { ok: false, error: sshErrMsg(firstErr || new Error('连接失败')) };
+    const sessionId = 'sftp-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36);
+    const session = { id: sessionId, conn: opened.conn, sftp: opened.sftp, sftpError: opened.sftpError || '', host: host, port: port, username: username, home: '/' };
+    ssh2Sessions.set(sessionId, session);
+    opened.conn.on('close', function () {
+        if (ssh2Sessions.get(sessionId) === session) {
+            ssh2Sessions.delete(sessionId);
+            sendSshEvent('ssh-session-closed', { sessionId: sessionId });
+        }
+    });
+    opened.conn.on('error', function (e) {
+        sendSshEvent('ssh-session-error', { sessionId: sessionId, error: sshErrMsg(e) });
+    });
+    if (opened.sftp) {
+        try {
+            const rp = await sftpCall(opened.sftp, 'realpath', '.');
+            if (rp) session.home = sftpNormPath(rp);
+        } catch (e) { session.home = '/'; }
+    }
+    return { ok: true, sessionId: sessionId, home: session.home, sftpError: opened.sftpError || '' };
+});
+ipcMain.handle('ssh-disconnect', async function (event, sessionId) {
+    const s = ssh2Sessions.get(String(sessionId || ''));
+    if (s) {
+        ssh2Sessions.delete(String(sessionId));
+        try { s.conn.end(); } catch (e) {}
+    }
+    return { ok: true };
+});
+ipcMain.handle('ssh-sftp-list', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const dir = sftpNormPath(opt.path || '/');
+        const entries = await sftpReadDir(s.sftp, dir);
+        return { ok: true, path: dir, entries: entries };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-realpath', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const p = await sftpCall(s.sftp, 'realpath', sftpNormPath(opt.path || '.'));
+        return { ok: true, path: sftpNormPath(p) };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-mkdir', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        await sftpCall(s.sftp, 'mkdir', sftpNormPath(opt.path));
+        return { ok: true };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-rename', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        await sftpCall(s.sftp, 'rename', sftpNormPath(opt.oldPath), sftpNormPath(opt.newPath));
+        return { ok: true };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+async function sftpRmRecursive(sftp, p) {
+    const st = await sftpCall(sftp, 'lstat', p);
+    const isDir = st && typeof st.isDirectory === 'function' ? st.isDirectory() : false;
+    if (isDir) {
+        const list = await sftpCall(sftp, 'readdir', p);
+        for (const it of (list || [])) {
+            if (it.filename === '.' || it.filename === '..') continue;
+            await sftpRmRecursive(sftp, path.posix.join(p, it.filename));
+        }
+        await sftpCall(sftp, 'rmdir', p);
+    } else {
+        await sftpCall(sftp, 'unlink', p);
+    }
+}
+ipcMain.handle('ssh-sftp-delete', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const paths = Array.isArray(opt.paths) ? opt.paths : [];
+        if (!paths.length) return { ok: false, error: '未选择要删除的项目' };
+        for (const p of paths) {
+            const rp = sftpNormPath(p);
+            if (rp === '/' || rp === '') continue;
+            await sftpRmRecursive(s.sftp, rp);
+        }
+        return { ok: true };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-download', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const localDir = path.resolve(String(opt.localDir || ''));
+        const remotePaths = (Array.isArray(opt.remotePaths) ? opt.remotePaths : []).map(sftpNormPath).filter(Boolean);
+        if (!remotePaths.length) return { ok: false, error: '未选择要下载的远程文件' };
+        fs.mkdirSync(localDir, { recursive: true });
+        let total = 0;
+        async function countFiles(p) {
+            const st = await sftpCall(s.sftp, 'lstat', p);
+            if (st && typeof st.isDirectory === 'function' && st.isDirectory()) {
+                const list = await sftpCall(s.sftp, 'readdir', p);
+                for (const it of (list || [])) {
+                    if (it.filename === '.' || it.filename === '..') continue;
+                    await countFiles(path.posix.join(p, it.filename));
+                }
+            } else total++;
+        }
+        for (const rp of remotePaths) { try { await countFiles(rp); } catch (e0) {} }
+        let done = 0, bytes = 0;
+        sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'download', done: 0, total: total, current: '', active: true });
+        async function dl(remotePath, targetLocal) {
+            const st = await sftpCall(s.sftp, 'lstat', remotePath);
+            if (st && typeof st.isDirectory === 'function' && st.isDirectory()) {
+                fs.mkdirSync(targetLocal, { recursive: true });
+                const list = await sftpCall(s.sftp, 'readdir', remotePath);
+                for (const it of (list || [])) {
+                    if (it.filename === '.' || it.filename === '..') continue;
+                    await dl(path.posix.join(remotePath, it.filename), path.join(targetLocal, it.filename));
+                }
+            } else {
+                await sftpCall(s.sftp, 'fastGet', remotePath, targetLocal);
+                done++;
+                try { bytes += fs.statSync(targetLocal).size || 0; } catch (e1) {}
+                sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'download', done: done, total: Math.max(total, done), bytes: bytes, current: path.basename(targetLocal), active: true });
+            }
+        }
+        for (const rp of remotePaths) {
+            const base = path.posix.basename(rp) || 'download';
+            await dl(rp, path.join(localDir, base));
+        }
+        sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'download', done: done, total: Math.max(total, done), bytes: bytes, current: '', active: false });
+        return { ok: true, count: done, bytes: bytes };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-upload', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const remoteDir = sftpNormPath(opt.remoteDir || '/');
+        const localPaths = Array.isArray(opt.localPaths) ? opt.localPaths.map(function (p) { return String(p || ''); }).filter(Boolean) : [];
+        if (!localPaths.length) return { ok: false, error: '未选择要上传的本地文件' };
+        let total = 0, totalBytes = 0;
+        function countLocal(p) {
+            const st = fs.statSync(p);
+            if (st.isDirectory()) {
+                for (const nm of fs.readdirSync(p)) countLocal(path.join(p, nm));
+            } else { total++; totalBytes += st.size || 0; }
+        }
+        for (const lp of localPaths) { try { countLocal(lp); } catch (e0) {} }
+        let done = 0, bytes = 0;
+        sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'upload', done: 0, total: total, current: '', active: true });
+        async function up(localPath, remoteTarget) {
+            const st = fs.statSync(localPath);
+            if (st.isDirectory()) {
+                try { await sftpCall(s.sftp, 'mkdir', remoteTarget); } catch (e1) {}
+                const names = fs.readdirSync(localPath);
+                for (const nm of names) {
+                    await up(path.join(localPath, nm), path.posix.join(remoteTarget, nm));
+                }
+            } else {
+                await sftpCall(s.sftp, 'fastPut', localPath, remoteTarget);
+                done++;
+                bytes += st.size || 0;
+                sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'upload', done: done, total: Math.max(total, done), bytes: bytes, current: path.basename(localPath), active: true });
+            }
+        }
+        for (const lp of localPaths) {
+            const base = path.basename(lp);
+            await up(lp, path.posix.join(remoteDir, base));
+        }
+        sendSshEvent('ssh-transfer-progress', { sessionId: opt.sessionId, direction: 'upload', done: done, total: Math.max(total, done), bytes: bytes, current: '', active: false });
+        return { ok: true, count: done, bytes: bytes };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-read', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const p = sftpNormPath(opt.path);
+        const st = await sftpCall(s.sftp, 'lstat', p);
+        if (st && typeof st.isDirectory === 'function' && st.isDirectory()) return { ok: false, error: '这是一个文件夹，无法预览' };
+        const size = (st && st.size) || 0;
+        const maxBytes = Math.max(4096, parseInt(opt.maxBytes, 10) || 2 * 1024 * 1024);
+        if (size > maxBytes) return { ok: true, tooLarge: true, size: size };
+        const buf = await sftpCall(s.sftp, 'readFile', p);
+        const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf || '');
+        return { ok: true, size: b.length, base64: b.toString('base64') };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+ipcMain.handle('ssh-sftp-write', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const s = sftpSession(opt.sessionId);
+        const p = sftpNormPath(opt.path);
+        const data = Buffer.from(String(opt.content == null ? '' : opt.content), 'utf8');
+        await sftpCall(s.sftp, 'writeFile', p, data);
+        return { ok: true, size: data.length };
+    } catch (e) { return { ok: false, error: sshErrMsg(e) }; }
+});
+/* ---- 本地文件面板 ---- */
+function localRoots() {
+    if (process.platform !== 'win32') return [{ name: '/', path: '/' }];
+    const roots = [];
+    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+        const p = ch + ':\\';
+        try { if (fs.existsSync(p)) roots.push({ name: ch + ':', path: p }); } catch (e) {}
+    }
+    if (process.env.USERPROFILE) roots.push({ name: '用户目录', path: process.env.USERPROFILE });
+    return roots;
+}
+function localReadDir(dir) {
+    return new Promise(function (resolve, reject) {
+        fs.readdir(dir, { withFileTypes: true }, function (err, list) {
+            if (err) return reject(err);
+            const entries = [];
+            for (const de of list) {
+                const full = path.join(dir, de.name);
+                let st = null;
+                try { st = fs.statSync(full); } catch (e) { try { st = fs.lstatSync(full); } catch (e2) {} }
+                const isLink = de.isSymbolicLink();
+                const isDir = de.isDirectory() || !!(isLink && st && st.isDirectory());
+                entries.push({ name: de.name, isDir: !!isDir, isLink: !!isLink, size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
+            }
+            resolve(entries);
+        });
+    });
+}
+ipcMain.handle('ssh-local-roots', async function () {
+    try { return { ok: true, roots: localRoots() }; } catch (e) { return { ok: false, error: localErrMsg(e), roots: [] }; }
+});
+ipcMain.handle('ssh-local-home', async function () {
+    try { return { ok: true, path: os.homedir() }; } catch (e) { return { ok: false, error: localErrMsg(e), path: '' }; }
+});
+ipcMain.handle('ssh-local-list', async function (event, opt) {
+    try {
+        let p = String((opt && opt.path) || '').trim();
+        if (!p) p = os.homedir();
+        p = path.resolve(p);
+        const st = fs.statSync(p);
+        if (!st.isDirectory()) return { ok: false, error: '不是文件夹' };
+        const entries = await localReadDir(p);
+        return { ok: true, path: p, parent: path.dirname(p), entries: entries };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-mkdir', async function (event, opt) {
+    try {
+        const p = path.resolve(String((opt && opt.path) || ''));
+        if (!p) return { ok: false, error: '路径无效' };
+        fs.mkdirSync(p);
+        return { ok: true };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-rename', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const a = path.resolve(String(opt.oldPath || ''));
+        const b = path.resolve(String(opt.newPath || ''));
+        if (path.parse(a).root === a) return { ok: false, error: '不能重命名磁盘根目录' };
+        fs.renameSync(a, b);
+        return { ok: true };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-delete', async function (event, opt) {
+    try {
+        const paths = Array.isArray(opt && opt.paths) ? opt.paths : [];
+        if (!paths.length) return { ok: false, error: '未选择要删除的项目' };
+        for (const p of paths) {
+            const rp = path.resolve(String(p || ''));
+            if (path.parse(rp).root === rp) continue;
+            fs.rmSync(rp, { recursive: true, force: false });
+        }
+        return { ok: true };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-read', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const p = path.resolve(String(opt.path || ''));
+        const st = fs.statSync(p);
+        if (st.isDirectory()) return { ok: false, error: '这是一个文件夹，无法预览' };
+        const maxBytes = Math.max(4096, parseInt(opt.maxBytes, 10) || 2 * 1024 * 1024);
+        if (st.size > maxBytes) return { ok: true, tooLarge: true, size: st.size };
+        const buf = fs.readFileSync(p);
+        return { ok: true, size: buf.length, base64: buf.toString('base64') };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-write', async function (event, opt) {
+    try {
+        opt = opt || {};
+        const p = path.resolve(String(opt.path || ''));
+        fs.writeFileSync(p, String(opt.content == null ? '' : opt.content), 'utf8');
+        return { ok: true, size: Buffer.byteLength(String(opt.content || ''), 'utf8') };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
+ipcMain.handle('ssh-local-open', async function (event, opt) {
+    try {
+        const p = path.resolve(String((opt && opt.path) || ''));
+        const err = await shell.openPath(p);
+        if (err) return { ok: false, error: err };
+        return { ok: true };
+    } catch (e) { return { ok: false, error: localErrMsg(e) }; }
+});
 ipcMain.handle('cli-exec', async (event, { shellId, command }) => {
     const shell = chShells.get(shellId);
     if (!shell) return { error: 'CLI session not found: ' + shellId };
@@ -4839,6 +5474,7 @@ if (!gotTheLock) {
                 fullscreenStart = JSON.parse(fs.readFileSync(fullscreenPath, 'utf-8')).enabled === true;
             }
         } catch (e) {}
+        const effTransparent = windowTransparent || demoTransparentOverride || window3dEnabled;
         mainWindow = new BrowserWindow({
             frame: false, 
             width: 1200,
@@ -4847,9 +5483,10 @@ if (!gotTheLock) {
             minHeight: 620,
             show: false,
             fullscreen: shouldShow && fullscreenStart,
-            transparent: windowTransparent,
-            roundedCorners: !windowTransparent,
-            backgroundMaterial: windowTransparent ? 'none' : (acrylicEnabled ? 'acrylic' : 'none'),
+            transparent: effTransparent,
+            roundedCorners: !effTransparent,
+            backgroundMaterial: effTransparent ? 'none' : (acrylicEnabled ? 'acrylic' : 'none'),
+            ...(effTransparent ? { backgroundColor: '#00000000' } : {}),
             webPreferences: {
                 preload: path.join(__dirname, 'preload.js'),
                 nodeIntegration: false,
@@ -4860,7 +5497,10 @@ if (!gotTheLock) {
             },
             icon: path.join(__dirname, 'icon.ico')
         });
-        mainWindow.loadFile('index.html');
+        const _relaunch = demoRelaunchOpts;
+        demoRelaunchOpts = null;
+        if (_relaunch && _relaunch.query) mainWindow.loadFile('index.html', { query: _relaunch.query });
+        else mainWindow.loadFile('index.html');
         mainWindow.once('ready-to-show', () => {
             if (shouldShow) mainWindow.show();
         });
@@ -5276,6 +5916,7 @@ ipcMain.handle('mc-fetch-loaders', async (event, gameVersion) => {
     const list = [];
     async function check(ld) {
         var avail = false, latest = '', stableLatest = '';
+        var verArr = [];
         var srcLog = [];
         try {
             const urls = Array.isArray(ld.url(gameVersion)) ? ld.url(gameVersion) : [ld.url(gameVersion)];
@@ -5313,8 +5954,10 @@ ipcMain.handle('mc-fetch-loaders', async (event, gameVersion) => {
                     const relPart = sep >= 0 ? v.slice(sep + 1) : v;
                     if (v.indexOf(gameVersion + '-') !== 0 && mlaNeoGameVer(v) !== gameVersion) continue;
                     avail = true;
+                    verArr.push(relPart);
                     if (!latest || mlaNeoGt(relPart, latest)) latest = relPart;
                 }
+                try { verArr.sort(function (a, b) { return a === b ? 0 : (mlaNeoGt(a, b) ? -1 : 1); }); } catch (eSort) {}
                 console.log('[loaders][NeoForge] gameVersion=' + gameVersion + ', 可用=' + avail + ', latest=' + latest);
                 stableLatest = latest;
             } else if (ld.xmlForge) {
@@ -10957,6 +11600,9 @@ let demoPrevBounds = null;
 let demoAnimTimer = null;
 let demoAnimResolve = null;
 let demoBreathTimer = null;
+let demoTransparentOverride = false;
+let demoRelaunchOpts = null;
+let demoAppQuitting = false;
 
 function demoNotifyChanged() {
     try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-mode-changed', demoAutoActive); } catch (e) {}
@@ -11037,7 +11683,72 @@ function demoStartBreath(target) {
         } catch (e) {}
     }, 16);
 }
+function demoAttachEscHandler(win) {
+    if (demoEscHandler && win && !win.isDestroyed()) { try { win.webContents.removeListener('before-input-event', demoEscHandler); } catch (e) {} }
+    demoEscHandler = null;
+    if (!win || win.isDestroyed()) return;
+    demoEscHandler = function (ev, input) {
+        if (input && input.type === 'keyDown' && input.key === 'Escape' && !input.control && !input.alt && !input.meta) {
+            try { ev.preventDefault(); } catch (e) {}
+            demoModeStop();
+        }
+    };
+    win.webContents.on('before-input-event', demoEscHandler);
+}
+function demoRecreateMainWindow(query) {
+    return new Promise(function (resolve) {
+        const win = mainWindow;
+        if (!win || win.isDestroyed()) { resolve(false); return; }
+        let bounds = null, wasMax = false, wasFull = false;
+        try { bounds = win.getBounds(); wasMax = win.isMaximized(); wasFull = win.isFullScreen(); } catch (e) {}
+        try {
+            if (demoEscHandler) { win.webContents.removeListener('before-input-event', demoEscHandler); demoEscHandler = null; }
+        } catch (e) {}
+        try { win.removeAllListeners('close'); win.removeAllListeners('closed'); } catch (e) {}
+        demoRelaunchOpts = { query: query || {} };
+        try { win.close(); } catch (e) {}
+        if (win && !win.isDestroyed()) { try { win.destroy(); } catch (e) {} }
+        mainWindow = null;
+        createWindow();
+        const nw = mainWindow;
+        if (!nw || nw.isDestroyed()) { resolve(false); return; }
+        if (bounds && !wasMax && !wasFull) { try { nw.setBounds(bounds); } catch (e) {} }
+        let done = false;
+        const finish = function () { if (done) return; done = true; resolve(true); };
+        try { nw.webContents.once('did-finish-load', function () { setTimeout(finish, 80); }); } catch (e) {}
+        setTimeout(finish, 5000);
+    });
+}
+function demoCaptureActivePage(win) {
+    return new Promise(function (resolve) {
+        if (!win || win.isDestroyed()) { resolve(''); return; }
+        let done = false;
+        const finish = function (v) { if (done) return; done = true; resolve(v || ''); };
+        try {
+            win.webContents.executeJavaScript("(function(){var p=document.querySelector('.page.active');return p&&p.id&&p.id.indexOf('page-')===0?p.id.slice(5):'';})()").then(finish).catch(function () { finish(''); });
+        } catch (e) { finish(''); }
+        setTimeout(function () { finish(''); }, 800);
+    });
+}
+function demoComputeTarget(win) {
+    let wa = null;
+    try {
+        const b0 = win.getBounds();
+        const disp = screen.getDisplayMatching(b0);
+        wa = (disp && disp.workArea) || null;
+    } catch (e) {}
+    if (!wa) { try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1080 }; } }
+    const tw = Math.min(1050, Math.max(200, wa.width - 16));
+    const th = Math.min(680, Math.max(200, wa.height - 16));
+    return { x: wa.x + wa.width - tw - 8, y: wa.y + wa.height - th - 8, width: tw, height: th };
+}
+function demoAfterReach(target) {
+    if (!demoAutoActive) return;
+    // 呼吸动画改由渲染进程 CSS 完成，避免原生窗口反复 setBounds 造成分辨率抖动
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-auto-guide'); } catch (e) {}
+}
 function demoModeStop() {
+    try { closeDemoOfficialXxt(); } catch (e) {}
     if (!demoAutoActive && !(demoStageWin && !demoStageWin.isDestroyed())) return { ok: true };
     demoAutoActive = false;
     demoStopBreath();
@@ -11049,19 +11760,58 @@ function demoModeStop() {
     demoEscHandler = null;
     escHideEnabled = demoPrevEscHide;
     demoCloseStage();
-    try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            if (demoPrevBounds && demoPrevBounds.width > 0 && demoPrevBounds.height > 0) {
-                try { mainWindow.setBounds(demoPrevBounds); } catch (e) {}
+    const wasOverride = demoTransparentOverride;
+    if (!wasOverride) {
+        try {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                if (demoPrevBounds && demoPrevBounds.width > 0 && demoPrevBounds.height > 0) {
+                    try { mainWindow.setBounds(demoPrevBounds); } catch (e) {}
+                }
+                mainWindow.webContents.send('demo-auto-stop');
+            }
+        } catch (e) {}
+        demoPrevBounds = null;
+        demoNotifyChanged();
+        return { ok: true };
+    }
+    if (demoAppQuitting) {
+        demoTransparentOverride = false;
+        demoPrevBounds = null;
+        demoNotifyChanged();
+        return { ok: true };
+    }
+    // 演示时临时重建为透明窗口：退出时先让渲染进程恢复主题/移除 3D 样式，再重建回普通窗口并恢复原位置尺寸
+    (async function () {
+        try {
+            let curPage = '';
+            const win = mainWindow;
+            if (win && !win.isDestroyed()) {
+                try {
+                    curPage = await win.webContents.executeJavaScript("(function(){try{if(window.__autoDemoExit)window.__autoDemoExit();}catch(e){} var p=document.querySelector('.page.active');return p&&p.id&&p.id.indexOf('page-')===0?p.id.slice(5):'';})()");
+                } catch (e) {}
+            }
+            await new Promise(function (r) { setTimeout(r, 60); });
+            demoTransparentOverride = false;
+            const query = { skipSplash: '1' };
+            if (curPage) query.page = curPage;
+            await demoRecreateMainWindow(query);
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                if (demoPrevBounds && demoPrevBounds.width > 0 && demoPrevBounds.height > 0) {
+                    try { mainWindow.setBounds(demoPrevBounds); } catch (e) {}
+                }
+                try { mainWindow.show(); mainWindow.focus(); } catch (e) {}
             }
             demoPrevBounds = null;
-            mainWindow.webContents.send('demo-auto-stop');
+            demoNotifyChanged();
+        } catch (e) {
+            demoTransparentOverride = false;
+            demoPrevBounds = null;
+            demoNotifyChanged();
         }
-    } catch (e) {}
-    demoNotifyChanged();
+    })();
     return { ok: true };
 }
-function demoModeStart() {
+async function demoModeStart() {
     const win = mainWindow;
     if (!win || win.isDestroyed()) return { ok: false, error: '主窗口不可用' };
     if (demoAutoActive) {
@@ -11073,10 +11823,18 @@ function demoModeStart() {
         demoPrevEscHide = escHideEnabled;
         escHideEnabled = false;
         try { demoPrevBounds = win.getBounds(); } catch (e) { demoPrevBounds = null; }
-        // 浅色全屏背景窗口：立即创建并显示
+        // 浅色全屏背景窗口：立即创建并显示（按工作区大小创建，排除任务栏区域）
         try {
+            let waStage = null;
+            try {
+                const d0 = screen.getDisplayMatching(win.getBounds());
+                waStage = d0 && d0.workArea;
+            } catch (e) {}
+            if (!waStage) { try { waStage = screen.getPrimaryDisplay().workArea; } catch (e) { waStage = { x: 0, y: 0, width: 1920, height: 1040 }; } }
             const stage = new BrowserWindow({
-                fullscreen: true, frame: false, show: true, skipTaskbar: false, resizable: false, movable: false,
+                x: waStage.x, y: waStage.y, width: waStage.width, height: waStage.height,
+                fullscreen: false, fullscreenable: false, frame: false, show: true, skipTaskbar: false, resizable: false, movable: false,
+                minimizable: false, maximizable: false,
                 focusable: true, backgroundColor: '#eef4ff', title: '作业上传系统', icon: path.join(__dirname, 'icon.ico'),
                 webPreferences: { preload: path.join(__dirname, 'demo_stage_preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
             });
@@ -11085,7 +11843,6 @@ function demoModeStart() {
             stage.once('ready-to-show', function () {
                 if (stage.isDestroyed()) return;
                 try {
-                    stage.setFullScreen(true);
                     if (mainWindow && !mainWindow.isDestroyed()) { try { mainWindow.focus(); if (mainWindow.moveTop) mainWindow.moveTop(); } catch (e) {} }
                 } catch (e) {}
             });
@@ -11097,51 +11854,188 @@ function demoModeStart() {
             });
             stage.loadFile(path.join(__dirname, 'demo_stage.html'));
         } catch (e) {}
-        if (demoEscHandler) { try { win.webContents.removeListener('before-input-event', demoEscHandler); } catch (e) {} }
-        demoEscHandler = function (ev, input) {
-            if (input && input.type === 'keyDown' && input.key === 'Escape' && !input.control && !input.alt && !input.meta) {
-                try { ev.preventDefault(); } catch (e) {}
-                demoModeStop();
+        let needRecreate = !windowTransparent && !window3dEnabled;
+        let curPage = '';
+        if (needRecreate) {
+            demoTransparentOverride = true;
+            // 演示默认页面固定为自定义主页，启动直接跳转
+            const query = { skipSplash: '1', demoTransparent: '1', page: 'custom-home' };
+            curPage = 'custom-home';
+            await demoRecreateMainWindow(query);
+            if (!demoAutoActive) return { ok: true };
+            const nw = mainWindow;
+            if (!nw || nw.isDestroyed()) {
+                demoAutoActive = false;
+                demoTransparentOverride = false;
+                escHideEnabled = demoPrevEscHide;
+                return { ok: false, error: '主窗口重建失败' };
             }
-        };
-        win.webContents.on('before-input-event', demoEscHandler);
+            demoAttachEscHandler(nw);
+            try { nw.show(); nw.focus(); if (nw.moveTop) nw.moveTop(); } catch (e) {}
+            const target = demoComputeTarget(nw);
+            setTimeout(function () {
+                if (!demoAutoActive) return;
+                try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-auto-start'); } catch (e) {}
+                demoAnimateBounds(target, 500).then(function () { demoAfterReach(target); });
+            }, 300);
+            demoNotifyChanged();
+            return { ok: true };
+        }
+        demoAttachEscHandler(win);
         try { win.show(); win.focus(); if (win.moveTop) win.moveTop(); } catch (e) {}
         try { win.webContents.send('demo-auto-start'); } catch (e) {}
-        let wa = null;
-        try {
-            const b0 = win.getBounds();
-            const disp = screen.getDisplayMatching(b0);
-            wa = (disp && disp.workArea) || null;
-        } catch (e) {}
-        if (!wa) {
-            try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1080 }; }
-        }
-        let tw = Math.min(1050, Math.max(200, wa.width - 16));
-        let th = Math.min(680, Math.max(200, wa.height - 16));
-        const target = {
-            x: wa.x + wa.width - tw - 8,
-            y: wa.y + wa.height - th - 8,
-            width: tw,
-            height: th
-        };
-        demoAnimateBounds(target, 500).then(function () {
-            if (!demoAutoActive) return;
-            demoStartBreath(target);
-            try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('demo-auto-guide'); } catch (e) {}
-        });
+        const target = demoComputeTarget(win);
+        demoAnimateBounds(target, 500).then(function () { demoAfterReach(target); });
         demoNotifyChanged();
         return { ok: true };
     } catch (e) {
         escHideEnabled = demoPrevEscHide;
         demoAutoActive = false;
+        demoTransparentOverride = false;
+        try { demoCloseStage(); } catch (e2) {}
         return { ok: false, error: (e && e.message) || String(e) };
     }
 }
 ipcMain.handle('demo-mode-enter', function () { return demoModeStart(); });
 ipcMain.handle('demo-mode-exit', function () { return demoModeStop(); });
 ipcMain.handle('demo-mode-status', function () { return { active: demoAutoActive }; });
-ipcMain.handle('demo-stage-update', function () {
+ipcMain.handle('get-window-3d-status', function () { return window3dEnabled; });
+ipcMain.handle('set-window-3d', async function (event, enabled) {
+    const en = !!enabled;
+    window3dEnabled = en;
+    saveWindow3dConfig(en);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        let page = '';
+        try {
+            page = await mainWindow.webContents.executeJavaScript("(function(){var p=document.querySelector('.page.active');return p&&p.id&&p.id.indexOf('page-')===0?p.id.slice(5):'';})()");
+        } catch (e) {}
+        const query = { skipSplash: '1' };
+        if (page) query.page = page;
+        await demoRecreateMainWindow(query);
+        if (mainWindow && !mainWindow.isDestroyed()) { try { mainWindow.show(); mainWindow.focus(); } catch (e) {} }
+    }
+    return { ok: true, enabled: en };
+});
+let demoOfficialXxtProc = null;
+function findOfficialXxtExe() {
+    const cands = [];
+    try {
+        if (process.env.ProgramFiles) cands.push(path.join(process.env.ProgramFiles, 'cxstudy', 'latest', 'cxstudy.exe'), path.join(process.env.ProgramFiles, 'cxstudy', 'cxstudy.exe'));
+        if (process.env['ProgramFiles(x86)']) cands.push(path.join(process.env['ProgramFiles(x86)'], 'cxstudy', 'latest', 'cxstudy.exe'), path.join(process.env['ProgramFiles(x86)'], 'cxstudy', 'cxstudy.exe'));
+        if (process.env.LOCALAPPDATA) cands.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'cxstudy', 'latest', 'cxstudy.exe'), path.join(process.env.LOCALAPPDATA, 'Programs', 'cxstudy', 'cxstudy.exe'));
+    } catch (e) {}
+    cands.push(path.join('F:', 'Program Files', 'cxstudy', 'latest', 'cxstudy.exe'), path.join('C:', 'Program Files', 'cxstudy', 'latest', 'cxstudy.exe'), path.join('D:', 'Program Files', 'cxstudy', 'latest', 'cxstudy.exe'));
+    for (let i = 0; i < cands.length; i++) {
+        try { if (fs.existsSync(cands[i])) return cands[i]; } catch (e) {}
+    }
+    return null;
+}
+function closeDemoOfficialXxt() {
+    if (!demoOfficialXxtProc) return;
+    try {
+        const pid = demoOfficialXxtProc.pid;
+        if (pid) {
+            if (process.platform === 'win32') exec('taskkill /PID ' + pid + ' /T /F', function () {});
+            else demoOfficialXxtProc.kill();
+        }
+    } catch (e) {}
+    demoOfficialXxtProc = null;
+}
+ipcMain.handle('demo-official-xxt', async function (event, on) {
+    try {
+        if (!on) { closeDemoOfficialXxt(); return { ok: true }; }
+        if (demoOfficialXxtProc && !demoOfficialXxtProc.killed) return { ok: true, already: true };
+        const exe = findOfficialXxtExe();
+        if (!exe) return { ok: false, error: '未找到学习通安装目录' };
+        const proc = spawn(exe, [], { cwd: path.dirname(exe), detached: false, stdio: 'ignore', windowsHide: false });
+        demoOfficialXxtProc = proc;
+        proc.on('exit', function () { if (demoOfficialXxtProc === proc) demoOfficialXxtProc = null; });
+        proc.on('error', function () { if (demoOfficialXxtProc === proc) demoOfficialXxtProc = null; });
+        return { ok: true, exe: exe };
+    } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+});
+ipcMain.on('demo-stage-jump', function (event, index) {
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('demo-auto-jump', Number(index) || 0);
+            mainWindow.focus();
+            if (mainWindow.moveTop) mainWindow.moveTop();
+        }
+    } catch (e) {}
+});
+ipcMain.handle('demo-stage-update', function (event, payload) {
+    try {
+        if (demoStageWin && !demoStageWin.isDestroyed()) demoStageWin.webContents.send('demo-stage-data', payload || {});
+    } catch (e) {}
     return { ok: true };
 });
+ipcMain.handle('demo-window-center-card', async function (event, on, mode) {
+    if (!demoAutoActive || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+    let wa = null;
+    try {
+        const d = screen.getDisplayMatching(mainWindow.getBounds());
+        wa = d && d.workArea;
+    } catch (e) {}
+    if (!wa) { try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1040 }; } }
+    const cur = mainWindow.getBounds();
+    const baseW = Math.min(1050, Math.max(200, wa.width - 16));
+    const baseH = Math.min(680, Math.max(200, wa.height - 16));
+    let target;
+    if (on) {
+        target = {
+            x: mode === 'left' ? Math.round(wa.x + 8) : Math.round(wa.x + (wa.width - cur.width) / 2),
+            y: Math.round(wa.y + (wa.height - cur.height) / 2),
+            width: cur.width,
+            height: cur.height
+        };
+    } else {
+        target = { x: wa.x + wa.width - baseW - 8, y: wa.y + wa.height - baseH - 8, width: baseW, height: baseH };
+    }
+    await demoAnimateBounds(target, 500);
+    return { ok: true, target: target };
+});
+ipcMain.handle('demo-window-focus-panel', async function (event, on) {
+    if (!demoAutoActive || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+    let wa = null;
+    try {
+        const d = screen.getDisplayMatching(mainWindow.getBounds());
+        wa = d && d.workArea;
+    } catch (e) {}
+    if (!wa) { try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1040 }; } }
+    const baseW = Math.min(1050, Math.max(200, wa.width - 16));
+    const baseH = Math.min(680, Math.max(200, wa.height - 16));
+    const baseX = wa.x + wa.width - baseW - 8;
+    const baseY = wa.y + wa.height - baseH - 8;
+    let target;
+    if (on) {
+        const focusW = Math.min(520, Math.max(320, wa.width - 16));
+        // 上方避开标题栏/标题区域（约 42px 标题栏 + 间距），下方保留 8px
+        const topGap = 50;
+        const focusH = Math.max(200, wa.height - topGap - 8);
+        target = { x: wa.x + wa.width - focusW - 8, y: wa.y + topGap, width: focusW, height: focusH };
+    } else {
+        target = { x: baseX, y: baseY, width: baseW, height: baseH };
+    }
+    await demoAnimateBounds(target, 620);
+    return { ok: true, target: target };
+});
+ipcMain.handle('demo-window-scale', async function (event, scale) {
+    if (!demoAutoActive || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+    const s = Math.max(0.6, Math.min(1.5, Number(scale) || 1));
+    let wa = null;
+    try {
+        const d = screen.getDisplayMatching(mainWindow.getBounds());
+        wa = d && d.workArea;
+    } catch (e) {}
+    if (!wa) { try { wa = screen.getPrimaryDisplay().workArea; } catch (e) { wa = { x: 0, y: 0, width: 1920, height: 1080 }; } }
+    const baseW = Math.min(1050, Math.max(200, wa.width - 16));
+    const baseH = Math.min(680, Math.max(200, wa.height - 16));
+    const tw = Math.min(Math.round(baseW * s), Math.max(200, wa.width - 16));
+    const th = Math.min(Math.round(baseH * s), Math.max(200, wa.height - 16));
+    const target = { x: wa.x + wa.width - tw - 8, y: wa.y + wa.height - th - 8, width: tw, height: th };
+    demoStopBreath();
+    await demoAnimateBounds(target, 650);
+    return { ok: true, target: target };
+});
 ipcMain.on('demo-stage-exit', function () { demoModeStop(); });
-app.on('before-quit', function () { try { demoModeStop(); } catch (e) {} });
+app.on('before-quit', function () { demoAppQuitting = true; try { demoModeStop(); } catch (e) {} });
